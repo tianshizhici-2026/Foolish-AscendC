@@ -164,13 +164,13 @@ function buffer(plan,lane,frame) {
     result.range && result.id!=='—' && ['对应输出',spanSize(result.range)],
     ['输入槽',feed.note || feed.ref?.tag]]
   for (const [key,value] of slots) {
-    const port=program.ports[key]
+    const port=program.ports[lane.section==='finish' && key==='src'?'self':key]
     rows.push([(port?.name??key)+' · 有效',n(value.count)+' 项 · '+exact(value.bytes)])
   }
   rows.push(['物理容量',bytes(p.ub*1024)],['预留',bytes(p.versionInfo.reserve)],['可用容量',exact(p.usable)],
     ['已分配',exact(r.used)+' · '+percent(r.used,p.usable)],['剩余可用',exact(p.usable-r.used)])
   for (const part of r.parts) rows.push([part.name,exact(part.bytes)])
-  rows.push(['容量图','色块标注对齐后的分配量，有效字节随本步数据变化。'])
+  rows.push(['容量图','空槽标分配量，搬入时标传输量，就位后标有效字节。已用只统计驻留数据，分配量还包括对齐和临时工作区。'])
   return card(worker(lane)+' · UB',plan.loop.why,rows,r.source)
 }
 

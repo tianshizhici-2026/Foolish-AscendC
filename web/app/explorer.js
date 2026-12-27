@@ -158,15 +158,15 @@ export function explorer({install,clock,pause,chooseStep,replayOne,replayCuts,re
   let current,linkTimer
   function render(s,options={}) {
     const {mode,doc,run,sample,context}=s
-    const saved=options.saved??s.clocks[mode]
+    const saved=options.values?null:options.saved??s.clocks[mode]
     let next,view,initial
     const handle=fn=>(...args)=>{
       try { return fn(...args) }
       catch (error) { s.report(error) }
     }
-    const open=handle(next=>{
+    const open=handle((next,values=false)=>{
       s.clocks[mode]=clock()
-      render({...s,mode:next})
+      render({...s,mode:next},{values})
     })
     const focus=handle((point,where,instant)=>{
       const previous=s.context.selection.point
@@ -216,12 +216,20 @@ export function explorer({install,clock,pause,chooseStep,replayOne,replayCuts,re
       const {point}=context.selection
       if (!saved && (point.round || point.tile || options.position))
         initial=next.seekPoint(point,options.where)
-      view=createBlockView(next,context,actions)
+      view=createBlockView(next,context,actions,options.where==='core')
     } else {
       setText(byId('flow-title'),'Ascend 910B 硬件数据流')
       const detail=mode==='detail'
       s.projection=detail?probe(context.plan,context.selection):null
       next=detail?compile(s.projection.record):compile(doc,run,sample)
+      if (detail && options.values) {
+        const {core}=context.selection.point
+        const local=next.events.filter(e=>e.core.number===core && !e.via.includes('gm'))
+        const math=local.find(e=>e.op===context.plan.model.op &&
+          (context.plan.p.rank || e.updates[0].dest.i===next.focus))
+        const event=math??local.find(e=>e.op==='check' || e.updates[0].key)??next.events.at(-1)
+        initial=event.end
+      }
       const selectTarget=detail?(out,lane)=>{
         const old=s.context.selection.point
         if (out===old.out) return

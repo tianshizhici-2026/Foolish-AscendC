@@ -11,7 +11,25 @@ import {bindComparison} from './comparison.js'
 import {inspect,locate,locateInput} from './window.js'
 import {outputName,integer,shape} from './format.js'
 
-export function createBlockView(timeline,context,handlers) {
+// Keep the cache ports, gates and wires on one coordinate system during
+// focus changes. Only the row transforms change, never the hardware viewBox.
+function redraw(scene,switching) {
+  const root=byId('drawing')
+  const animate=switching && !matchMedia('(prefers-reduced-motion: reduce)').matches
+  const previous=animate?Array.from(root.querySelectorAll('.worker'),row=>({
+    y:row.transform.baseVal.getItem(0).matrix.f,h:+row.querySelector('.core-body').getAttribute('height')
+  })):[]
+  root.innerHTML=scene.art
+  if (!previous.length) return
+  root.querySelectorAll('.worker').forEach((row,i)=>{
+    const old=previous[i],{y,h}=scene.cores[i]
+    if (!old || old.y===y && old.h===h) return
+    row.animate([{transform:`translateY(${old.y}px) scaleY(${old.h/h})`,opacity:.45},
+      {transform:`translateY(${y}px) scaleY(1)`,opacity:1}],{duration:200,easing:'ease-out'})
+  })
+}
+
+export function createBlockView(timeline,context,handlers,switching=false) {
   const {plan,selection}=context
   const {chooseStep,replayOne,focus,visit}=handlers
   const scene=diagram(plan,timeline)
@@ -22,7 +40,7 @@ export function createBlockView(timeline,context,handlers) {
   const control=byId('planning-flow')
   control.setAttribute('viewBox',`0 0 ${scene.width} ${scene.planning.height}`)
   control.innerHTML=scene.control
-  byId('drawing').innerHTML=scene.art
+  redraw(scene,switching)
   const {p,r}=plan
   const summary=byId('plan-summary'),toggle=byId('plan-toggle'),panel=byId('plan-panel')
   const tiles=selection.selected.task.tiles
@@ -44,7 +62,7 @@ export function createBlockView(timeline,context,handlers) {
   expand(false)
   toggle.onclick=()=>expand(!expanded)
   setText(byId('flow-description'),[plan.doc.name,plan.choice.name,r.summary,plan.loop.why,
-    '点击分核与切分查看 Host 选路、UB 预算和任务分配。图中仅突出当前观察核的搬运或计算。',
+    '点击分核与切分查看 Host 选路、UB 预算和任务分配。点击副核展开 UB 和计算通道，点击看具体数值追踪当前输出。',
     '点击 GM 格子或核内进度定位。Shift 加点击输出格查看写回。上下键换核，左右键慢放。'].join('。'))
   const play=blockControls(timeline,chooseStep,plan.loop)
   const compare=bindComparison(timeline,context,handlers.compare)
@@ -77,6 +95,19 @@ export function createBlockView(timeline,context,handlers) {
     chooseStep(instant??timeline.seekPoint(anchor,where),'none')
   }
   function activate(event,keyboard) {
+    if (event.target.closest('[data-values]')) {
+      event.preventDefault()
+      event.stopPropagation()
+      return handlers.open('detail',true)
+    }
+    const compact=event.target.closest('.b-core.compact')
+    if (compact && !event.target.closest('[data-rail]') && compact.querySelector('[data-core]')) {
+      event.preventDefault()
+      event.stopPropagation()
+      focus({core:+compact.dataset.lane},'core')
+      if (keyboard) canvas.querySelector('.b-core.selected [data-core]')?.focus({preventScroll:true})
+      return
+    }
     if (legend.activate(event)) return
     if (planning.activate(event,keyboard,current)) return
     const node=event.target.closest('[data-core],[data-slot],[data-compute],[data-rail]')
@@ -193,7 +224,8 @@ export function createBlockView(timeline,context,handlers) {
       })
       return 0
     }
-    return scene.cores[frame.driver].y+99
+    const core=scene.cores[frame.driver]
+    return core.y+core.h/2
   }
   return {draw,jump,playFrom:()=>expanded?0n:timeline.launched+1n,dispose:legend.dispose,lane:()=>live.point.core,
     shift:d=>focus({core:(live.point.core+d+plan.activeCores)%plan.activeCores},'core'),

@@ -356,7 +356,10 @@ export function createView(plan, chooseStep, initialLane, selectRun, replayOne, 
       status(frame,trace,finished,plan)
     }
     nodes.light(frame.time)
-    const moves=overview ? [] : positions(scene,frame,trace)
+    // A detail view can open on the exact commit of one element while
+    // adjacent lanes are still in flight. Keep their values in the cells
+    // and resume the moving labels with the clock.
+    const moves=overview || (onTarget && frame.committed) ? [] : positions(scene,frame,trace)
     packets(moves)
     const target=!frame.committed && (moves.find(m=>m.focus) ?? moves[0])
     if (target) return target.point[1]

@@ -50,7 +50,7 @@ export function bindInspector(canvas,scene,context,timeline,signal,refresh) {
       if (el.classList.contains('vacant') || el.classList.contains('muted') ||
           el.dataset.port!=null && !timeline.visible[el.dataset.port]) continue
       el.dataset.inspect=kind
-      if (el.matches(actions)) continue
+      if (el.matches(actions) || el.closest('.b-core.compact')) continue
       // Only standalone surfaces are extra tab stops. The full topic
       // selector remains accessible even where an SVG group has actions.
       if (el.matches('.host-box,.b-ub,.b-gate,.b-port,[data-unit="l2"]')) {

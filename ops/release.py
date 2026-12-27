@@ -50,7 +50,7 @@ required = (
     "app/blocks/identities.js", "app/blocks/legend-layout.js", "app/blocks/legend-links.js",
     "app/blocks/legend.js", "styles/legend.css",
     "app/blocks/loop.js", "app/blocks/ub-art.js",
-    "app/blocks/ub-view.js", "styles/loop.css",
+    "app/blocks/ub-view.js", "app/blocks/operands.js", "styles/loop.css",
     "app/blocks/reading.js", "app/blocks/inspection.js", "app/blocks/inspector-view.js",
     "styles/reading.css", "styles/workbench.css",
 )

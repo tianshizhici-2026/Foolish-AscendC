@@ -75,7 +75,8 @@ function bounded(value,end=timeline.duration) {
   const t=timeline.program && typeof value!=='bigint'?BigInt(Math.round(value)):value
   return t<origin()?origin():t>end?end:t
 }
-function install(next,nextView,{same,preserve:preserveTime,saved,top,initial}) {
+function install(next,nextView,{same,preserve:preserveTime,saved,top,initial,where,values}) {
+  const resume=where==='core' && playing && !scrub && !review && next.program
   if (same && next.steps.length === timeline.steps.length &&
       next.steps.every((s,i) => s.name===timeline.steps[i].name && s.duration===timeline.steps[i].duration))
     preserveTime = true
@@ -100,7 +101,16 @@ function install(next,nextView,{same,preserve:preserveTime,saved,top,initial}) {
   el('seek').disabled=false
   measure()
   if (!saved && top) viewport.scrollTop=0
+  if (resume) {
+    playing=true
+    lastTick=performance.now()
+    animation=requestAnimationFrame(tick)
+  }
   paint()
+  if (values) {
+    const core=el('drawing').querySelector('.core')
+    if (core) viewport.scrollTop+=core.getBoundingClientRect().top-viewport.getBoundingClientRect().top-8
+  }
   if (saved) viewport.scrollTop=saved.scrollTop
 }
 function pause() {

@@ -18,9 +18,26 @@
 #flow .gate-caption {fill:#47607d;font-size:15.5px;font-weight:530}
 #flow .b-core .muted {opacity:.37;filter:grayscale(1)}
 #flow .b-core .muted .engine {stroke:#bbc5cd;fill:#f0f2f5}
-#flow .processor-bg {fill:#f3f7fc}
-#flow .processor-row.wide .processor-bg {fill:#dfedff;stroke:#6096e6;stroke-width:1.6}
-#flow .processor-row.wide text {fill:#1755ae;font-weight:700}
+#flow .b-core.compact:has([data-core]) {cursor:pointer}
+#flow .b-core.compact:has([data-core]):hover .core-body {stroke:#739ae1;fill:#f1f6ff}
+#flow .processor-row {opacity:.48;filter:grayscale(.65)}
+#flow .processor-bg {fill:#edf2f8;stroke:#dce5f0}
+#flow .processor-row.working {opacity:1;filter:drop-shadow(0 2px 4px #235ccd35)}
+#flow .working .processor-bg {fill:#2057c8;stroke:#1848aa;stroke-width:1.5}
+#flow .working text {fill:white;font-weight:680}
+#flow .working .symbol {stroke:white}
+#flow .processor-row.filtering {opacity:1;filter:none}
+#flow .filtering .processor-bg {fill:#ebf3ff}
+#flow .filtering text {fill:#456487}
+#flow .mini-processor {font-size:16px;font-weight:590;fill:#496481}
+#flow .math-title {font-weight:660;fill:#305384;font-size:16.5px}
+#flow .math-note {font-size:15px;fill:#586d88;font-weight:520}
+#flow .math-badge {fill:var(--pale);stroke:var(--strong)}
+#flow .math-text {font:620 17px var(--mono);white-space:pre;fill:var(--tone,#223e62)}
+#flow [data-values] {cursor:pointer;outline:none}
+#flow .values-bg {fill:#edf4ff}
+#flow .values-label {font-size:16px;fill:#1854bb;font-weight:620}
+#flow [data-values]:is(:hover,:focus-visible) .values-bg {fill:#deebff;stroke:#548ded;stroke-width:1.5}
 #flow .b-engine.b-active .b-action,#flow .b-engine.b-sync .b-action {fill:#fff}
 #flow .b-core .b-engine:focus-visible .body {stroke:var(--accent)}
 #flow .b-core .b-ownership {font-family:inherit;font-size:16.5px;font-weight:555}
@@ -37,18 +54,45 @@
 #flow .b-port:not(.b-loading) .b-l2-in,#flow .b-port:not(.b-writing) .b-l2-out {fill:#e5edf7}
 #flow .b-port:not(.b-loading) .b-port-in,#flow .b-port:not(.b-writing) .b-port-out {fill:#506889}
 #flow .b-port-act {font-size:16px;fill:#3f5772}
-#flow .b-ub .b-num {font:550 14px system-ui,sans-serif}
-#flow .zone-face {fill:var(--pale);stroke:transparent;stroke-width:1.5}
-#flow .zone-name {font-size:16px;fill:var(--tone);font-weight:590}
-#flow .zone-bytes {font:600 15px var(--mono);fill:var(--tone)}
-#flow .allocation.occupied .zone-face {fill:var(--strong)}
-#flow .allocation.in-use .zone-face {stroke:var(--active);stroke-width:2.5}
-#flow .allocation:not(.locked) .ub-lock {opacity:.4}
-#flow .allocation:is(:hover,[data-association=on]) .zone-face {stroke:#2155b2;stroke-width:2.3}
-#flow .bypass .body {fill:#f4f6f9;stroke:#c7d2de}
-#flow .bypass>.engine-title,#flow .bypass>.b-num {fill:#7b8796}
-#flow .bypass-box {fill:#e5eaf1}
+/* Capacity is the aligned allocation. A dashed face has no live value.
+   Only transfers in flight have a time-based partial fill. */
+#flow .b-ub .b-num {font:580 14.5px var(--mono);fill:#435e7c}
+#flow .b-ub .engine-title {font-size:16.5px;letter-spacing:0}
+#flow .zone-face {fill:#f8fafd;stroke:#b7c7dc;stroke-dasharray:5 4;stroke-width:1.5}
+#flow .zone-fill {fill:var(--strong)}
+#flow .zone-rim {fill:none;stroke:transparent;stroke-width:2.4}
+#flow .zone-name {font:700 17px var(--mono);fill:var(--tone)}
+#flow .zone-bytes {font:580 14.5px var(--mono);fill:#607389}
+#flow .zone-status,#flow .zone-detail {font-size:16px;fill:#5e7189;font-weight:550}
+#flow .zone-detail {font-size:15.5px}
+#flow .mini-name {font:610 15.5px var(--mono);fill:var(--tone)}
+#flow .allocation.occupied .zone-face {fill:var(--pale);stroke:var(--strong);stroke-dasharray:none}
+#flow .allocation.occupied :is(.zone-status,.zone-bytes,.zone-detail),
+#flow .allocation.loading .zone-status,#flow .allocation.updating .zone-status {fill:var(--tone)}
+#flow .allocation:is(.locked,.reading,.updating).occupied .zone-face,
+#flow .compact .occupied .zone-face {fill:var(--strong)}
+#flow .allocation:is(.reading,.updating) .zone-rim {stroke:var(--tone)}
+#flow .allocation.loading .zone-rim {stroke:var(--trace-read);stroke-dasharray:10 4}
+#flow .allocation.draining .zone-rim {stroke:var(--trace-write)}
+#flow .allocation:is(.reading,.updating,.draining,.loading) .zone-status {font-weight:720}
+#flow .compact .allocation:is(.loading,.draining,.reading,.updating) .zone-face {stroke:var(--active);stroke-width:2}
+#flow .allocation:not(.locked) .ub-lock {display:none}
+#flow .allocation:is(:hover,[data-association=on]) .zone-face {stroke:#2155b2;stroke-width:2}
+#flow .acc-track {fill:#82512125}
+#flow .allocation:not(.occupied) :is(.acc-done,.acc-ticks,.acc-track) {display:none}
+#flow .acc-done {fill:var(--tone)}
+#flow .acc-ticks {stroke:white;stroke-width:2}
+#flow .mini-track {fill:#e1eaf5}
+#flow .mini-used {fill:#4674d3}
+#flow .bypass-box {fill:#edf1f6;stroke:#d9e2ef}
 #flow .bypass-title {font-size:18px;font-weight:650;fill:#394f69}
+#flow .bypass-route {font:620 17px var(--mono);fill:#4e6584}
+@media(prefers-reduced-motion:no-preference) {
+  #flow .allocation.loading .zone-rim {animation:buffer-load .64s linear infinite}
+  #flow .allocation.updating .zone-rim {animation:buffer-update .72s ease-in-out infinite alternate}
+}
+@keyframes buffer-load {to {stroke-dashoffset:-28}}
+@keyframes buffer-update {to {stroke-width:3.2;filter:drop-shadow(0 0 3px var(--strong))}}
 #flow .b-gate[data-unit=dcache]:not(.muted) .engine {fill:#dff4f5;stroke:#7db6bf}
 #flow .b-gate[data-unit=dcache].b-active .engine {stroke:var(--trace-read)}
 #flow [data-action=load] {--active:var(--trace-read)}
@@ -57,12 +101,15 @@
 #flow .b-ub.engaged>.body {stroke:var(--active);stroke-width:2.25}
 #flow .channels {pointer-events:none;--weight:3.8}
 #flow .channels.narrow-bus {--weight:2.5}
-#flow .channels.vector-bus[data-action=compute] {--weight:7}
+#flow .channels[data-action=compute] {--weight:3}
+#flow .channels.vector-bus[data-action=compute] {--weight:5.5}
 #flow .channel {color:#cedbe9}
 #flow .channel .conduit {fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
 #flow .channel .arrowhead {fill:currentColor}
 #flow .channel .spark {display:none;fill:none;stroke:white;stroke-width:2.5;stroke-linecap:round;stroke-dasharray:4 96}
-#flow .channel.lit {color:var(--active)}
+#flow .channel.lit {color:var(--tone,var(--active))}
+#flow .channel.peer {color:var(--active);opacity:.62}
+#flow .channel.peer .conduit {stroke-width:2.6}
 #flow .channel.lit .conduit {stroke-width:var(--weight)}
 @media(prefers-reduced-motion:no-preference) {
   #flow .channel.lit .spark {display:block;animation:flow-light 1.05s linear infinite}
@@ -76,4 +123,4 @@
 
 #flow .block-map[data-stage=load] .gm-bank.b-active .b-bank-bg {stroke:var(--trace-read)}
 #flow .block-map[data-stage=write] .gm-bank.b-active .b-bank-bg {stroke:var(--trace-write)}
-#flow .block-map:is([data-stage=load],[data-stage=compute],[data-stage=write]) .channel:not(.lit) {opacity:0}
+#flow .block-map:is([data-stage=load],[data-stage=compute],[data-stage=write]) .channel:not(.lit,.peer) {opacity:0}

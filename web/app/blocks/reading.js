@@ -102,7 +102,10 @@ export function showCue(root,plan,timeline,frame) {
   byId('replay-op').hidden=!replay
   const path=stage==='load'?plan.program.gate==='dcache'?'GM → L2 → DCache → Scalar':'GM → L2 → MTE2 → UB':
     stage==='write'?'UB → MTE3 → L2 → GM':stage==='compute'?
-    plan.program.gate==='dcache'?'Scalar → UB':plan.byRow?'UB → Vector → UB':'核内计算':''
+    plan.program.gate==='dcache'?'Scalar → UB':
+      frame.event.section==='matches' || !plan.p.rank?'UB → Vector → UB':
+      frame.event.op.code==='InitLocal'?'Vector → UB':frame.event.op.code==='GatherMask'?'index → Scalar → 掩码':
+      'UB → Scalar → UB':''
   setText(byId('route-reading'),frame.event.item?.skip?'':path)
   byId('operation').dataset.phase=stage
   byId('barrier').hidden=stage!=='sync'
