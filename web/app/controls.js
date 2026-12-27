@@ -108,3 +108,31 @@ export function picker(parent, name, entries, current, select) {
   })
   parent.append(strip)
 }
+
+// Manual inspection stays open while paused. Following the playhead opens
+// the Host panel on entry and restores the full device on kernel steps.
+export function bindPlan() {
+  const root=byId('scene'),toggle=byId('plan-toggle'),panel=byId('plan-panel')
+  let expanded=false,wasHost=false,lastTime,lastOverview
+  function expand(open) {
+    expanded=open
+    panel.inert=!open
+    toggle.setAttribute('aria-expanded',String(open))
+    setText(byId('plan-action'),open?'收起 ▴':'展开依据 ▾')
+    root.classList.toggle('expanded',open)
+    if (open) byId('viewport').scrollTop=0
+  }
+  expand(false)
+  toggle.onclick=()=>expand(!expanded)
+  return {
+    get expanded(){return expanded},
+    follow({command,time,overview,playing}) {
+      const host=!!command
+      if (host!==wasHost) expand(host)
+      else if (expanded && !host && (playing || time!==lastTime || overview!==lastOverview)) expand(false)
+      wasHost=host
+      lastTime=time
+      lastOverview=overview
+    }
+  }
+}

@@ -4,11 +4,11 @@ import { format } from './execution.js'
 import { operandAt } from './motion.js'
 import { symbolFor } from './operations.js'
 import { inactiveDiagram } from './inactive.js'
-import { layout, connection, motion } from './layout.js'
-import { rect, label, path, icon, glyph, centerText, unit, shell } from './svg.js'
+import { layout } from './layout.js'
+import { memoryShell, cacheShell, bufferTitle, engine, processorRow } from './chip.js'
+import { rect, label, path, centerText, unit, fitted, escape } from './svg.js'
 
 const marker = (key, content, cls = '') => `<g class="${cls}" data-ref="${key}">${content}</g>`
-const muted = yes => yes ? ' muted' : ''
 const chipParts = new Set(['gm','l2','mte2','mte3','dcache','ub','scalar','vector'])
 
 // A physical slot has no tensor label, address binding or time range. The
@@ -33,22 +33,12 @@ function cellFrame(cx,cy,w,h) {
     `<rect class="cell-rim" x="${x+inset}" y="${y+inset}" width="${w-2*inset}" height="${h-2*inset}" rx="${Math.max(1,r-inset)}" pathLength="100"/>`+
     path(corners,'cell-corners')
 }
-function frameKey(scene) {
-  const labels=[['compute','计算中'],['busy','读写中'],['arrived','刚到达'],['trace','关联数据'],['target','追踪目标']]
-  const y=scene.host.offset+102
-  const items=labels.map(([mark,name],i)=>{
-    const x=32+i*112
-    return `<g class="cell present slate" data-mark="${mark}">`+
-      cellFrame(x,y,27,18)+(i===0 ? centerText(x,y+5,'+','key-sign') : '')+
-      label(x+21,y+5.5,name,'key-label')+'</g>'
-  })
-  return '<defs><linearGradient id="compute-fill" x2="0" y2="1">'+
-    '<stop stop-color="#2363ee"/><stop offset="1" stop-color="#113ca9"/></linearGradient></defs>'+
-    `<g class="frame-key" role="img" aria-label="蓝底亮框表示计算中，虚线框表示读写中，绿色四角表示刚到达，细框表示关联数据，双框表示追踪目标">${items.join('')}</g>`
-}
+const computeFill='<defs><linearGradient id="compute-fill" x2="0" y2="1">'+
+  '<stop stop-color="#2363ee"/><stop offset="1" stop-color="#113ca9"/></linearGradient></defs>'
+
 function tile(cell,surface,i,cls='',cacheKey='') {
   const [x,y]=surface.pos(i)
-  const size=Math.min(19,Math.max(9,surface.h*.81))
+  const size=Math.min(cls==='global-cell'?25:21,Math.max(9,surface.h*(surface.h<20 ? .97 : .81)),surface.w*.78)
   const value=`<text x="${x}" y="${y+size*.32}" text-anchor="middle" class="number" style="font-size:${size}px"></text>`
   const data=cacheKey==='' ? '' : ` data-cache="${cacheKey}"`
   return `<g class="cell ${cell.bank.color} ${cls}" data-cell="${cell.uid}" data-slot="${i}"${data}>` +
@@ -59,77 +49,71 @@ function storage(surface,name,cacheKey='') {
 }
 
 function globalMemory(gm) {
-  const {x,y,right,h,rows} = gm
-  const w = right-x
-  let body = rect(x+10,y+12,w-20,h,'chip-layer rear',16) +
-    rect(x+5,y+6,w-10,h,'chip-layer',16) + rect(x,y,w,h,'body main-store',16) +
-    icon(x+18,y+17,glyph.gm) + label(x+53,y+37,'GM','large-title') +
+  let body=memoryShell()+
     '<g data-memory-op="" class="op-chip op-primary off" role="button" tabindex="0"><title></title>'+
-    rect(x+109,y+12,68,29,'chip-label',7)+centerText(x+143,y+32,'','chip-verb')+'</g>'+
-    label(right-17,y+35,'全局显存 · HBM','detail','end') +
-    path(`M${x+1} ${y+52}h${w-2}`,'hairline')
-  for (const r of rows) {
-    body+=wells(r.grid,'gm')
-    if (!r.bank) continue
-    body += `<g class="${r.bank.color}">` + label(x+17,r.y-29,r.bank.name,'tensor-tag') +
-      label(right-16,r.y-30,r.bank.detail,'bytes','end') + '</g>'
-    for (const cell of r.bank.cells) {
-      const [cx,cy] = r.grid.pos(cell.i)
-      body += tile(cell,r.grid,cell.i,'global-cell')
-      body += marker(cell.uid, centerText(cx,cy+34,cell.index,'index'),'lane-index')
+    rect(478,18,76,29,'chip-label',7)+centerText(516,38,'','chip-verb')+'</g>'
+  for (const r of gm.rows) {
+    const {top,h,bank,grid,index}=r
+    const output=index===0
+    body+=`<g class="b-bank ${bank.color}${output?' gm-result':''}" data-bank="${escape(bank.name)}">`+
+      rect(30,top,526,h,'b-bank-bg',10)+fitted(44,top+23,bank.name,'tensor-tag',175,11)+
+      fitted(542,top+22,bank.detail,'bytes',296,9,'end')+wells(grid,'gm')
+    for (const cell of bank.cells) {
+      const [cx,cy]=grid.pos(cell.i)
+      const y=cy+grid.h/2+(h<80?13:19)
+      body+=tile(cell,grid,cell.i,'global-cell')+
+        marker(cell.uid,fitted(cx,y,cell.index,'index',grid.w,8.5,'middle'),'lane-index')
     }
+    if (output) {
+      body+=path(`M44 ${top+141}H542`,'hairline')+
+        '<g id="gm-trace">'+label(44,top+166,'','focus-id')+label(542,top+166,'','focus-offset','end')+
+        label(44,top+192,'','focus-summary')+'</g>'
+    }
+    body+='</g>'
   }
-  body += path(`M${x+1} ${y+h-56}h${w-2}`,'hairline') +
-    `<g id="gm-trace">${label(x+16,y+h-35,'','focus-id')}${label(right-16,y+h-35,'','focus-offset','end')}${label(x+16,y+h-12,'','focus-summary')}</g>`
+  body+=rect(30,583,526,32,'gm-policy',7)+label(44,605,'点击输出格追踪数值来源','gm-policy-label')+
+    label(542,605,'悬停查看地址','small-label','end')
   return unit('gm',body)
 }
 
 function cache(scene) {
-  const {x,y,h,right} = scene.l2, w=right-x
-  let body = shell(x,y,w,h,'body cache-body',12) + icon(x+11,y+12,glyph.l2) +
-    label(x+43,y+31,'L2','unit-title') + label(right-10,y+30,'共享缓存','small-label','end') +
-    path(`M${x+11} ${y+44}V${y+h-28}`,'cache-rail')
+  const {x,y,h,right}=scene.l2
+  let body=cacheShell()+path(`M${x+11} ${y+60}V${y+h-10}`,'cache-rail')
   for (const c of scene.cores) {
     const surface=c.grids.l2
-    body += `<g class="cache-bank${muted(c.idle)}" data-owner="${c.id}">` +
-      rect(x+21,surface.y-3,w-25,surface.rows*surface.dy+6,'bank',7) +
-      storage(surface,'l2',c.id) + '</g>'
+    body+=`<g class="cache-bank" data-owner="${c.id}">`+
+      rect(x+16,surface.y-3,right-x-22,surface.rows*surface.dy+6,'bank',7)+
+      storage(surface,'l2',c.id)+'</g>'
   }
   for (const r of scene.gm.rows) {
     for (const port of [r.inbound,r.outbound]) {
-      const color=port.refs.length ? r.bank.color : 'vacant'
-      body += `<g class="${color}"><circle cx="${x+11}" cy="${port.wire.a[1]}" r="4.3" class="cache-port"/></g>`
+      if (port.refs.length) body+=`<g class="${r.bank.color}"><circle cx="${x+11}" cy="${port.wire.a[1]}" r="4.3" class="cache-port"/></g>`
     }
   }
-  return unit('l2',body+centerText(x+w/2,y+h-11,'硬件管理 · 访问值','foot'))
+  return unit('l2',body)
 }
 
 function localStore(c) {
   const {x,right}=c.local, {ub,scalar}=c.grids
   const counter=`<g data-occupancy="${c.id}"><title>已填格数 / 展示总格数，仅表示当前投影</title>`+
-    label(right-11,c.y+64,'','occupancy','end')+'</g>'
-  const art=rect(x,c.y+42,right-x,158,'body buffer',10)+
-    icon(x+10,c.y+47,glyph.ub)+label(x+41,c.y+65,'UB','unit-title')+
-    label(x+75,c.y+64,'核内高速缓存','slot-name')+
-    counter+storage(ub,'ub')
-  const reg=rect(x,c.y+213,right-x,33,'body register-file',7)+
-    label(x+11,c.y+235,'寄存器','small-label')+storage(scalar,'scalar')
-  return unit('ub',art,muted(!c.units.has('ub') && !ub.cells.length))+
-    unit('scalar',reg,muted(!scalar.cells.length))
+    label(right-12,c.top+26,'','b-num occupancy','end')+'</g>'
+  const captions=(ub.labels??[]).map((bank,i)=>{
+    const [cx,cy]=ub.pos(i*ub.cols)
+    return `<g class="${bank.color}">`+label(cx-ub.w/2,cy-ub.h/2-10,bank.name==='局部累加'?'局部累加结果':bank.name,'bank-caption')+'</g>'
+  }).join('')
+  const art=rect(x,c.top,right-x,c.ubBottom-c.top,'body buffer',10)+
+    bufferTitle(c.top)+counter+captions+storage(ub,'ub')
+  const reg=scalar?unit('scalar',rect(x,c.bottom-33,right-x,33,'body register-file',7)+
+    label(x+11,c.bottom-11,'寄存器','small-label')+storage(scalar,'scalar')):''
+  return unit('ub',art,'b-ub')+reg
 }
 
-function engine(c) {
-  const {x,right}=c.gate, w=right-x
-  let art=''
-  for (const [id,offset,title] of [['mte2',42,'MTE2'],['mte3',96,'MTE3']]) {
-    const y=c.y+offset
-    art+=unit(id,shell(x,y,w,45,'body engine',9)+
-      icon(x+13,y+12,glyph[id])+centerText(x+83,y+20,title,'engine-title')+
-      centerText(x+83,y+37,id==='mte2'?'搬入引擎':'搬出引擎','foot'),muted(!c.units.has(id)))
-  }
-  art+=unit('dcache',rect(x,c.y+151,w,95,'body engine',8) +
-    centerText(x+w/2,c.y+168,'DCache','cache-label')+
-    storage(c.grids.dcache,'dcache'),muted(!c.units.has('dcache') && !c.grids.dcache.cells.length))
+function engines(c) {
+  const {x,end}=c.gate
+  const {dcache}=c.grids
+  let art=engine('mte2',c.read,false,c.gateH)+engine('mte3',c.write,false,c.gateH)
+  if (dcache) art+=unit('dcache',rect(x,c.bottom-96,end-x,96,'body engine',8)+
+    centerText((x+end)/2,c.bottom-78,'DCache','cache-label')+storage(dcache,'dcache'))
   return art
 }
 
@@ -152,13 +136,13 @@ function calculationData(c,calc,scene) {
     const relation = (body,cls) => `<g class="${cls}" data-relation="${j}"><title></title>${body}</g>`
     if (indexed) {
       art+=relation(path(edge.path,'signal-hit')+path(edge.path,'signal')+path(edge.path,'signal-flow')+
-        `<path d="M${end[0]-4} ${end[1]-23}l4 7 4-7Z" class="signal-tip"/>`,'relation')
+        `<path d="M${end[0]-4} ${c.signalEnd-6}l4 7 4-7Z" class="signal-tip"/>`,'relation')
       // A fan-in may mix direct assignment and reduction on the same slot.
       // Draw only the selected primitive, above all the crossing paths.
-      edge.tag=relation(sign((edge.start[0]+end[0])/2,c.y+169,symbol,'',62),'equation on-curve')
+      edge.tag=relation(sign((edge.start[0]+end[0])/2,c.signY,symbol,'',62),'equation on-curve')
     } else {
       const sym=operands.length>1 && inputs.dy>=38 ? (symbol==='='?'→':'=') : symbol
-      art+=relation(sign(end[0],c.y+169,sym,'',inputs.dx-3),'equation')
+      art+=relation(sign(end[0],c.signY,sym,'',inputs.dx-3),'equation')
     }
     if (!operands.length) {
       art+=`<g class="${u.dest.bank.color}" data-literal="${u.event.begin}">` + frame(inputs,source.i,'literal') +
@@ -188,74 +172,47 @@ function calculationData(c,calc,scene) {
     const [cx,cy]=calc.dest(dest)
     const until=dest.changes.some(r=>r.at<=calc.until) ? calc.until : dest.changes.at(-1)?.at
     art+=`<g data-until="${until ?? 0}">` + tile(dest,results,dest.i,'operand result') + '</g>'
-    art+=marker(dest.uid,centerText(cx,cy+26,`[${dest.index}]`,'index'),'lane-index')
+    art+=marker(dest.uid,fitted(cx,cy+results.h/2+(c.h<230?14:18),`[${dest.index}]`,'index',results.dx-2,8.5,'middle'),'lane-index')
   }
   return `<g data-panel="${calc.panel}" class="readouts">${art}</g>`
 }
 
 function calculation(c,scene) {
-  const {x,right}=c.alu
-  const w=right-x
-  let art=shell(x,c.y+42,w,c.h-54,'body alu',12)
-  for(const [id,title,left] of [['scalar','Scalar',x+10],['vector','Vector',x+158]]) {
-    art+=unit(id,icon(left,c.y+47,glyph[id]||glyph.aiv)+
-      label(left+28,c.y+65,title,'processor-label')+
-      label(left+89,c.y+64,id==='scalar'?'标量控制':'向量批算','foot'),'processor'+muted(!c.units.has(id)))
-  }
-  art+=wells(c.grids.inputs,'operands')+wells(c.grids.results,'results')
+  const {x,w}=c.alu
+  let art=rect(x,c.top,w,c.bottom-c.top,'body alu',10)+
+    processorRow('scalar',c.scalar,c.processorH)+processorRow('vector',c.vector,c.processorH)+
+    wells(c.grids.inputs,'operands')+wells(c.grids.results,'results')
   for (const calc of c.panels) art+=calculationData(c,calc,scene)
   return `<g class="compute" data-execution="${c.id}">${art}</g>`
 }
 
 function core(c,scene) {
   const y=c.y+24
-  const name=`AIV ${c.number??c.id}`
-  const title=label(c.x+51,y+7,name,'core-title')
-  const noteWidth=[...c.note].reduce((n,ch)=>n+(ch.codePointAt(0)>127?15.5:9.4),0)
-  const note=label(c.x+122,y+5,c.note,'core-range')
-  let art=shell(c.x,c.y,c.right-c.x,c.h,'core-body',15) +
-    icon(c.x+17,y-11,glyph.aiv) + (name.length>5 ? title.replace('<text ','<text textLength="63" lengthAdjust="spacingAndGlyphs" ') : title) +
-    (noteWidth>168 ? note.replace('<text ','<text textLength="168" lengthAdjust="spacingAndGlyphs" ') : note)
-  if (!c.idle) art+=`<g data-op-core="${c.id}" class="op-chip off" role="button" tabindex="0"><title></title>`+
-    rect(910,y-16,206,31,'chip-outline',7)+rect(910,y-16,72,31,'chip-label',7)+
-    centerText(946,y+5,'','chip-verb')+centerText(1049,y+5.5,'','chip-formula')+'</g>'
-  for (const [id,x,title] of [['icache',1163,'ICache'],['scalar',1264,'Scalar'],['queue',1370,'指令队列']]) {
-    art+=unit(id,centerText(x,y+5.5,title,'dispatch'))
-  }
-  art+=engine(c)+localStore(c)+calculation(c,scene)
-  return `<g class="core${muted(c.idle)}" data-owner="${c.id}">${unit('aiv',art)}</g>`
-}
-
-function cable(scene, wire, color, refs, owner, idle=false) {
-  const control=color==='control'
-  const disabled=idle || (!control && !refs.length)
-  const id=scene.wires.push({wire,refs,control,disabled})-1
-  const tip=`translate(${wire.b}) rotate(${wire.angle})`
-  return `<g class="wire ${color}${disabled?' unused':''}" data-link="${id}"${owner==null?'':` data-owner="${owner}"`}>` +
-    path(wire.d,'cable-base') + path(wire.d,'flow-light') +
-    `<g transform="${tip}"><path d="M-10-4.6 0 0-10 4.6-8 0Z" class="arrow-head"/></g>` +
-    (control?'':`<circle cx="${wire.a[0]}" cy="${wire.a[1]}" r="3.4" class="out-port"/>`) + '</g>'
+  const name=`AIV ${c.number}`
+  const head=`<g class="unit-${c.id}">`+rect(815,y-16,102,32,'b-core-hit',8)+
+    rect(815,y-11,5,22,'tl-core-marker',2)+fitted(867,y+7,name,'core-title',87,12,'middle')+
+    fitted(932,y+6,c.note,'b-ownership',433,10)+'</g>'
+  const chip=`<g data-op-core="${c.id}" class="op-chip off" role="button" tabindex="0"><title></title>`+
+    rect(1393,y-16,248,31,'chip-outline',7)+rect(1393,y-16,81,31,'chip-label',7)+
+    centerText(1434,y+5,'','chip-verb')+centerText(1557,y+5.5,'','chip-formula')+'</g>'
+  const art=rect(c.x,c.y,c.right-c.x,c.h,'core-body',15)+head+chip+
+    engines(c)+localStore(c)+calculation(c,scene)
+  return `<g class="core b-core" data-owner="${c.id}">${unit('aiv',art)}</g>`
 }
 
 function links(scene) {
   let art=''
-  const control = (wire,stage,c) => {
-    art+=cable(scene,wire,'control',[],c?.id,c?.idle)
-    if (!c?.idle) scene.controls.push({stage,travel:motion(wire.points)})
+  function bus({wire,refs},owner) {
+    if (!refs.length) return
+    const cell=refs[0].cell??refs[0].g
+    const id=scene.wires.push({wire,refs})-1
+    const tip=`translate(${wire.b}) rotate(${wire.angle})`
+    art+=`<g class="wire ${cell.bank.color}" data-link="${id}"${owner==null?'':` data-owner="${owner}"`}>`+
+      path(wire.d,'cable-base')+path(wire.d,'flow-light')+
+      `<g transform="${tip}"><path d="M-10-4.6 0 0-10 4.6-8 0Z" class="arrow-head"/></g>`+
+      `<circle cx="${wire.a[0]}" cy="${wire.a[1]}" r="3.4" class="out-port"/></g>`
   }
-  const bus = ({wire,refs},owner) => {
-    const first=refs[0]
-    const cell=first?.cell ?? first?.g
-    art+=cable(scene,wire,cell?.bank.color ?? 'slate',refs,owner)
-  }
-  const cy=scene.host.center
-  for (const c of scene.cores) {
-    const y=c.y+24
-    control({d:`M1440,${cy}H1454Q1464,${cy} 1464,${cy+10}V${y-10}Q1464,${y} 1454,${y}H1440`,
-      a:[1440,cy], b:[1440,y], angle:180, points:[[1440,cy],[1464,cy],[1464,y],[1440,y]]},'aiv',c)
-    for (const [a,b] of [[1198,1230],[1298,1328]]) art+=cable(scene,connection([a,y],[b,y]),'control',[],c.id,c.idle)
-    for (const route of Object.values(c.buses)) bus(route,c.id)
-  }
+  for (const c of scene.cores) for (const route of Object.values(c.buses)) bus(route,c.id)
   for (const row of scene.gm.rows) {
     bus(row.inbound)
     bus(row.outbound)
@@ -273,18 +230,19 @@ export function diagram(plan) {
       if (cell.changes.some(rev=>rev.at<=c.calc.until)) scene.overviewAt.set(cell,c.calc.until)
     }
   }
-  let art = hostDiagram(plan,scene) + frameKey(scene) + globalMemory(scene.gm) + cache(scene)
+  const control=hostDiagram(plan,scene)+'<g id="host-packets" pointer-events="none"></g>'
+  let art=computeFill+globalMemory(scene.gm)+cache(scene)
   for (const c of scene.cores) art+=core(c,scene)
   art+=links(scene) + '<g id="packets" pointer-events="none"></g>'
   if (plan.cores.length>1 && plan.steps.some(s=>s.barrier)) {
     art+='<g id="rendezvous" class="off">'
     for (const c of scene.cores.slice(1,plan.cores.length)) {
-      const y=c.y-8, cx=(c.x+c.right)/2
+      const y=c.y-6, cx=(c.x+c.right)/2
       art+=path(`M${c.x+18} ${y}H${c.right-18}`,'sync-line')+
         rect(cx-72,y-11,144,22,'sync-tag',7)+centerText(cx,y+5,'','sync-name')
     }
     art+='</g>'
   }
   const idle=inactive(plan).filter(item=>!chipParts.has(item.id))
-  return {...scene,art,unused:inactiveDiagram(idle),viewBox:`0 0 ${scene.width} ${scene.height}`}
+  return {...scene,art,control,unused:inactiveDiagram(idle),viewBox:`0 0 ${scene.width} ${scene.height}`}
 }

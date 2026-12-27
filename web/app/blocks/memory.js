@@ -1,4 +1,5 @@
-import {escape,rect,label,path,icon,glyph,unit,shell,centerText,fitted} from '../svg.js'
+import {escape,rect,label,path,unit,centerText,fitted} from '../svg.js'
+import {memoryShell} from '../chip.js'
 import {integer} from './format.js'
 import {gm,gridFor,states} from './gm-grid.js'
 import {gridRef,partitionId} from './identities.js'
@@ -17,7 +18,7 @@ export function tensors(plan) {
   const ports=Object.values(p.ports)
   const inputs=ports.length-1
   let j=0
-  return ports.map(port=>{
+  return ports.sort((a,b)=>Number(b.key===program.commit.at)-Number(a.key===program.commit.at)).map(port=>{
     const {key,prop}=port
     const [shape,count,size]=axes[prop]
     const output=key===program.commit.at
@@ -109,8 +110,7 @@ export function sharedMemory(plan,banks) {
     plan.byRow?'只搬命中行  ·  整组写回':
     plan.program.gate==='dcache'?'逐点读取  ·  仅命中时取源值':
     plan.loop.whole?'每个分区扫完全部输入再写回':'按地址连续读写  ·  每块独立写回'
-  return unit('gm',shell(gm.x,222,gm.w,618,'body main-store',14)+icon(34,239,glyph.gm)+
-    label(69,259,'GM','large-title')+label(122,258,'全局显存 · 全核共享','detail')+
+  return unit('gm',memoryShell(222)+
     end(550,258,'数据详情 ›','small-label')+
     banks.map(bank).join('')+
     rect(30,797,526,32,atomic?'gm-policy atomic':'gm-policy',7)+

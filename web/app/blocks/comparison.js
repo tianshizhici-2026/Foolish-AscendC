@@ -49,12 +49,75 @@ const drawings={
   partial:'M4 4v5l10 7 10-7V4M14 4v19m-4-4 4 4 4-4',
   balanced:'M3 4h22v20H3zM10 4v20m8-20v20'
 }
-function symbol(plan) {
+function symbol(split) {
   const el=node('span','route-icon')
-  const d=drawings[plan.r.split]??drawings.balanced
+  const d=drawings[split]??drawings.balanced
   el.innerHTML='<svg viewBox="0 0 28 28" aria-hidden="true"><path d="'+d+'"/></svg>'
   return el
 }
+function routeCard(id,split,name,subtitle,detail,amount,note,current,different=false) {
+  const button=node('button','route')
+  button.dataset.route=id
+  button.setAttribute('aria-pressed',String(current))
+  const heading=node('span','route-name',name)
+  heading.append(node('small','route-type',subtitle))
+  const money=node('span','route-cost',amount)
+  money.append(node('small',different?'different':'saving',note))
+  button.append(symbol(split),heading,node('span','route-detail',detail),money)
+  return button
+}
+
+// Examples select complete traces. A projected window stays attached to
+// its block plan and never substitutes a differently shaped sample.
+export function elementRoutes(session,open) {
+  const {model,mode,doc,run,sample,selectRun,projection,context}=session
+  const cards=byId('routes')
+  cards.replaceChildren()
+  if (mode==='detail') {
+    const {plan,selection}=context
+    const {p,r,choice}=plan
+    const card=model.strategies[choice.id].card
+    const current=routeCard(choice.id,r.split,choice.name,card.label,card.text,shape(p),r.blocks+' 核',true)
+    current.title='返回当前数据块'
+    current.onclick=()=>open('blocks')
+    const info=node('div','projection')
+    const {core,round,tile}=selection.point
+    const origin=node('strong','',`AIV ${core}  ·  第 ${round+1} 轮  ·  T${String(tile+1).padStart(2,'0')}`)
+    const back=node('button','','返回数据块 ↗')
+    back.onclick=current.onclick
+    const detail=projection.hint.replace(projection.summary+'。','')
+    info.append(origin,node('span','saving',projection.summary),back,node('span','route-detail',detail))
+    cards.append(current,info)
+    return
+  }
+  const indexed=model.axis==='indexed'
+  const examples=new Map()
+  doc.runs.forEach((entry,i)=>{
+    const spec=entry.windows?.[sample]?.dispatch??entry.dispatch
+    const strategy=model.strategies[spec?.selected]
+    if (!strategy) return
+    const key=indexed?spec.selected:i
+    if (examples.has(key) && i!==run) return
+    examples.set(key,{i,spec,strategy,entry})
+  })
+  const order=item=>indexed?item.strategy.card.order:item.i
+  for (const {i,spec,strategy,entry} of [...examples.values()].sort((a,b)=>order(a)-order(b))) {
+    const {card,split}=strategy
+    const {facts,emit,selected:id}=spec
+    const rule=doc.hostPolicies[spec.policy].find(r=>r.id===id)
+    const name=indexed?rule.name:emit.blocks+' 核'
+    const rank=card.showRank?' · '+facts.rank+'D':''
+    const subtitle=indexed?card.label+rank:rule.name
+    const size=indexed?spec.inputs[0][1].split(' FP')[0].replaceAll(' ',''):facts.n+' 项'
+    const note=indexed?emit.blocks+' 核'+(facts.includeSelf?' · 含 self':''):entry.cores.map(c=>c.banks[0].size).join(' + ')+' 项'
+    const button=routeCard(id,split,name,subtitle,card.text,size,note,i===run,i!==run)
+    button.dataset.run=i
+    button.title=entry.hint
+    button.onclick=()=>{if (i!==run) selectRun(i)}
+    cards.append(button)
+  }
+}
+
 function saving(plan,base) {
   const a=plan.traffic.total,b=base.traffic.total
   return a===b?'读写量相同':a<b?'省 '+percent(b-a,b):'多 '+percent(a-b,b)
@@ -75,19 +138,12 @@ export function bindComparison(timeline,context,change) {
   let progress
   for (const {plan:route,config,same,card} of choices) {
     const current=route===plan
-    const button=node('button','route')
     const {name,id}=route.choice
-    button.dataset.route=id
-    button.setAttribute('aria-pressed',String(current))
-    const heading=node('span','route-name',name)
     const rank=card.showRank?' · '+route.p.rank+'D':''
-    heading.append(node('small','route-type',(card.label??route.choice.method)+rank))
-    const money=node('span','route-cost',bytes(route.traffic.total))
     const note=!same?'另一样例 · '+scale(route.p):!compare?scale(route.p):
       base===route?'基准':saving(route,base)
-    money.append(node('small',!same?'different':'saving',note))
-    const detail=node('span','route-detail',card.text??route.r.summary)
-    button.append(symbol(route),heading,detail,money)
+    const button=routeCard(id,route.r.split,name,(card.label??route.choice.method)+rank,
+      card.text??route.r.summary,bytes(route.traffic.total),note,current,!same)
     if (current) {
       progress=node('i','route-progress')
       button.append(progress)

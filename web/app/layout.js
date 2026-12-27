@@ -1,6 +1,6 @@
 import { hardware } from './architecture.js'
 import { grid, pack, storageClass } from './grid.js'
-export const width = 1480
+import {device,gm as memory,l2 as cache,gate,ub,alu} from './chip.js'
 
 const linear = (a, b, t) => a + (b - a) * t
 const line = (a, b, t) => [linear(a[0], b[0], t), linear(a[1], b[1], t)]
@@ -109,41 +109,77 @@ export function activePanel(core, frame) {
 }
 
 // Keep ports fixed throughout playback. Allocate one lane per recorded core.
-const coreHeight=258, coreSpacing=274
 const routing = (a,b) => ({wire:connection(a,b,a[1]!==b[1]),refs:[]})
 const waypoints = (points,angle=0) => ({
   wire:{d:'M'+points.join('L'),points,a:points[0],b:points.at(-1),angle},refs:[],
 })
-function coreGeometry(id, plan, slots, offset) {
-  const profile=plan.grid
-  const core=plan.cores[id]
+// A tall single core has room for bank captions. In a short three-core
+// lane, use the occupied bank rows to keep the digits readable.
+function bufferGrid(core,profile,top,bottom,lanes) {
+  const banks=core.banks.filter(b=>storageClass(b.space)==='ub')
+  const byBank=lanes!==2 && banks.length>0 && banks.length<=5
+  const cols=byBank?Math.max(4,...banks.map(b=>b.size)):profile.cols
+  const rows=byBank?Math.max(3,banks.length):profile.rows
+  const shape=byBank?{cols,rows,capacity:rows*cols,byBank}:profile
+  const captions=byBank && lanes===1?30:0
+  const surface=grid(shape,ub.x+11,top+40+captions/2,ub.end-ub.x-22,bottom-top-50,4)
+  surface.h-=captions
+  if (captions) surface.labels=banks
+  return surface
+}
+function coreGeometry(core, profile, slots, y, h, lanes) {
   const {channels,calc,panels,copies}=graph(core)
-  const y=102+offset+id*coreSpacing
-  const gate={x:625,right:755}
-  const local={x:800,right:1060}
-  const alu={x:1110,right:1422}
+  const dense=h<230
+  const top=y+(dense?40:ub.top), bottom=y+h-(dense?8:13)
+  const hasCache=core.units.has('dcache') || core.banks.some(b=>b.space==='dcache')
+  const registers=core.banks.some(b=>b.space==='scalar')
+  const ubBottom=bottom-(registers?45:0)
+  const gateBottom=bottom-(hasCache?106:0)
+  const read=top+(gateBottom-top)*.24, write=top+(gateBottom-top)*.78
+  const gateH=Math.min(70,(gateBottom-top)*.44)
+  const local={x:ub.x,right:ub.end}
+  const processorH=dense?24:h<350?34:54
+  const gap=dense?4:8
+  const scalar=top+gap+processorH/2, vector=scalar+processorH+gap
+  const inputTop=vector+processorH/2+gap
+  // Keep a single pitch for all panels in this core. Only the active
+  // panel changes as instructions reuse the same processor.
+  const cols=Math.max(4,...panels.flatMap(p=>[...p.sources,...p.targets].map(c=>c.i+1)))
+  const rows=Math.max(1,...panels.map(p=>p.args+Number(p.hasKeys)))
+  const indexH=dense?15:23
+  const space=bottom-indexH-inputTop
+  const middle=dense?20:Math.max(31,space*.31)
+  const dy=Math.min(66,(space-middle)/(rows+1))
+  const resultTop=bottom-indexH-dy
+  const gridX=alu.x+10,gridW=alu.w-20
   const grids={
-    ub:grid(profile.ub,local.x+10,y+73,240,120),
-    dcache:grid(profile.dcache,gate.x+7,y+173,116,68,2),
-    scalar:grid(profile.scalar,local.x+73,y+217,179,25),
-    inputs:grid(profile.inputs,alu.x+10,y+67,292,80),
-    results:grid(profile.results,alu.x+10,y+195,292,32,4),
+    ub:bufferGrid(core,profile.ub,top,ubBottom,lanes),
+    inputs:grid({cols,rows,capacity:cols*rows},gridX,inputTop,gridW,dy*rows),
+    results:grid({cols,rows:1,capacity:cols},gridX,resultTop,gridW,dy),
   }
-  grids.inputs.h=Math.min(25,grids.inputs.h)
+  if (hasCache) grids.dcache=grid(profile.dcache,gate.x+6,bottom-73,gate.end-gate.x-12,67,2)
+  if (registers) grids.scalar=grid(profile.scalar,ub.x+79,bottom-29,ub.end-ub.x-89,25)
   for (const surface of Object.values(grids)) surface.cells=[]
   pack(core.banks,grids,slots)
+  const signalStart=inputTop+rows*dy+2, signalEnd=resultTop-2
+  const signY=(signalStart+signalEnd)/2
   const buses={
-    load:routing([gate.right,y+64],[local.x,y+86]),
-    save:routing([local.x,y+163],[gate.right,y+119]),
-    read:routing([gate.right,y+228],[local.x,y+229.5]),
-    fromCache:waypoints([[gate.right,y+205],[1084,y+205],[1084,y+153],[alu.x,y+153]]),
-    fromReg:routing([local.right,y+230],[alu.x,y+230]),
-    toReg:routing([alu.x,y+211],[local.right,y+219]),
-    fromRegToUb:waypoints([[839,y+213],[839,y+200]],-90),
-    result:routing([alu.x,y+185],[local.right,y+176]),
+    load:routing([gate.end,read],[local.x,read]),
+    save:routing([local.x,Math.min(ubBottom-12,write)],[gate.end,write]),
+    result:routing([alu.x,resultTop+dy/2],[local.right,Math.min(ubBottom-12,resultTop+dy/2)]),
   }
-  for (let j=0;j<profile.inputs.rows;j++) {
-    const yIn=grids.inputs.pos(j*grids.inputs.cols)[1]
+  if (hasCache) {
+    const rail=ub.end+25
+    buses.read=routing([gate.end,bottom-17],[local.x,bottom-17])
+    buses.fromCache=waypoints([[gate.end,bottom-39],[rail,bottom-39],[rail,signY],[alu.x,signY]])
+  }
+  if (registers) {
+    buses.fromReg=routing([local.right,bottom-12],[alu.x,resultTop])
+    buses.toReg=routing([alu.x,resultTop+dy/2],[local.right,bottom-22])
+    buses.fromRegToUb=waypoints([[ub.x+50,bottom-33],[ub.x+50,ubBottom]],-90)
+  }
+  for (let j=0;j<rows;j++) {
+    const yIn=grids.inputs.pos(j*cols)[1]
     buses['in'+j]=routing([local.right,yIn],[alu.x,yIn])
   }
   for (const copy of copies) {
@@ -152,7 +188,8 @@ function coreGeometry(id, plan, slots, offset) {
     if (route) route.refs.push({update:u,cell:source})
     copy.travel=motion([slots.get(source.uid),...(route?.wire.points ?? []),slots.get(u.dest.uid)])
   }
-  const c = {...core,x:610,right:1440,y,h:coreHeight,gate,local,alu,grids,calc,panels,channels,buses,copies}
+  const c={...core,x:device.core,right:device.right,y,h,top,bottom,ubBottom,gate,gateH,read,write,
+    local,alu,scalar,vector,processorH,signalStart,signalEnd,signY,grids,calc,panels,channels,buses,copies}
   for (const panel of panels) matrixGeometry(c,panel,slots)
   return c
 }
@@ -167,7 +204,7 @@ function matrixGeometry(c,calc,slots) {
     edge.panel=calc.panel
     edge.arrivals=[]
     const [x]=edge.start, [dx,dy]=edge.end
-    const startY=c.y+147, stopY=dy-20, mid=(startY+stopY)/2
+    const startY=c.signalStart, stopY=c.signalEnd, mid=c.signY
     edge.path=`M${x} ${startY}C${x} ${mid} ${dx} ${mid} ${dx} ${stopY}`
     edge.travel=t=>{
       const s=t*t*(3-2*t)
@@ -191,14 +228,12 @@ function matrixGeometry(c,calc,slots) {
 }
 
 function connectMemory(c,gm,l2,slots) {
-  const {y,gate,buses}=c
+  const {gate,buses}=c
   const cache=c.grids.l2
-  const ports=[
-    ['mte2',.21,64],['mte3',.49,119],['dcache',.81,198],
-  ]
-  for (const [name,fraction,dy] of ports) {
-    const left=[l2.right,cache.y+cache.dy*cache.rows*fraction]
-    const right=[gate.x,y+dy]
+  const ports=[['mte2',c.read],['mte3',c.write]]
+  if (c.grids.dcache) ports.push(['dcache',c.bottom-47])
+  for (const [name,cy] of ports) {
+    const left=[l2.right,cy],right=[gate.x,cy]
     buses[name]=name==='mte3' ? routing(right,left) : routing(left,right)
   }
   for (const p of c.channels) {
@@ -229,11 +264,11 @@ function connectMemory(c,gm,l2,slots) {
       const travel=[]
       if (p.store) {
         travel.push(atLocal,...(inner?.wire.points??[]),...via.at(-1).points)
-        if (to) travel.push(pos,[l2.x+11,pos[1]],[l2.x+11,from.a[1]],...from.points)
+        if (to) travel.push([l2.right-6,bus.wire.b[1]],[l2.right-6,pos[1]],pos,[l2.x+11,pos[1]],[l2.x+11,from.a[1]],...from.points)
         travel.push(atGM)
       } else {
         travel.push(atGM,...from.points)
-        if (to) travel.push([l2.x+11,from.b[1]],[l2.x+11,pos[1]],pos,...to.points)
+        if (to) travel.push([l2.x+11,from.b[1]],[l2.x+11,pos[1]],pos,[l2.right-6,pos[1]],[l2.right-6,bus.wire.a[1]],...to.points)
         travel.push(...(inner?.wire.points??[]),atLocal)
       }
       a.travel=motion(travel)
@@ -243,31 +278,44 @@ function connectMemory(c,gm,l2,slots) {
   }
 }
 
-export function layout(plan) {
-  const slots = new Map()
-  const extra=(plan.dispatch.capacity-3)*50
-  const host = {offset:120+extra,center:85+extra/2,row:i=>35+50*i,detail:188+extra}
-  const lanes=plan.cores.length
-  const cores = Array.from({length:lanes},(_,id)=>coreGeometry(id,plan,slots,host.offset))
-  const gh=128+94*plan.grid.gm.rows
-  const gm={x:15,right:352,y:150+host.offset,h:gh}
-  const l2={x:411,right:566,y:118+host.offset,h:Math.max(78+lanes*204,gh+58)}
-  const bottom=Math.max(cores.at(-1).y+coreHeight,gm.y+gh+12,l2.y+l2.h)
-  gm.rows=Array.from({length:plan.grid.gm.rows},(_,index)=>{
-    const bank=plan.global[index]
-    const y=gm.y+110+94*index
-    const cols=plan.grid.gm.cols
-    const row=grid({cols,rows:1,capacity:cols},31,y-19,305,38,4)
-    if (bank) for (const cell of bank.cells) slots.set(cell.uid,row.pos(cell.i))
-    return {index,bank,y,grid:row,
-      inbound:routing([gm.right,y-7],[l2.x,y-7]),
-      outbound:routing([l2.x,y+7],[gm.right,y+7])}
+// Order the displayed banks independently of bank ids and event addresses.
+// The same row determines the GM slots, both ports and the L2 cache index.
+function memoryRows(plan,gm,l2,slots) {
+  const order=['out','Z','self','index','src','X','Y']
+  const rank=b=>b.output?-1:order.includes(b.name)?order.indexOf(b.name):order.length
+  const banks=[...plan.global].sort((a,b)=>rank(a)-rank(b))
+  const pitch=306/Math.max(1,banks.length-1)
+  const cols=8
+  return banks.map((bank,index)=>{
+    const top=index===0?59:274+pitch*(index-1)
+    const h=index===0?207:pitch-7
+    const y=top+(index===0?75:h*.53)
+    const row=grid({cols,rows:1,capacity:cols},memory.left,y-h*.19,memory.width,h*.38,5)
+    for (const cell of bank.cells) slots.set(cell.uid,row.pos(cell.i))
+    const port=(offset,save)=>{
+      const a=[gm.right,y+offset], b=[l2.x,y+offset]
+      return save?routing(b,a):routing(a,b)
+    }
+    return {index,bank,top,h,y,grid:row,inbound:port(-6,false),outbound:port(6,true)}
   })
-  for(const c of cores) {
-    const section=(l2.h-78)/lanes
-    c.grids.l2=grid(plan.grid.l2,l2.x+25,l2.y+48+c.id*section,124,section-12,3)
+}
+
+export function layout(plan) {
+  const slots=new Map()
+  const extra=(plan.dispatch.capacity-3)*50
+  const host={center:85+extra/2,row:i=>35+50*i,detail:188+extra,height:219+extra,extra:memory.extra}
+  const lanes=plan.cores.length
+  const gap=12,h=(device.bottom-device.top+gap)/Math.max(1,lanes)-gap
+  const cores=plan.cores.map((core,i)=>coreGeometry(core,plan.grid,slots,device.top+i*(h+gap),h,lanes))
+  const gm={...memory,right:memory.x+memory.w}
+  const l2={x:cache.x,right:cache.end,y:device.top,h:device.bottom-device.top}
+  gm.rows=memoryRows(plan,gm,l2,slots)
+  for (const c of cores) {
+    const section=(l2.h-60)/lanes
+    const rows=gm.rows.length*2
+    c.grids.l2=grid({cols:4,rows,capacity:4*rows},l2.x+19,l2.y+60+c.id*section,112,section-12,3)
     c.grids.l2.cells=[]
     connectMemory(c,gm,l2,slots)
   }
-  return {width,height:bottom+12,activeBottom:bottom+12,host,gm,l2,slots,cores}
+  return {width:device.width,height:device.height,activeBottom:device.height,host,gm,l2,slots,cores}
 }

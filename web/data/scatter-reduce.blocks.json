@@ -34,7 +34,7 @@
     {"case":7, "name":"十亿项 · 索引范围回退", "route":"elements", "e":2097152},
     {"case":8, "name":"连续搬运 · 逐区写回", "route":"elements", "e":192, "n":32768, "c":16, "cores":3, "pattern":"spread", "broadcast":true},
     {"case":9, "name":"同一映射 · 二维索引", "featured":true, "route":"elements", "e":76, "n":1408, "c":128, "cores":3, "pattern":"paired", "broadcast":true},
-    {"case":10, "name":"局部累积 · 跨核合并", "featured":true, "route":"atomic", "e":256, "n":24, "c":128, "cores":3, "broadcast":true},
+    {"case":10, "name":"局部累加 · 跨核合并", "featured":true, "route":"atomic", "e":256, "n":24, "c":128, "cores":3, "broadcast":true},
     {"case":11, "name":"单核忙碌 · 逐行搬入", "route":"rows", "e":76, "n":1408, "c":128, "cores":3, "rank":1, "pattern":"single"},
     {"case":12, "name":"同一映射 · 一维行号", "route":"rows", "featured":true, "e":76, "n":1408, "c":128, "cores":3, "rank":1, "pattern":"paired"}
   ],
@@ -57,7 +57,7 @@
           "zero":{"name":"零值","at":"out","bytes":4,"tone":"mint","detail":"zeroBuffer_ 记录首个零值的位置和符号，跨核取最小编码以还原正负零。"}
         },
         "before":[
-          {"compute":"out","range":"full","fills":["state","zero"],"code":"InitLocal","note":"每个核先在 UB 初始化整份局部结果及状态。"},
+          {"compute":"out","range":"full","fills":["state","zero"],"code":"InitLocal","note":"每个核先在 UB 初始化整份局部累加结果及状态。"},
           {"write":"out","range":"owned","code":"InitGlobal"},
           {"write":"state","range":"owned","code":"InitGlobal"},
           {"write":"zero","range":"owned","code":"InitGlobal"},
@@ -66,10 +66,10 @@
         "tile":[
           {"load":"index","range":"indices"},
           {"load":"src","range":"input"},
-          {"compute":"out","range":"input","use":["index","src","out","state","zero"],"fills":["state","zero"],"note":"更新 UB 局部副本，继续取下一块输入。本核输入处理完就开始提交，合并后再同步。"}
+          {"compute":"out","range":"input","use":["index","src","out","state","zero"],"fills":["state","zero"],"note":"更新 UB 中的局部累加结果，继续取下一块输入。本核输入处理完就开始提交，合并后再同步。"}
         ],
         "after":[
-          {"write":"out","range":"full","atomic":"max","code":"MergePartials","note":"本核输入已全部处理，向 GM 原子提交完整的局部结果。"},
+          {"write":"out","range":"full","atomic":"max","code":"MergePartials","note":"本核输入已全部处理，向 GM 原子提交完整的局部累加结果。"},
           {"write":"state","range":"full","atomic":"max","code":"MergePartials","note":"原子提交本核的状态，包含未命中的位置。"},
           {"write":"zero","range":"full","atomic":"min","code":"MergePartials","note":"原子提交零值记录。"},
           {"sync":"SyncAll 2","note":"等待所有核提交完成，再按输出区间分工收尾。"}
@@ -83,8 +83,8 @@
           {"write":"out","range":"final","commit":true}
         ]
       },
-      "buffers":[["局部结果","gold","output","value"],["状态标记","mint","output",4,1,null,"state"],["零值记录","mint","output",4,1,null,"zero"],["索引","violet","tile",8],["源数据","cyan","tile","value"]],
-      "summary":"输入独占。每核保留完整输出的局部副本，整片合并后按输出分工收尾。",
+      "buffers":[["局部累加结果","gold","output","value"],["状态标记","mint","output",4,1,null,"state"],["零值记录","mint","output",4,1,null,"zero"],["索引","violet","tile",8],["源数据","cyan","tile","value"]],
+      "summary":"输入独占。每核为所有输出位置保存局部累加结果，合并后按输出区间分工写回。",
       "source":"optimized/op_kernel/scatter_reduce.cpp:214–501"
     },
     "rows": {

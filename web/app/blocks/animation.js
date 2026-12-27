@@ -47,10 +47,10 @@ function coreAction(plan,lane,overview,command) {
   if (op.kind==='sync') return op.sync
   if (op.kind==='load' && plan.program.gate==='dcache') return '逐点读取 '+op.port.name
   if (op.kind!=='compute') return op.verb
-  if (section==='before') return '建立局部副本'
+  if (section==='before') return '初始化局部累加结果'
   if (section==='finish') return '合并结果与初值'
   if (section==='matches') return '更新命中行'
-  if (loop.merge) return '更新局部副本'
+  if (loop.merge) return '更新局部累加结果'
   if (loop.whole && op.key!==loop.output.key) return block.hits?'筛出命中行':'没有命中行'
   if (loop.whole && !block.hits) return '未命中 · 保留整区'
   return loop.whole?'命中 '+integer(block.hits)+' 项':plan.p.rank?'逐点取最大值':'Z = X + Y'
@@ -104,13 +104,11 @@ export function bindLane(canvas,scene,plan,timeline,i) {
         plan.loop.whole && !plan.byRow && program.processors.has('vector'))
       toggle(chip,'working',working)
       toggle(chip,'filtering',!scalar && filter)
-      setText(chip.querySelector('.gate-caption'),scalar?
-        (op?.code==='GatherMask'?'行号判定':'标量控制'):filter?'生成掩码':'向量批算')
     }
     if (compact) {
       fit(action,coreAction(plan,lane,frame.overview,frame.command),202)
       setText(mini,unit==='vector'?'Vector · 向量批算':unit==='scalar'?'Scalar · 标量控制':
-        gate?gate==='mte3'?'MTE3 · 写回':'MTE2 · 搬入':kind==='sync'?'核间同步':'当前动作')
+        gate?gate==='mte3'?'MTE3 · 搬出引擎':'MTE2 · 搬入引擎':kind==='sync'?'核间同步':'当前动作')
     } else lines.innerHTML=formula(plan,lane,frame,state)
     toggle(processor,'b-active',kind==='compute')
     toggle(processor,'b-sync',kind==='sync')

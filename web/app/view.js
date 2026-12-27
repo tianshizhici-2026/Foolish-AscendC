@@ -1,4 +1,4 @@
-import { byId, setText, playbackControls } from './controls.js'
+import { byId, setText, bindPlan, playbackControls } from './controls.js'
 import { diagram } from './diagram.js'
 import { bindHost } from './host.js'
 import { operationState } from './operations.js'
@@ -34,6 +34,11 @@ function bindings(canvas, plan, scene) {
     const start = Number(el.closest('[data-arrival]')?.dataset.arrival ?? 0)
     const panel = el.closest('[data-panel]')?.dataset.panel
     const early = el.classList.contains('result') ? scene.edges.filter(e=>e.panel===panel && e.u.dest===cell) : []
+    if (cell.bank.output && el.classList.contains('global-cell')) {
+      el.setAttribute('tabindex','0')
+      el.setAttribute('role','button')
+      el.setAttribute('aria-label','追踪 '+address(cell))
+    }
     const title = document.createElementNS('http://www.w3.org/2000/svg','title')
     el.prepend(title)
     const text = el.querySelector('.number')
@@ -48,26 +53,18 @@ function bindings(canvas, plan, scene) {
   const edges = all(canvas,'[data-relation]').map(el=>({el,edge:scene.edges[el.dataset.relation]}))
   const wires = all(canvas,'[data-link]').map(el=>({el,tone:el.classList.item(1),...scene.wires[el.dataset.link]}))
   const meters=all(canvas,'[data-occupancy]').map(el=>({
-    core:+el.dataset.occupancy, text:el.querySelector('.occupancy'), name:el.parentNode.querySelector('.slot-name'),
+    core:+el.dataset.occupancy, text:el.querySelector('.occupancy'),
   }))
   let hovered=null
   function hover(el) {
-    if (hovered===el) return
-    if (hovered) setText(meters[lookup.get(hovered.dataset.cell).bank.owner].name,'核内高速缓存')
-    hovered=el
-    if (!el) return
-    const cell=lookup.get(el.dataset.cell)
-    const text=meters[cell.bank.owner].name
-    const value=address(cell)
-    const length=[...value].reduce((n,ch)=>n+(ch.codePointAt(0)>127 ? 2 : 1),0)
-    text.setAttribute('class',`slot-name ${cell.bank.color}`)
-    if (length>10) {
-      text.setAttribute('textLength','85')
-      text.setAttribute('lengthAdjust','spacingAndGlyphs')
-    } else text.removeAttribute('textLength')
-    setText(text,value)
+    const cell=lookup.get(el?.dataset.cell)
+    if (hovered===cell) return
+    hovered=cell
+    for (const t of tiles) toggle(t.el,'address-hover',cell && t.cell===cell)
+    for (const link of wires) toggle(link.el,'address-hover',cell && link.refs.some(r=>
+      r.g===cell || r.b===cell || r.cell===cell))
   }
-  const processors=all(canvas,'.processor').map(el=>({
+  const processors=all(canvas,'[data-processor]').map(el=>({
     el, core:scene.cores[+el.closest('[data-execution]').dataset.execution],
   }))
   const owners = all(canvas,'[data-owner]').map(el=>({el,owner:+el.dataset.owner}))
@@ -97,7 +94,9 @@ function bindings(canvas, plan, scene) {
       focus.setAttribute('textLength','147')
       focus.setAttribute('lengthAdjust','spacingAndGlyphs')
     } else focus.removeAttribute('textLength')
-    setText(byId('trace-owner'),address(trace.cell))
+    setText(byId('trace-owner'),'全程 '+address(trace.cell)+' =')
+    setText(byId('formula'),trace.equation)
+    byId('formula').title=trace.equation
   }
   function update(frame, trace) {
     const {time, moving, command, overview} = frame
@@ -107,7 +106,7 @@ function bindings(canvas, plan, scene) {
     for (const {el,at} of literals) toggle(el,'off',time<at)
     for (const {el,core} of processors) {
       const via=frame.operations.byCore[core.id]?.u.event.via
-      toggle(el,'engaged',via?.includes(el.dataset.unit))
+      toggle(el,'working',via?.includes(el.dataset.processor))
     }
     if (rendezvous) {
       const sync = !overview && frame.step.barrier &&
@@ -150,7 +149,7 @@ function bindings(canvas, plan, scene) {
       if (mark==='compute') rims.push(t.rim)
       if (t.last===rev) continue
       t.last=rev
-      if (!rev && hovered===el) hover(null)
+      if (!rev && hovered===cell && el.matches(':hover')) hover(null)
       toggle(el,'present',!!rev)
       const value = rev ? format(rev.value) : ''
       setText(text,value)
@@ -164,33 +163,29 @@ function bindings(canvas, plan, scene) {
     }
     for (const {core,text} of meters) {
       const count=occupancy[core], total=scene.cores[core].grids.ub.capacity
-      setText(text,`${count} / ${total} 格`)
+      setText(text,`已填 ${count} / ${total} 格`)
     }
     for (const {el,edge} of edges) {
       toggle(el,'live',live.has(edge.u.event))
       toggle(el,'pending',!overview && time<edge.u.event.begin)
     }
     for (const link of wires) {
-      const {el,refs,control,disabled}=link
-      if (disabled) continue
-      if (!control) {
-        const traffic=refs.find(ref=>live.has(ref.update.event)) ??
-          refs.find(ref=>trace.revisions.has(ref.update)) ?? refs[0]
-        const color=(traffic.cell ?? traffic.g).bank.color
-        if (link.tone!==color) {
-          el.classList.replace(link.tone,color)
-          link.tone=color
-        }
+      const {el,refs}=link
+      const traffic=refs.find(ref=>live.has(ref.update.event)) ??
+        refs.find(ref=>trace.revisions.has(ref.update)) ?? refs[0]
+      const color=(traffic.cell ?? traffic.g).bank.color
+      if (link.tone!==color) {
+        el.classList.replace(link.tone,color)
+        link.tone=color
       }
       const action=refs.find(ref=>live.has(ref.update.event))?.update
-      toggle(el,'moving',!overview && (control ? command?.link==='aiv' : !!action))
+      toggle(el,'moving',!overview && !!action)
       if (action && !overview) el.dataset.direction=action.dest?.bank.space==='gm'?'write':
         action.inputs.some(cell=>cell.bank.space==='gm')?'load':'compute'
       else delete el.dataset.direction
-      toggle(el,'future',!overview && !control && refs.every(ref=>time<ref.update.event.begin))
+      toggle(el,'future',!overview && refs.every(ref=>time<ref.update.event.begin))
     }
     for (const {el,node,owner} of units) {
-      if (owner!=null && scene.cores[owner].idle) continue
       toggle(el,'current',command?.node===node || moving.some(e=>
         (owner==null || +owner===e.core.id) && e.via.includes(node)))
       toggle(el,'receiving',command?.to===node || moving.some(e=>
@@ -198,16 +193,17 @@ function bindings(canvas, plan, scene) {
     }
     const rev = snapshot(trace.cell,time)
     const complete = overview || time>=plan.duration
-    setText(byId('trace-owner'),`${complete?'全程':trace.cell.bank.space.toUpperCase()} · ${address(trace.cell)}`)
     const bridge = mergeSummary(trace,time)
     const u=frame.operations.current?.u
     const focusWrite = u?.dest && trace.revisions.has(u) ? u : null
-    const equation = complete ? trace.equation : rev ? `当前值 ${format(rev.value)}` : '等待写入'
     const summaryText = bridge || (complete ? trace.equation :
       focusWrite ? describe(focusWrite) : rev ? describeCell(trace.cell,rev) : '等待写入')
-    setText(summary,summaryText.length>31 ? summaryText.slice(0,29)+'…' : summaryText)
-    setText(byId('formula'),equation)
-    byId('formula').title=equation
+    const length=[...summaryText].reduce((n,c)=>n+(c.codePointAt(0)>255?16:10),0)
+    setText(summary,summaryText)
+    if (length>495) {
+      summary.setAttribute('textLength',495)
+      summary.setAttribute('lengthAdjust','spacingAndGlyphs')
+    } else summary.removeAttribute('textLength')
   }
   // Use the replay clock, including backwards scrubbing. No second timer.
   function light(time) {
@@ -252,10 +248,22 @@ export function createView(plan, chooseStep, initialLane, selectRun, replayOne, 
   transfers(scene)
   const traces=plan.targets.map(traceTarget)
   const canvas=byId('flow')
-  byId('scene').className=''
-  byId('planning-flow').replaceChildren()
+  byId('scene').className='element-map'
+  const planning=byId('planning-flow')
+  planning.setAttribute('viewBox',`0 0 ${scene.width} ${scene.host.height}`)
+  planning.innerHTML=scene.control
+  const bar=bindPlan()
+  const d=plan.dispatch
+  const shown=scene.cores.length
+  const count=d.blocks+' 核'+(d.blocks!==shown?`（图示 ${shown} 核）`:'')
+  const size=d.inputs.map(([name,value])=>name+' '+value.replaceAll(' × ','×')).join(' · ')
+  const fields=d.fields.map(([name,value])=>{
+    if (name==='chunk') return '每区最多 '+value
+    if (name==='tile') return '每块最多 '+value+(d.choices[d.selected].id==='rows'?' 个行号':' 项')
+    return name+' '+value
+  }).join('   /   ')
+  setText(byId('plan-summary'),`${size}   →   ${d.choices[d.selected].name}   →   ${count}   /   ${fields}`)
   byId('hardware').setAttribute('viewBox',scene.viewBox)
-  canvas.style.setProperty('--fit',String(scene.width/scene.height))
   byId('inactive-hardware').innerHTML=scene.unused
   byId('drawing').innerHTML=scene.art
   setText(byId('metadata'),plan.meta)
@@ -265,6 +273,7 @@ export function createView(plan, chooseStep, initialLane, selectRun, replayOne, 
   const nodes=bindings(canvas,plan,scene)
   const host=bindHost(canvas,plan,selectRun)
   const packets=packetLayer(byId('packets'),scene)
+  const hostPackets=packetLayer(byId('host-packets'),scene)
   const playback=playbackControls(plan,chooseStep)
   const arrivals=[...plan.events.map(e=>e.end),
     ...scene.edges.flatMap(e=>[operandAt(e.u.event),resultAt(e.u.event)]),
@@ -294,7 +303,7 @@ export function createView(plan, chooseStep, initialLane, selectRun, replayOne, 
   }
   const operationUI=bindOperations(canvas,plan,nodes,pick)
   canvas.onpointerover=event=>{
-    nodes.hover(event.target.closest('.ub-value.present'))
+    nodes.hover(event.target.closest('[data-cell]'))
     operationUI.explore(event.target)
   }
   canvas.onpointerleave=()=>{
@@ -302,6 +311,13 @@ export function createView(plan, chooseStep, initialLane, selectRun, replayOne, 
     operationUI.explore(null)
   }
   canvas.onkeydown=event=>{
+    if (event.target.matches('.global-cell') && ['Enter',' '].includes(event.key)) {
+      event.preventDefault()
+      event.stopPropagation()
+      const index=traces.findIndex(t=>t.cell.uid===event.target.dataset.cell)
+      if (index>=0) select(index)
+      return
+    }
     const chip=event.target.closest('[data-op-core]')
     if (!chip || !['Enter',' '].includes(event.key)) return
     event.preventDefault()
@@ -337,6 +353,7 @@ export function createView(plan, chooseStep, initialLane, selectRun, replayOne, 
     }
     frame.command=!overview && commandAt(plan,time)
     const {step,command}=frame
+    bar.follow({command,time,overview,playing})
     const finished=!overview && time>=plan.duration
     const key=[overview,playing,finished,!!frame.committed,time===0,step.index,command?.stage,command?.ready,pin?.event.id,
       transitions.findIndex(v=>v>frame.time)].join('/')
@@ -360,10 +377,11 @@ export function createView(plan, chooseStep, initialLane, selectRun, replayOne, 
     // adjacent lanes are still in flight. Keep their values in the cells
     // and resume the moving labels with the clock.
     const moves=overview || (onTarget && frame.committed) ? [] : positions(scene,frame,trace)
-    packets(moves)
+    hostPackets(command?moves:[])
+    packets(command?[]:moves)
+    if (command) return 0
     const target=!frame.committed && (moves.find(m=>m.focus) ?? moves[0])
     if (target) return target.point[1]
-    if (command) return scene.host.center
     const current=operations.current?.u.event
     const core=scene.cores[current?.core.id]
     return core ? core.y+core.h/2 : (scene.gm.y+scene.gm.h/2)

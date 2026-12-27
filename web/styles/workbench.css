@@ -19,7 +19,7 @@ body > * { min-width:0; }
   padding-left:1.3vw;
 }
 #definition:empty { display:none; }
-#modes,#element-source,#detail-info,.block-options,.expand {margin:0}
+#modes,#element-source,.block-options,.expand {margin:0}
 .expand::before {display:none}
 .preset-field {display:flex;align-items:center;justify-content:space-between;color:#415a7b;font-size:14px}
 
@@ -98,9 +98,29 @@ body > * { min-width:0; }
 #metrics .trace-key {margin-left:auto;gap:18px;font-size:13px}
 #metrics .trace-key span {gap:7px}
 #metrics .trace-key i {width:24px}
-#element-tools {min-height:51px;flex-wrap:wrap;gap:8px 15px;padding-block:6px}
+#element-tools {min-height:39px;flex-wrap:wrap;gap:5px 18px}
+#element-source {background:#e7eef8;height:32px}
+#element-source button {font-size:13px;height:26px}
+#element-tools:has(#element-source:not([hidden])) .metadata {display:none}
+#routes:empty {display:none}
+.element-key,.element-key span {display:flex;align-items:center}
+.element-key {gap:14px;color:#48627f;font-size:13px;white-space:nowrap;margin-inline:auto}
+.element-key span {gap:6px}
+.element-key i {display:block;width:18px;height:13px;background:#ebf1f9;border-radius:3px;border:1px solid #516f99}
+.element-key .computing {background:#2057c8;border-color:#0b3d9f;box-shadow:inset 0 0 0 1px #9dc2ff}
+.element-key .busy {border-style:dashed}
+.element-key .arrival {background:white;border:2px solid #008569;clip-path:polygon(0 0,36% 0,36% 34%,64% 34%,64% 0,100% 0,100% 38%,74% 38%,74% 62%,100% 62%,100% 100%,64% 100%,64% 66%,36% 66%,36% 100%,0 100%,0 62%,26% 62%,26% 38%,0 38%)}
+.element-key .target {outline:1px solid #516f99;outline-offset:1px}
+.projection {
+  display:grid;grid-column:span 2;grid-template-columns:auto 1fr auto;gap:4px 14px;
+  align-items:center;border-radius:12px;border:1px solid #d6e0ee;background:white;
+  padding:10px 20px;color:#294665;
+}
+.projection .saving {justify-self:start}
+.projection button {font-size:14px;font-weight:600;color:var(--accent)}
+.projection button:hover {text-decoration:underline}
 #element-tools .core-picker {margin:0}
-#element-tools .trace {flex:1 1 auto;flex-wrap:wrap;padding-left:0;justify-content:flex-end}
+#element-tools .trace {flex:0 1 auto;flex-wrap:wrap;padding-left:0;justify-content:flex-end;gap:7px}
 #element-tools .trace-hint {font-size:14px}
 #element-tools #formula {
   overflow:visible;
@@ -108,16 +128,15 @@ body > * { min-width:0; }
   white-space:normal;
   font-size:clamp(14px,1.12vw,19px);
 }
-#detail-info {max-width:40%}
 body[data-mode=blocks] #element-tools,
-body:not([data-mode=blocks]) :is(#metrics,#routes,.plan-bar,#plan-panel) {display:none}
+body:not([data-mode=blocks]) #metrics {display:none}
 
 /* Both drawings use the actual remaining grid space, including an open
    inspector or an extra row of controls. Only the expanded plan scrolls. */
 #viewport {min-width:0;container-type:size;scrollbar-gutter:auto;position:relative}
-#flow {margin:0 auto;width:min(97%,1760px);user-select:none}
+#flow {margin:0 auto;user-select:none}
 #hardware,#planning-flow {display:block;width:100%;height:auto}
-body[data-mode=blocks] #flow {
+#flow {
   width:min(98%,calc((100cqh - 61px) * 1672 / 634),1940px);
   padding-top:8px;
 }
@@ -151,7 +170,8 @@ body[data-mode=blocks] #flow {
 #plan-panel>div {overflow:hidden;min-height:0}
 .expanded #plan-panel {visibility:visible;grid-template-rows:1fr}
 @media(prefers-reduced-motion:no-preference) {
-  .expanded #plan-panel {transition:grid-template-rows .25s ease}
+  #plan-panel {transition:grid-template-rows .25s ease,visibility 0s .25s}
+  .expanded #plan-panel {transition-delay:0s}
 }
 footer {
   display:flex;
@@ -219,7 +239,22 @@ body[data-mode=blocks] .operation[data-phase=write] #action-label {background:#c
 
 /* Fit the recorded cores as a single picture, with an additional
    inventory of unused hardware available while debugging. */
-body:not([data-mode=blocks]) #flow {width:min(98%,calc((100cqh - 2px) * var(--fit,1.8)),1760px)}
+#scene.element-map {display:flex;flex-direction:column;max-height:calc(100cqh - 10px)}
+.element-map :is(.plan-bar,#plan-panel) {flex:none}
+.element-map #hardware {min-height:0;flex:0 1 auto}
+#debug-panel[hidden] ~ .status {display:none}
+@media(max-width:1230px) {
+  .element-key {gap:8px;font-size:12px}
+  #element-tools {gap:6px 10px}
+}
+@media(max-width:1100px) {
+  .element-key {order:3;flex-wrap:wrap}
+  #element-tools {padding-block:6px}
+}
+@media(max-width:740px) {
+  .projection {padding:7px;gap:6px;font-size:12px;grid-template-columns:auto 1fr}
+  .projection button {grid-column:1/-1;justify-self:start}
+}
 #inactive-hardware {display:none}
 body:not([data-mode=blocks]):has(#debug-panel:not([hidden])) #inactive-hardware {display:block;width:100%}
 

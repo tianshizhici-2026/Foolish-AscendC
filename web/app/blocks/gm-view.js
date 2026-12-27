@@ -143,7 +143,7 @@ function bindBank(canvas,t,plan) {
       }
       const slot=grid.cells[pointer]
       const live=current?.op.commit?grid.address(current.item.range.start).ref:null
-      caption=state.local?'局部结果，等待收尾':cells[pointer].resident?
+      caption=state.local?'局部累加结果，等待收尾':cells[pointer].resident?
         `${blockLabel(grid,slot)} · 驻留在 AIV ${cells[pointer].cores[0]} 的 UB`:''
       region=current?`AIV ${current.id} · ${current.op.kind==='load'?'读入':'写回'}${live && !live.group?' '+live.tag:''}`:''
     } else {

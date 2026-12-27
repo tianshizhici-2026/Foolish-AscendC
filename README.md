@@ -2,7 +2,7 @@
 
 [打开桌面页面](https://butiandetang.cloud/foolish-ascendc/) · [元素示例](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=0&sample=2) · [查看 Add](https://butiandetang.cloud/foolish-ascendc/?op=add)
 
-一张白底硬件图串起 Host、Tiling、调度、GM、L2、各核的局部存储和计算单元。默认打开数据块模式。ScatterReduce 展示优化版的 Owner、Row Owner、AtomicMax 三条路径，Add 展示均分和有余数两条路径。输入形状、版本约束、分派条件、缓冲声明和可复算样例位于 [web/data](web/data)。两种观察粒度共用 Host 图、播放控件和同一份调度结果。
+一张白底硬件图串起 Host、Tiling、调度、GM、L2、各核的局部存储和计算单元。默认打开数据块模式。ScatterReduce 展示优化版的 Owner、Row Owner、AtomicMax 三条路径，Add 展示均分和有余数两条路径。输入形状、版本约束、分派条件、缓冲声明和可复算样例位于 [web/data](web/data)。两种观察粒度共用 Host 图、播放控件和硬件布局。当前输出投影沿用数据块的调度结果，内置样例使用独立记录。
 
 ## 从硬件总览进入 Host 切分
 
@@ -25,7 +25,7 @@
 
 图上的 P 标记核的分工，T 标记内层循环。Host 在 ScatterReduce 的 `TilingData` 中写入 `chunkLength` 和 `tileLength`，Kernel 根据核号和轮次算出实际区间。点「查看切分依据」看核数、对齐和 UB 对 P 的限制。点切分带的标题，在「分区与块」里看 T 的源码常量或实验设定。
 
-UB 中的色块标出缓冲用途和分配的字节数，锁形表示数据跨 T 留存。点 UB 查看本核当前的驻留范围、有效项数和各缓冲分配。悬停「辅助缓冲」或打开 UB 详情可查看命中标记、合并标记的用途和源码变量名。跨核合并先显示局部结果，全核同步后再显示收尾 T。
+UB 中的色块标出缓冲用途和分配的字节数，锁形表示数据跨 T 留存。点 UB 查看本核当前的驻留范围、有效项数和各缓冲分配。悬停「辅助缓冲」或打开 UB 详情可查看命中标记、合并标记的用途和源码变量名。跨核合并先显示局部累加结果，全核同步后再显示收尾 T。
 
 ## 从第一块看到最后一块
 
@@ -36,7 +36,7 @@ UB 中的色块标出缓冲用途和分配的字节数，锁形表示数据跨 T
 - 以第二轮结束为例，累计 1,532,928 B 时，Owner、Row Owner 分别完成约 57.7%、100% 的输出。全程逻辑读写分别为 2.60、1.42 MiB。以 Owner 为基准，按原始字节数计算，Row Owner 节省 45.6%。这些量只反映程序请求的有效载荷，不能推断真实加速比。
 - 播放速度最高 8×。打开「循环」会在所有输出提交后短暂停留，随后从 Host 再次开始。不开启时也会逐块执行整次任务。
 
-切到 [Add](https://butiandetang.cloud/foolish-ascendc/?op=add&mode=blocks&case=4) 可观察每块读取 X、Y 后直接写回 Z。切到 [跨核合并](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&mode=blocks&case=10) 可观察局部累积、原子提交、同步和收尾。切到 [单行热点](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&mode=blocks&case=11) 可观察各核命中行数不同带来的空闲。
+切到 [Add](https://butiandetang.cloud/foolish-ascendc/?op=add&mode=blocks&case=4) 可观察每块读取 X、Y 后直接写回 Z。切到 [跨核合并](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&mode=blocks&case=10) 可观察局部累加、原子提交、同步和收尾。切到 [单行热点](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&mode=blocks&case=11) 可观察各核命中行数不同带来的空闲。
 
 ## 用同一个输出比较调度
 
@@ -71,15 +71,15 @@ UB 中的色块标出缓冲用途和分配的字节数，锁形表示数据跨 T
 
 ## 元素模式的固定硬件图
 
-- 元素模式根据记录中的核数排版，硬件图等比适应视口。未使用的单元灰显。计算区固定展示 Scalar 和 Vector，数值之间的连线随实际依赖变化。
-- UB 按每核的缓冲声明顺序连续放置投影值，格子没有预设变量名。悬停可查看变量、下标和槽位，点击可追踪来源。空格未填入数据，0 和 −∞ 都是有效数值。标量寄存器和 DCache 各有独立位置。
-- UB 右上角显示当前已填格数和展示总格数。整份记录先取各条路径、全部窗口中单个核的最大 UB 位置数，再至少预留 8 格和峰值的四分之一两者中的较大值，向上选用规则网格。内置样例每核均为 8 列 × 5 行。最大投影为 28 个值，剩余 12 个空格。这里的格数与真实 UB 的字节容量无关。
+- 两种模式共用 1672 × 634 的硬件画布，GM、L2、AIV 和核内组件横向对齐。GM 从上到下依次为 out、self、index、src，Add 为 Z、X、Y。元素模式只给有执行事件的核分配高度。
+- UB 按每核的缓冲声明顺序放置投影值。悬停可查看变量、下标和槽位，点击可追踪来源。空格未填入数据，0 和 −∞ 都是有效数值。仅在记录使用 DCache 或独立寄存器时显示相应区域。
+- UB 右上角显示当前已填格数和展示总格数。单核和三核视图优先按缓冲分行，单核视图还会标出各行名称。双核视图按记录的最大需求预留网格。每个视图中的格子位置在回放时保持不变。这里的格数与真实 UB 的字节容量无关。
 - 数据框从高到低依次表示计算中（蓝底白字和流动亮边）、刚到达（绿色四角）、读写中（虚线框）、追踪目标（双框）、关联数据（细框）。重叠时只显示优先级最高的框。亮边跟随回放时间，暂停时静止，倒退时反向移动，开启系统的减少动态效果设置后使用静态亮边。
 - 计算框标出计算单元实际读入的操作数，底部公式同步标蓝。用于寻址的索引、掩码和存储区副本保留各自的读写标记。GM 合并在传入值进入图中 GM 区域时标亮，依据示意路径定位。
 
 ## 在同一张图里看 Host 选路
 
-顶部依次展示 Host 输入、硬件资源、有序判断、TilingData 和下发。绿色表示命中，橙色表示检查未通过，灰色表示没有继续检查。悬停分支看实际判断值和源码位置，悬停资源或下发区看参数推导。点「换样例」会同时切换输入和对应的 Kernel 记录。按 Shift 加左右键可以停在单次比较上。
+点击「① 分核与切分」或播放到 Host 阶段，顶部展开选路图，依次展示 Host 输入、硬件资源、有序判断、TilingData 和下发。绿色表示命中，橙色表示检查未通过，灰色表示没有继续检查。悬停分支看实际判断值和源码位置，悬停资源或下发区看参数推导。点「换样例」会同时切换输入和对应的 Kernel 记录。按 Shift 加左右键可以停在单次比较上。
 
 在 [AtomicMax](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=1) 中，每核可分配 UB 为 192 KiB 减 8 KiB，即 188416 B。输出为 8192 B，满足 32 B 对齐，输入范围与 49152 B 缓冲需求也通过检查。切到 [Owner](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=3) 后输出改为 112 B，除以 32 余 16，二维索引也不满足整行条件。再切到 [Row Owner](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=4)，相同列宽配合一维索引即可走整行分支。
 
@@ -87,7 +87,7 @@ UB 中的色块标出缓冲用途和分配的字节数，锁形表示数据跨 T
 
 ## 先看一个输出
 
-在「元素」下切到「内置样例」可继续查看原有的人工记录。[第 2 列的示例](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=1&sample=2) 使用 `dim=0`、FP32、INT64 索引、非原地输出。`out[1,2]` 的元素偏移是 `1 × 512 + 2 = 514`。第 0、2、5、7 行有相同目标行 1，对应值 4、7、9、6。点选 `out[3,2]` 还能看到未命中时保留的 `self[3,2] = 4`。
+切到「元素」时优先打开同路径的内置样例。点「当前输出投影」或数据块中的「看具体数值」可追踪当前输出位置。原版逐点扫描和含 self 的记录仍可通过下表链接打开。[第 2 列的示例](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=1&sample=2) 使用 `dim=0`、FP32、INT64 索引、非原地输出。`out[1,2]` 的元素偏移是 `1 × 512 + 2 = 514`。第 0、2、5、7 行有相同目标行 1，对应值 4、7、9、6。点选 `out[3,2]` 还能看到未命中时保留的 `self[3,2] = 4`。
 
 | 路径 | 示例前提 | 读图重点 |
 | --- | --- | --- |
@@ -146,6 +146,7 @@ UB 中的色块标出缓冲用途和分配的字节数，锁形表示数据跨 T
 | `web/app/provenance.js` | 反查输入、索引、掩码和核间写入，生成当前算式 |
 | `web/app/operations.js`、`operation-ui.js` | 选取同一次读写，生成带地址的操作数、计算符和写入效果，联动图形与底栏 |
 | `web/app/architecture.js`、`inactive.js` | 组件清单、使用状态和未参与组件图形 |
+| `web/app/chip.js` | 共用硬件坐标、外框、搬运引擎、缓冲和计算单元标题 |
 | `web/app/grid.js`、`layout.js` | 计算容量余量、固定槽位和硬件端口，给搬运与点击追踪提供同一套位置 |
 | `web/app/diagram.js`、`svg.js` | 分别绘制空白网格与数值层，展示计算依赖和活动路径 |
 | `web/app/motion.js`、`view.js`、`main.js` | 动态数值、访问历史、回放、跟随与全屏 |

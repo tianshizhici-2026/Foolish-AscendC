@@ -125,11 +125,11 @@ function explain(plan) {
     reasoning:`行宽只在 UB 中补齐，GM 仍按 ${n(p.c)} 列连续存放。每次试算把行缓存、临时缓冲和掩码分别对齐后求和。`,
     formula:`min(${p.cores}, ⌈${n(p.n)} / ${n(r.chunk)}⌉) = ${r.blocks} 核`}
   if (r.split==='partial') return {
-    title:'局部副本与输入分核',budget,
-    raw:`每核完整局部副本 · ${fit}`,
+    title:'局部累加与分核',budget,
+    raw:`每核存放局部累加结果 · ${fit}`,
     fit:`可用核与输入块取小值 · ${cores}`,
     result:`⌈${n(p.input)} / ${r.blocks}⌉ = ${n(r.chunk)} 项`,
-    reasoning:'每核都要容纳完整的局部结果、辅助缓冲和输入块。按输入长度确定核数，合并完成后按输出区间收尾。',
+    reasoning:'每核都要容纳完整的局部累加结果、辅助缓冲和输入块。按输入长度确定核数，合并完成后按输出区间收尾。',
     formula:`min(${p.cores}, ⌈${n(p.input)} / ${n(r.tile)}⌉) = ${n(r.blocks)} 核`}
   if (r.split==='scan') return {
     title:'输出均分与对齐',budget,

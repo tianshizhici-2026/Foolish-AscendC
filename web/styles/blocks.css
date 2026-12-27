@@ -8,7 +8,7 @@ body[data-mode="blocks"] #fullscreen::before { display:none; }
   align-items:center;
   white-space:nowrap;
 }
-#modes, #element-source, #detail-info { margin-left:clamp(12px,1.2vw,25px); }
+#modes, #element-source { margin-left:clamp(12px,1.2vw,25px); }
 .mode-switch {
   padding:3px;
   gap:1px;
@@ -37,13 +37,6 @@ body[data-mode="blocks"] #fullscreen::before { display:none; }
   min-width:0;
 }
 #preset,#element-source { max-width:17em; height:36px; font-size:14px; }
-#detail-info {
-  color:#65778d;
-  min-width:0;
-  overflow:hidden;
-  text-overflow:ellipsis;
-  font:14px var(--mono);
-}
 #params-open {
   gap:7px;
   border:1px solid #ccdcef;
@@ -183,7 +176,6 @@ body[data-mode="blocks"] #op-phase:empty { display:none; }
   #block-path { font-size:13px; padding-right:10px; }
   .mode-switch button { padding-inline:7px; min-width:47px; }
   #preset { max-width:205px; }
-  #detail-info { display:none; }
   .block-options { gap:8px; margin-inline:11px; }
   #modes { margin-left:10px; }
 }

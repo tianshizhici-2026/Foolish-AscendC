@@ -18,7 +18,7 @@ export function loopPolicy(plan) {
   const symbol=whole?'P':'T'
   const action=whole?'整区写回':merge?'收尾写回':'逐块写回'
   const why=whole?'本轮所有 T 处理完，才把 UB 中的整个 P 写回。':
-    merge?'输入按 P 分核。各核先合并局部副本，再分 T 写回最终输出。':
+    merge?'输入按 P 分核。各核先合并局部累加结果，再分 T 写回最终输出。':
     '在本核分区 P 内再切 T。每完成一个 T，就写回对应的输出块。'
   const source=p.tile?'实验设定':r.tileSource?.name??(plan.model.host?.illustrative?'示例设定':'策略设定')
   const setting=source+' = '+integer(r.tile)
@@ -60,7 +60,7 @@ export function loopAction(plan,lane) {
   if (op.commit) {
     const id=loop.whole?part:tile
     const note=loop.whole?`本轮 ${integer(task.tiles)} 个${loop.axis}块都已处理。现在才把 ${part} 整区写回 ${result}，完成后释放 UB 槽位。`:
-      loop.merge?`局部副本已合并。${tile} 是收尾的输出块，写回后这段输出才完成。`:
+      loop.merge?`局部累加结果已合并。${tile} 是收尾的输出块，写回后这段输出才完成。`:
       `${part} 内的 ${tile} 已算完，可独立写回。${lane.tile+1<task.tiles?'下一块会复用这个 UB 槽位。':'本分区到此完成。'}`
     return {title:`UB ${id} → ${result}`,detail:item.title,note}
   }

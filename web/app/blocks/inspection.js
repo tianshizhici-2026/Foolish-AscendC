@@ -154,7 +154,7 @@ function memory(plan,scene,{bank,slot}) {
     rows.push(['空位',n(t.grid.slots.length-t.grid.cells.length)+' 格'])
   }
   rows.push(['定位','点击格子定位，Shift + 点击输出格跳到写回。'])
-  return card('GM · '+(focus?title:'全核共享'),focus?t.role?.why:plan.map.description,rows)
+  return card('GM · '+(focus?title:'全局显存'),focus?t.role?.why:plan.map.description,rows)
 }
 
 function buffer(plan,lane,frame) {
@@ -202,7 +202,7 @@ function transit(plan,frame,id) {
   if (!moves.length) rows.push(['当前搬运','无'])
   rows.push(['读入路径',plan.program.gate==='dcache'?'GM → L2 → DCache → Scalar':'GM → L2 → MTE2 → UB'],
     ['写回路径','UB → MTE3 → L2 → GM'])
-  return card(id==null?'L2 · 全核共享':'AIV '+id+' · 搬运','这里只跟踪逻辑访问，不推算缓存命中率或带宽。',rows)
+  return card(id==null?'L2 · 共享缓存':'AIV '+id+' · 搬运','这里只跟踪逻辑访问，不推算缓存命中率或带宽。',rows)
 }
 
 function traffic(context,timeline,frame) {

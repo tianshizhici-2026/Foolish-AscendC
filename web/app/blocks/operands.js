@@ -68,7 +68,7 @@ function describe(plan,lane,frame,state) {
   if (!task || section==='idle') return answer('本核空闲','当前没有待执行的操作','UB 已释放')
   if (frame.overview) {
     if (scan) return answer('逐点读取','输入经 DCache 到达','标量计算后写入 UB')
-    if (loop.merge) return answer('核内累加','各核维护一份局部结果','再到 GM 原子合并')
+    if (loop.merge) return answer('局部累加','各核保留局部累加结果','再到 GM 原子合并')
     if (byRow) return answer('先筛行，再批算','按 '+index.name+' 找出命中行','整行搬入并更新 '+part)
     if (loop.whole) return answer('整区累加',['按 ',tensor(index),' 筛选 ',out(part)],'扫完 '+integer(task.tiles)+' 块再写回')
     return answer('逐块计算',[out(),' = ',...binary('')],'每块算完立即写回')
@@ -86,19 +86,19 @@ function describe(plan,lane,frame,state) {
     if (scan) return answer(title,['经 DCache 读取 ',port],'直接送入 Scalar')
     return answer(title,[name,end?' 已就位':' 正在搬入'],
       op===loop.initial?['锁定 ',out(part),' 作为累加区']:section==='finish'?'准备检查合并结果':
-        loop.whole?[out(part),' 保留在 UB']:loop.merge?'本核局部副本保留':'等待输入全部就位')
+        loop.whole?[out(part),' 保留在 UB']:loop.merge?'保留局部累加结果':'等待输入全部就位')
   }
   if (op.atomic) {
-    const which=op.key===loop.output.key?'局部':op.port.name
+    const which=op.key===loop.output.key?'局部累加':op.port.name
     return answer('GM 原子合并 · '+volume,'本核提交 '+count+' 项',
       [op.atomic==='max'?'atomicMax(':'atomicMin(',port,', ',badge(which,op.port.tone),')'])
   }
   if (kind==='write') {
-    if (!op.commit) return answer('初始化 GM · '+volume,['提交 ',port,' 的初值'],'UB 副本继续保留')
+    if (!op.commit) return answer('初始化 GM · '+volume,['提交 ',port,' 的初值'],'保留局部累加结果')
     return answer(loop.action+' · '+volume,[loop.whole?'整区 ':'数据块 ',out(loop.whole?part:tile),' → GM'],
       end?'写回完成，槽位已释放':'经 MTE3 → L2 写回')
   }
-  if (section==='before') return answer('初始化 · '+count+' 项','建立本核局部副本','设置初值与'+(program.auxPurpose??'标记'))
+  if (section==='before') return answer('初始化 · '+count+' 项','初始化局部累加结果','设置初值与'+(program.auxPurpose??'标记'))
   if (section==='finish') return answer('收尾 · '+count+' 项',['检查 ',badge(program.auxPurpose??'标记','mint')],
     ['未命中保留 ',tensor(p.ports.self)])
   if (!p.rank) return answer('逐通道 · '+count+' 项',[out(loop.output.name+'['+tile+']'),' ='],binary('['+tile+']'))
@@ -114,8 +114,8 @@ function describe(plan,lane,frame,state) {
     return answer('整行 · '+count+' 项',['② ',dest,first?' 首次写入':' ='],
       first?[dest,' = ',value]:[operator+'(',dest,', ',value,')'])
   }
-  if (loop.merge) return answer('局部累加 · '+count+' 项',[out('局部'),'[',tensor(index),'] ='],
-    [operator+'(',out('局部'),', ',tensor(source),')'])
+  if (loop.merge) return answer('局部累加 · '+count+' 项',[out('局部累加'),'[',tensor(index),'] ='],
+    [operator+'(',out('局部累加'),', ',tensor(source),')'])
   if (!block.hits) return answer('检查 '+count+' 项 · 0 命中',['本块无项落入 ',out(part)],'跳过更新，保留原值')
   return answer('检查 '+count+' 项',['① ',tensor(index),' 命中 ',out(part),' '+integer(block.hits)+' 项'],
     ['② ',out(part),' = '+operator+'(',out(part),', ',tensor(source),')'])

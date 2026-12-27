@@ -9,12 +9,8 @@ export function storageClass(space) {
 }
 
 export function gridProfile(record) {
-  let peak=0, cache=0, registers=0, globalRows=4, inputRows=2
-  const countTensors = part => {
-    if (Array.isArray(part?.tensors)) globalRows=Math.max(globalRows, Math.min(8,part.tensors.length))
-  }
+  let peak=0, cache=0, registers=0
   function scan(part) {
-    countTensors(part)
     if (Array.isArray(part?.cores)) for (const core of part.cores) {
       const sizes={ub:0,dcache:0,scalar:0}
       if (!Array.isArray(core?.banks)) continue
@@ -23,20 +19,7 @@ export function gridProfile(record) {
       cache=Math.max(cache,sizes.dcache)
       registers=Math.max(registers,sizes.scalar)
     }
-    if (Array.isArray(part?.steps)) for (const step of part.steps) {
-      if (!Array.isArray(step?.events)) continue
-      for (const event of step.events) {
-        if (!Array.isArray(event?.rows)) continue
-        for (const row of event.rows) {
-          if (!Array.isArray(row?.read)) continue
-          const reads=row.key ? row.read.filter(r=>r!==row.to).length+1 : row.read.length
-          inputRows=Math.max(inputRows, Math.min(9,reads))
-        }
-      }
-    }
   }
-  countTensors(record)
-  for (const sample of record.samples ?? []) countTensors(sample)
   for (const run of record.runs) {
     scan(run)
     for (const window of run.windows ?? []) scan(window)
@@ -50,9 +33,8 @@ export function gridProfile(record) {
     return dimensions(cols,Math.max(r,Math.ceil(n/cols)))
   }
   return {
-    peak, ub, gm:dimensions(8,globalRows), l2:dimensions(4,2*globalRows),
+    ub,
     dcache:compact(cache,4,4), scalar:compact(registers,6,1),
-    inputs:dimensions(8,inputRows), results:dimensions(8,1),
   }
 }
 
@@ -68,6 +50,7 @@ export function pack(banks, grids, slots) {
   const offset={ub:0,dcache:0,scalar:0}
   for (const bank of banks) {
     const kind=storageClass(bank.space), surface=grids[kind]
+    if (surface.byBank) offset[kind]=Math.ceil(offset[kind]/surface.cols)*surface.cols
     for (const cell of bank.cells) {
       const index=offset[kind]++
       if (index>=surface.capacity) throw Error('数据超过固定槽位数量')

@@ -632,7 +632,7 @@
             },
             {
               "id": "p",
-              "name": "partial",
+              "name": "局部累加",
               "color": "gold",
               "size": 4
             },
@@ -664,7 +664,7 @@
             },
             {
               "id": "p",
-              "name": "partial",
+              "name": "局部累加",
               "color": "gold",
               "size": 4
             },
@@ -691,7 +691,7 @@
           "name": "初始化",
           "ms": 2800,
           "code": "InitLocal → InitGlobal",
-          "note": "先初始化局部缓冲和 GM，第一道同步后再归约。",
+          "note": "先初始化局部累加结果和 GM，第一道同步后再归约。",
           "events": [
             {"core":0,"via":["vector","ub"],"op":"fill","rows":[{"to":"p:0","value":"-inf"},{"to":"p:1","value":"-inf"},{"to":"p:2","value":"-inf"},{"to":"p:3","value":"-inf"}],"time":[0,40],"note":"Vector 初始化局部值 −∞，状态为未命中","code":"Duplicate(partial, −∞)"},
             {"core":0,"via":["ub","mte3","l2","gm"],"op":"copy","rows":[{"to":"out:0","read":["p:0"]},{"to":"out:1","read":["p:1"]}],"time":[40,84],"note":"各核只初始化自己负责的输出区间"},
@@ -732,7 +732,7 @@
           "name": "原子合并",
           "ms": 3800,
           "code": "SetAtomicMax · SyncAll",
-          "note": "局部值和状态分别取最大值，首个零的编码取最小值。图中展示数值通路。",
+          "note": "局部累加结果和状态分别取最大值，首个零的编码取最小值。图中展示数值通路。",
           "events": [
             {"core":0,"via":["ub","mte3","l2","gm"],"op":"max","rows":[{"to":"out:0","read":["out:0","p:0"]},{"to":"out:1","read":["out:1","p:1"]},{"to":"out:2","read":["out:2","p:2"]},{"to":"out:3","read":["out:3","p:3"]}],"time":[0,43],"note":"局部值合并到 GM。各核的原子写按示例次序播放。","code":"SetAtomicMax<float>()"},
             {"core":1,"via":["ub","mte3","l2","gm"],"op":"max","rows":[{"to":"out:0","read":["out:0","p:0"]},{"to":"out:1","read":["out:1","p:1"]},{"to":"out:2","read":["out:2","p:2"]},{"to":"out:3","read":["out:3","p:3"]}],"time":[43,86],"note":"局部值合并到 GM。各核的原子写按示例次序播放。","code":"SetAtomicMax<float>()"}
@@ -819,7 +819,7 @@
       },
       "meta": "FP32 · dim 0",
       "expression": "out[r,c] ← max(src[i,c] | index[i,c] = r, self[r,c])",
-      "hint": "include_self = true。先合并各核局部值，最后与 self 比较。",
+      "hint": "include_self = true。先合并各核的局部累加结果，最后与 self 比较。",
       "host": [
         ["Host","8 × 512"],
         ["Tiling · 按输入切分","4096 个输入 · 每核 2048 个"],
@@ -845,7 +845,7 @@
             },
             {
               "id": "p",
-              "name": "partial",
+              "name": "局部累加",
               "color": "gold",
               "size": 4
             },
@@ -877,7 +877,7 @@
             },
             {
               "id": "p",
-              "name": "partial",
+              "name": "局部累加",
               "color": "gold",
               "size": 4
             },
@@ -904,7 +904,7 @@
           "name": "初始化",
           "ms": 2800,
           "code": "InitLocal → InitGlobal",
-          "note": "先初始化局部缓冲和 GM，第一道同步后再归约。",
+          "note": "先初始化局部累加结果和 GM，第一道同步后再归约。",
           "events": [
             {"core":0,"via":["vector","ub"],"op":"fill","rows":[{"to":"p:0","value":"-inf"},{"to":"p:1","value":"-inf"},{"to":"p:2","value":"-inf"},{"to":"p:3","value":"-inf"}],"time":[0,40],"note":"Vector 初始化局部值 −∞，状态为未命中","code":"Duplicate(partial, −∞)"},
             {"core":0,"via":["ub","mte3","l2","gm"],"op":"copy","rows":[{"to":"out:0","read":["p:0"]},{"to":"out:1","read":["p:1"]}],"time":[40,84],"note":"各核只初始化自己负责的输出区间"},
@@ -945,7 +945,7 @@
           "name": "原子合并",
           "ms": 3800,
           "code": "SetAtomicMax · SyncAll",
-          "note": "局部值和状态分别取最大值，首个零的编码取最小值。图中展示数值通路。",
+          "note": "局部累加结果和状态分别取最大值，首个零的编码取最小值。图中展示数值通路。",
           "events": [
             {"core":0,"via":["ub","mte3","l2","gm"],"op":"max","rows":[{"to":"out:0","read":["out:0","p:0"]},{"to":"out:1","read":["out:1","p:1"]},{"to":"out:2","read":["out:2","p:2"]},{"to":"out:3","read":["out:3","p:3"]}],"time":[0,43],"note":"局部值合并到 GM。各核的原子写按示例次序播放。","code":"SetAtomicMax<float>()"},
             {"core":1,"via":["ub","mte3","l2","gm"],"op":"max","rows":[{"to":"out:0","read":["out:0","p:0"]},{"to":"out:1","read":["out:1","p:1"]},{"to":"out:2","read":["out:2","p:2"]},{"to":"out:3","read":["out:3","p:3"]}],"time":[43,86],"note":"局部值合并到 GM。各核的原子写按示例次序播放。","code":"SetAtomicMax<float>()"}

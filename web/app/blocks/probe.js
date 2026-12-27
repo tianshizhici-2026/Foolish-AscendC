@@ -138,12 +138,14 @@ function indexedProbe(plan,w) {
   const result=!w.all.count?self:p.self?Math.max(value,self):value
   const source=samples.filter(s=>s.read)
   source.forEach((s,i)=>{s.valueSlot=i})
+  const visibleSource=source.length?source:samples
   const tensors=[
     {id:'self',values:[self],color:'slate',offsets:[out],detail:`偏移 ${out}`},
     {id:'index',values:samples.map(s=>s.row),color:'violet',offsets:samples.map(s=>s.index),
       detail:`${p.rank}D · 选取 ${samples.length} 项`},
-    ...(source.length?[{id:'src',values:source.map(s=>sampleValue(p,s.src)),color:'cyan',
-      offsets:source.map(s=>s.src),detail:`命中 ${samples.filter(s=>s.hit).length} 项 · 窗口序号`}]:[]),
+    {id:'src',values:visibleSource.map(s=>sampleValue(p,s.src)),color:'cyan',
+      offsets:visibleSource.map(s=>s.src),
+      detail:source.length?`命中 ${samples.filter(s=>s.hit).length} 项 · 窗口序号`:'未命中 · 未搬入'},
     {id:'out',size:1,color:'gold',output:true,offsets:[out],detail:outputName(p,out)},
   ]
   const register=scan?'scalar':'ub'
@@ -152,10 +154,15 @@ function indexedProbe(plan,w) {
   const fetch=scan?['gm','l2','dcache']:fromGM
   const cores=groups.map(({number,i,inputs,seq})=>{
     const banks=[local('acc','gold',1,register)]
+    banks[0].name=atomic?'局部累加':'输出累加'
     if (inputs.length) banks.push(local('idx','violet',inputs.length,inputSpace))
     if (inputs.some(s=>s.read)) banks.push(local('val','cyan',inputs.length,inputSpace))
     if (scan) banks.push(local('write','gold'))
     if (atomic && i===final) banks.push(local('base','slate'),local('merged','gold'))
+    for (const bank of banks) {
+      if (bank.id==='idx') bank.name=p.ports.index.name
+      if (bank.id==='val') bank.name=p.ports.src.name
+    }
     const note=`${integer(seq.count)} 次命中${atomic && i===final?' · 收尾':''}`
     return {number,note,banks}
   })
@@ -164,7 +171,7 @@ function indexedProbe(plan,w) {
     const init=groups.map(({i})=>action(i,viaVector,'fill',[{to:'acc:0',value:'-inf'}],
       '当前样本使用有限数值。仅投影数值分支，状态与零值记录在块图中计量。',[0,42]))
     init.push(action(final,toGM,'copy',[move('acc:0','out:0')],'负责该输出位置的核心写入初值。',[42,90]))
-    steps.push(step('初始化','InitLocal · InitGlobal','先初始化局部，再分段初始化全局。',2200,init,'SyncAll 1'))
+    steps.push(step('初始化','InitLocal · InitGlobal','先初始化局部累加结果，再分段初始化 GM。',2200,init,'SyncAll 1'))
   } else {
     steps.push(step('初值','self → acc',p.self?'初值参与归约。':'初值供未命中时保留，首次命中时替换。',1500,
       [action(0,scan?[...fetch,'scalar']:fromGM,'copy',[move('self:0','acc:0')])]))
@@ -204,7 +211,7 @@ function indexedProbe(plan,w) {
   if (atomic) {
     steps.push(step('合并','MergePartials','原子写按一种可能的顺序投影。保留最大值所在核、所选核和负责收尾的核。',
       Math.max(1700,groups.length*1250),groups.map(({i})=>action(i,toGM,model.op,
-        [{read:['out:0','acc:0'],to:'out:0'}],'局部结果与当前 GM 值合并。',timeAt(i,groups.length))),'SyncAll 2'))
+        [{read:['out:0','acc:0'],to:'out:0'}],'局部累加结果与当前 GM 值合并。',timeAt(i,groups.length))),'SyncAll 2'))
     const read=!w.all.count?['base:0']:p.self?['merged:0','base:0']:['merged:0']
     steps.push(step('收尾','Finalize',!w.all.count?'没有有效命中，恢复原值。':p.self?'合并结果再与 self 比较。':'命中后使用合并结果。',
       2700,[action(final,fromGM,'copy',[move('out:0','merged:0'),move('self:0','base:0')],'',[0,50]),

@@ -35,7 +35,7 @@ export async function library(render) {
   function controls() {
     if (!active) return
     const {id,doc,run,sample}=active
-    picker(byId('paths'),doc.selector ?? '路径',doc.runs,run,i=>open(id,i,sample))
+    picker(byId('paths'),doc.selector ?? '路径',active.model?null:doc.runs,run,i=>open(id,i,sample))
     picker(byId('samples'),doc.sampleLabel ?? '样例',doc.samples,sample,i=>open(id,run,i))
     menu.value=id
   }
@@ -54,7 +54,7 @@ export async function library(render) {
       showError(error)
       return false
     }
-    active={id,doc,run,sample,exporting}
+    active={id,doc,model,run,sample,exporting}
     controls()
     return true
   }

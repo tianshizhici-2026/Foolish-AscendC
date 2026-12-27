@@ -75,11 +75,11 @@ function caption(plan,lane,frame,state,box,snapshot,progress) {
   if (rowIndex && !held && !loading && !released && !frame.command) status='待搬入行号'
   let detail=''
   if (box.result) {
-    detail=progress??(result.local?'核内累加，待原子合并':loop.merge?'合并后收尾':'按块暂存后写回')
+    detail=progress??(result.local?'局部累加，待原子合并':loop.merge?'合并后收尾':'按块暂存后写回')
     if (frame.overview && loop.whole) detail='锁定至本轮结束'
-    if (result.local && section==='tile' && !update) status='核内累加'
+    if (result.local && section==='tile' && !update) status='局部累加'
     if (result.local && section==='after') detail=op.kind==='sync'?'等各核完成合并':'提交到 GM'
-    if (result.local && (frame.overview || section==='before')) detail='核内累加，待原子合并'
+    if (result.local && (frame.overview || section==='before')) detail='局部累加，待原子合并'
     if (released) detail=result.written?'已写回 GM':''
   } else if (auxiliary) {
     detail=purpose??'临时存储'

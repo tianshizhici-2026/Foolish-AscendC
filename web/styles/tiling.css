@@ -88,10 +88,10 @@
 #flow .tl-bin-face { stroke:#d3dfed; stroke-dasharray:4 3; fill:#fff; }
 #flow .tl-bin-label { font:630 16px var(--mono); visibility:hidden; }
 #flow .tl-bin.issued .tl-bin-face { fill:var(--tint); stroke:none; }
-#flow .tl-bin.issued .tl-bin-label { fill:var(--paint); visibility:visible; }
+#flow .tl-bin.issued .tl-bin-label { fill:var(--paint); visibility:inherit; }
 #flow .tl-bin.finished { opacity:.62; }
 #flow .tl-bin:is(.watch,.receiving,:hover,:focus-visible) .tl-bin-face { fill:var(--paint); }
-#flow .tl-bin:is(.watch,.receiving,:hover,:focus-visible) .tl-bin-label { visibility:visible; fill:#fff; }
+#flow .tl-bin:is(.watch,.receiving,:hover,:focus-visible) .tl-bin-label { visibility:inherit; fill:#fff; }
 
 #flow .unplanned .gm-matrix {display:none}
 #flow .unplanned :is(.gm-total,.gm-scale,.gm-info,.gm-range),

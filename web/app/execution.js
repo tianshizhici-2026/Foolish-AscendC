@@ -222,6 +222,12 @@ export function compile(record, runIndex = record.default ?? 0, sample = record.
     core.units = new Set(core.events.flatMap(e => e.via))
     core.units.add('scalar')
   }
+  // Keep the physical AIV number even when a trace contains empty lanes.
+  const workers=cores.filter(core=>core.events.length)
+  workers.forEach((core,id)=>{
+    core.id=id
+    for (const bank of core.banks) bank.owner=id
+  })
   function at(time) {
     const t = clamp(time,0,elapsed)
     const step = steps.find(s => t <= s.finish) ?? steps.at(-1)
@@ -230,7 +236,7 @@ export function compile(record, runIndex = record.default ?? 0, sample = record.
   }
   return { name: record.name, label: word(run.label,32), meta: word(run.meta, 48), route, sources,
     hint: word(run.hint, 110), expression: word(run.expression, 78),
-    banks, global, cores, targets, steps, duration: elapsed, at, events, active, focus,
+    banks, global, cores:workers, targets, steps, duration: elapsed, at, events, active, focus,
     grid:gridProfile(record),dispatch,commands }
 }
 

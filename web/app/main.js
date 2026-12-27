@@ -35,7 +35,7 @@ function paint(scroll = 'none') {
   if (!view) return
   const y = view.draw(time, overview, playing)
   if (!following || scroll === 'none') return
-  const start = timeline.program && y ? el('hardware').offsetTop : 0
+  const start = y ? el('hardware').offsetTop : 0
   const goal = clamp(start + y * scale - windowHeight * 0.5, 0,
     Math.max(0, start + view.activeBottom * scale - windowHeight))
   if (scroll === 'track' && !reduced.matches) {
@@ -349,7 +349,7 @@ document.addEventListener('keyup', event => {
   if (event.key === 'ArrowRight') endScrub(1)
 })
 document.addEventListener('keydown', event => {
-  if (!view || event.defaultPrevented || event.isComposing || el('parameters').open) return
+  if (!view || !(event.target instanceof Element) || event.defaultPrevented || event.isComposing || el('parameters').open) return
   const dir = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
   if (event.metaKey || event.altKey || (event.ctrlKey && event.shiftKey)) return
   if (event.target.isContentEditable || event.target.matches('select,textarea,input:not([type="range"])')) return

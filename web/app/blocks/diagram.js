@@ -1,24 +1,13 @@
-import {rect,label,path,icon,glyph,unit,centerText} from '../svg.js'
+import {rect,label,path,unit,centerText} from '../svg.js'
 import {hostDiagram} from '../host.js'
 import {sharedMemory,tensors} from './memory.js'
 import {gm} from './gm-grid.js'
 import {planningLayout,tilingArt,hostBoxes} from './tiling-art.js'
-import {bufferLayout,bufferArt,ub} from './ub-art.js'
+import {bufferLayout,bufferArt} from './ub-art.js'
+import {device,gate,alu,l2,ub,engine,processorRow,cacheShell} from '../chip.js'
 
 export const railWidth=232
-const gate={x:815,end:941}
-const alu={x:1393,w:248,scalar:94,vector:158}
-const l2={x:614,end:756}
-const gmOffset=-214
-
-function engine(id,name,caption,y,compact) {
-  const {x,end}=gate
-  const h=compact?30:70
-  const cy=compact?y:y-12
-  return unit(id,rect(x,y-h/2,end-x,h,'body engine',8)+icon(x+14,cy-11,glyph[id]??glyph.l2)+
-    label(x+46,cy+6,name,'engine-title')+(compact?'':centerText((x+end)/2,y+21,caption,'gate-caption')),
-    'b-gate')
-}
+const gmOffset=gm.y-222
 
 function processor(compact,i) {
   const {x,w}=alu
@@ -26,12 +15,7 @@ function processor(compact,i) {
     centerText(1520,74,'','mini-processor')+rect(1407,83,227,30,'b-chip',6)+
     centerText(1520,104,'','b-action'),'b-engine')
   let art=rect(x,49,w,284,'body alu',10)
-  for (const [id,name,note] of [['scalar','Scalar','标量控制'],['vector','Vector','向量批算']]) {
-    const y=alu[id]
-    art+=`<g class="processor-row" data-processor="${id}">`+rect(x+8,y-27,w-16,54,'processor-bg',7)+
-      icon(x+19,y-11,id==='scalar'?glyph.host:glyph.vector)+label(x+53,y+7,name,'engine-title')+
-      label(x+w-19,y+6,note,'gate-caption','end')+'</g>'
-  }
+  art+=processorRow('scalar',alu.scalar,54)+processorRow('vector',alu.vector,54)
   art+=path('M1405 195H1629','hairline')+'<g class="math-lines"></g>'
   return unit('compute',art,'b-engine')+
     `<g data-values="${i}" tabindex="0" role="button" aria-label="看具体数值，查看当前输出偏移的元素运算">`+
@@ -58,11 +42,11 @@ function core(plan,m,i,geo,layout) {
     rect(815,8,102,32,'b-core-hit',8)+rect(815,13,5,22,'tl-core-marker',2)+
     centerText(867,31,'AIV '+m.id,'core-title')+label(932,30,'','b-ownership')+
     label(1384,30,'','b-iterations','end')+'</g>'
-  const inlet=scan?engine('dcache','DCache','逐点读取',read,compact):
-    engine('mte2','MTE2','搬入引擎',read,compact)
+  const inlet=scan?engine('dcache',read,compact):
+    engine('mte2',read,compact)
   return `<g class="core b-core ${compact?'compact':'selected'}" data-lane="${m.id}">`+
-    rect(800,0,856,h,'core-body',15)+head+tileRail(m)+inlet+
-    engine('mte3','MTE3','搬出引擎',write,compact)+
+    rect(device.core,0,device.right-device.core,h,'core-body',15)+head+tileRail(m)+inlet+
+    engine('mte3',write,compact)+
     bufferArt(plan,layout,compact)+processor(compact,i)+'</g>'
 }
 
@@ -142,14 +126,12 @@ export function diagram(plan,timeline) {
   const {header}=planning
   const normal=bufferLayout(plan)
   const scene={normal,final:plan.loop.merge?bufferLayout(plan,true):normal,
-    width:1672,height:634,planning,controls:[],scan:normal.scan,
+    width:device.width,height:device.height,planning,controls:[],scan:normal.scan,
     host:{center:header+85,row:i=>header+35+i*50,extra:gm.extra},banks:tensors(plan),cores:[]}
   scene.control=tilingArt(plan,timeline,planning)+hostDiagram(plan,scene,hostBoxes(plan))+
     '<circle class="b-signal off" r="5"/>'
   const memory=`<g transform="translate(0 ${gmOffset})">${sharedMemory(plan,scene.banks)}</g>`
-  const cacheShell=unit('l2',rect(l2.x,4,l2.end-l2.x,626,'cache-body',14)+
-    icon(652,12,glyph.l2)+label(687,32,'L2','large-title')+centerText(685,52,'共享缓存','detail'))
-  let body='',y=4
+  let body='',y=device.top
   for (const [i,m] of visible.entries()) {
     const compact=i!==chosen
     const geo={y,compact,h:compact?132:346,read:compact?72:119,write:compact?109:283}
@@ -158,6 +140,6 @@ export function diagram(plan,timeline) {
       `<g data-stream="${i}" class="channels${scene.scan?' narrow-bus':''}"></g></g>`
     y+=geo.h+8
   }
-  scene.art='<g class="b-device">'+memory+cacheShell+body+'</g>'
+  scene.art='<g class="b-device">'+memory+unit('l2',cacheShell())+body+'</g>'
   return scene
 }

@@ -56,13 +56,17 @@
     </div>
     <div id="element-tools">
       <span class="metadata" id="metadata"></span>
-      <select id="element-source" aria-label="元素回放来源" hidden>
-        <option value="detail">当前输出投影</option>
-        <option value="examples">内置样例</option>
-      </select>
-      <span id="detail-info" hidden></span>
+      <div class="mode-switch" id="element-source" role="group" aria-label="元素回放来源" hidden>
+        <button type="button" data-source="examples">内置样例</button>
+        <button type="button" data-source="detail">当前输出投影</button>
+      </div>
       <div class="core-picker" id="paths"></div>
       <div class="core-picker" id="samples" hidden></div>
+      <div class="element-key" aria-label="数值格图例">
+        <span><i class="computing"></i>计算中</span><span><i class="busy"></i>读写中</span>
+        <span><i class="arrival"></i>刚到达</span><span><i class="related"></i>关联数据</span>
+        <span><i class="target"></i>追踪目标</span>
+      </div>
       <div class="trace">
         <span class="trace-hint" id="trace-owner"></span>
         <output id="formula" aria-label="当前元素的计算"></output>

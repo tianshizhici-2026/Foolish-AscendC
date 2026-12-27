@@ -21,6 +21,7 @@
   letter-spacing: -.02em;
 }
 #flow .detail { font-size: 16px; fill: #536982; }
+#flow .large-title .detail { font-weight: 500; }
 #flow .small-label { font-size: 14px; fill: #61748d; }
 #flow .foot { font-size: 13.5px; fill: #64768a; }
 #flow .body { fill: white; stroke: #becfe0; stroke-width: 1.45; }
@@ -28,23 +29,18 @@
 #flow .chip-layer.rear { fill: #f3f7fb; }
 #flow .main-store { stroke: #9fb7d2; stroke-width: 1.6; }
 #flow .cache-body { fill: #f1f6fc; stroke: #b7cadf; }
+#flow .cache-title {font-size:17px;font-weight:650;fill:#294769}
 #flow .cache-rail { fill: none; stroke: #cfdbeb; stroke-width: 2; }
 #flow .cache-port { fill: white; stroke: var(--tone); stroke-width: 1.45; }
 #flow .vacant { --tone: #d7e2ef; }
 #flow .bank { fill: white; stroke: #d6e2f0; }
 #flow .selected .bank { stroke: #a0b9dd; }
-#flow .tensor-tag { font: 700 18px var(--mono); fill: var(--tone); }
+#flow .bank-caption,#flow .tensor-tag { font: 700 18px var(--mono); fill: var(--tone); }
 #flow .bytes, #flow .index { font: 14px var(--mono); fill: #667c95; }
 #flow .lane-index { cursor: pointer; }
 #flow .lane-index:hover .index, #flow .lane-index.focus .index { fill: var(--accent); font-weight: 700; }
 #flow .occupancy { font: 530 15px var(--mono); fill: #58708a; }
-#flow .slot-name { font: 600 14px var(--mono); fill: var(--tone,#536982); }
 #flow .cache-label { font-size: 15px; font-weight: 630; fill: #425675; }
-#flow .processor-label { font-size: 17px; font-weight: 600; fill: #79899e; }
-#flow .processor .symbol { stroke: #8fa0b4; }
-#flow .processor.engaged .processor-label { fill: #244972; }
-#flow .processor.engaged .symbol { stroke: #3d6692; }
-#flow .processor.current .processor-label { fill: var(--accent); }
 #flow .muted { opacity: .46; filter: grayscale(1); }
 #flow .core.muted { opacity: .54; }
 #flow .core.muted .muted { opacity: 1; filter: none; }
@@ -75,7 +71,7 @@
 #flow [data-grid="ub"] .well { fill: #f4f7fb; stroke: #cedbe9; }
 #flow .cell-frame { fill: transparent; stroke: transparent; stroke-width: 1; }
 #flow .cell-rim, #flow .cell-corners { display: none; fill: none; pointer-events: none; }
-#flow .cell:not(.present) { pointer-events: none; }
+#flow .cell:not(.present,.global-cell) { pointer-events: none; }
 #flow .literal { fill: var(--pale); }
 #flow .cell.present .cell-frame { fill: var(--pale); stroke: transparent; }
 #flow .cell:not(.present) .number { fill: #90a3bc; }
@@ -104,9 +100,6 @@
 }
 #flow .cell[data-mark="compute"] .number { fill: white; font-weight: 760; }
 #flow .cell:not([data-mark="compute"]):hover .cell-frame { stroke: var(--tone); stroke-width: 2; }
-#flow .frame-key { pointer-events: none; }
-#flow .key-label { fill: #485f7a; font-size: 15px; font-weight: 540; }
-#flow .key-sign { fill: #fff; font: 700 15px var(--mono); }
 @media (prefers-reduced-motion: reduce) {
   #flow .cell[data-mark="compute"] .cell-rim { stroke-dasharray: none; }
 }
@@ -187,8 +180,15 @@
 }
 #flow .inactive .etch { fill: none; stroke: #c8ced8; stroke-width: 1.35; }
 
-#flow .slot-name {font:520 13px system-ui,sans-serif;fill:var(--tone,#536982)}
-#flow .wire:not(.control,.moving) {--tone:#b9cbdf}
+
+#flow .wire:not(.address-hover,.moving) {--tone:#b9cbdf}
+#flow .wire.address-hover .cable-base {opacity:1;stroke-width:3}
+#flow .cell.address-hover .cell-frame {stroke:var(--tone);stroke-width:2}
+#flow .element-map .b-gate.current[data-unit=mte2] .engine {fill:#e5f7f8;stroke:#168693}
+#flow .element-map .b-gate.current[data-unit=mte3] .engine {fill:#fff1df;stroke:#ca681f}
+#flow .element-map .compute:has(.working) .alu {stroke:#3c77d5;stroke-width:2.4}
+#flow .element-map .gm-result .focus-id {font-size:18px}
+#flow .element-map .gm-result .focus-summary {font-size:16px}
 #flow .wire[data-direction=load] {--tone:var(--trace-read)}
 #flow .wire[data-direction=compute] {--tone:var(--trace-plan)}
 #flow .wire[data-direction=write] {--tone:var(--trace-write)}

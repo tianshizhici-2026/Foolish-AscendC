@@ -1,6 +1,7 @@
 import {byId,setText} from './controls.js'
 import {compile} from './execution.js'
 import {createView} from './view.js'
+import {elementRoutes} from './blocks/comparison.js'
 import {createBlockView} from './blocks/view.js'
 import {schedule} from './blocks/schedule.js'
 import {inspect,locate} from './blocks/window.js'
@@ -28,8 +29,7 @@ function setMode(session) {
   byId('block-options').hidden=!model
   byId('block-tools').hidden=samples
   byId('element-source').hidden=blocks||!model
-  byId('element-source').value=mode
-  byId('detail-info').hidden=mode!=='detail'
+  if (!model) byId('routes').replaceChildren()
   byId('fine').title=blocks?'逐项查看 Host 判断和块操作 · Shift + ← / →':
     '逐项查看 Host 判断和元素读写 · Shift + ← / →'
   setText(byId('scope-note'),blocks?'逐块回放 · 时长仅供演示':mode==='detail'?
@@ -135,21 +135,19 @@ function controls(session,actions) {
   const {focus,open,change,pause}=actions
   byId('mode-element').onclick=()=>{if (mode==='blocks') open('examples')}
   byId('mode-blocks').onclick=()=>{if (mode!=='blocks') open('blocks')}
-  byId('element-source').onchange=event=>open(event.target.value)
+  for (const btn of byId('element-source').children) {
+    const source=btn.dataset.source
+    pressed(btn,mode===source)
+    btn.onclick=()=>{if (source!==mode) open(source)}
+  }
   const hint=byId('example-hint')
   setText(hint,mode==='blocks'?' · '+(model.exampleHint??'看数字演示'):'')
   byId('params-open').onclick=()=>{
     pause()
     openSettings(session,change)
   }
-  if (mode==='examples') return
-  locateControls(session,focus,open)
-  if (mode==='detail') {
-    setText(byId('detail-info'),session.projection.summary)
-    byId('detail-info').title=session.projection.hint
-    return
-  }
-
+  if (mode!=='examples') locateControls(session,focus,open)
+  if (mode!=='blocks') elementRoutes(session,open)
 }
 
 // One session per open operator. The detail and block views hold separate
@@ -166,6 +164,12 @@ export function explorer({install,clock,pause,chooseStep,replayOne,replayCuts,re
     }
     const open=handle((next,values=false)=>{
       s.clocks[mode]=clock()
+      if (mode==='blocks' && next==='examples') {
+        const selected=context.plan.choice.id
+        const matches=r=>(r.windows?.[sample]?.dispatch??r.dispatch)?.selected===selected
+        const i=doc.runs.findIndex(matches)
+        if (i>=0 && !matches(doc.runs[run])) return s.selectRun(i)
+      }
       render({...s,mode:next},{values})
     })
     const focus=handle((point,where,instant)=>{

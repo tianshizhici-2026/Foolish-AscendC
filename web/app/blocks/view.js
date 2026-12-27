@@ -1,4 +1,4 @@
-import {byId,setText} from '../controls.js'
+import {byId,setText,bindPlan} from '../controls.js'
 import {bindHost} from '../host.js'
 import {showCue} from './reading.js'
 import {diagram} from './diagram.js'
@@ -42,7 +42,7 @@ export function createBlockView(timeline,context,handlers,switching=false) {
   control.innerHTML=scene.control
   redraw(scene,switching)
   const {p,r}=plan
-  const summary=byId('plan-summary'),toggle=byId('plan-toggle'),panel=byId('plan-panel')
+  const summary=byId('plan-summary'),bar=bindPlan()
   const tiles=selection.selected.task.tiles
   const count=r.blocks>timeline.visible.length?`${r.blocks} 核（图示 ${timeline.visible.length} 核）`:`${r.blocks} 核`
   const scope=plan.loop.whole?'每区扫描':'本区'
@@ -50,17 +50,6 @@ export function createBlockView(timeline,context,handlers,switching=false) {
     setText(summary,`${shape(p)} · ${p.type}${p.rank?' · '+p.rank+'D':''}   →   ${plan.choice.name}   →   ${count}   /   ${integer(r.tasks)} 个分区 P   /   ${scope} ${integer(n)} 块 T`)
   }
   summarize(tiles)
-  let expanded=false,wasHost=false
-  function expand(open) {
-    expanded=open
-    panel.inert=!open
-    toggle.setAttribute('aria-expanded',String(open))
-    setText(byId('plan-action'),open?'收起 ⌃':'展开依据 ⌄')
-    root.classList.toggle('expanded',open)
-    if (open) byId('viewport').scrollTop=0
-  }
-  expand(false)
-  toggle.onclick=()=>expand(!expanded)
   setText(byId('flow-description'),[plan.doc.name,plan.choice.name,r.summary,plan.loop.why,
     '点击分核与切分查看 Host 选路、UB 预算和任务分配。点击副核展开 UB 和计算通道，点击看具体数值追踪当前输出。',
     '点击 GM 格子或核内进度定位。Shift 加点击输出格查看写回。上下键换核，左右键慢放。'].join('。'))
@@ -191,11 +180,7 @@ export function createBlockView(timeline,context,handlers,switching=false) {
       frame.written!==previous.written || (time===0n)!==(previous.time===0n) ||
       frame.lanes.some((l,i)=>previous.lanes[i]!==l ||
         (time===l.end)!==(previous.time===l.end))
-    if (expanded && !command && (playing || previous?.time!==time || overview!==previous?.overview)) expand(false)
-    if (wasHost!==!!command) {
-      wasHost=!!command
-      expand(wasHost)
-    }
+    bar.follow(frame)
     play(frame,changed)
     compare(frame)
     planning.draw(frame,changed)
@@ -227,7 +212,7 @@ export function createBlockView(timeline,context,handlers,switching=false) {
     const core=scene.cores[frame.driver]
     return core.y+core.h/2
   }
-  return {draw,jump,playFrom:()=>expanded?0n:timeline.launched+1n,dispose:legend.dispose,lane:()=>live.point.core,
+  return {draw,jump,playFrom:()=>bar.expanded?0n:timeline.launched+1n,dispose:legend.dispose,lane:()=>live.point.core,
     shift:d=>focus({core:(live.point.core+d+plan.activeCores)%plan.activeCores},'core'),
     height:scene.height,activeBottom:scene.height}
 }

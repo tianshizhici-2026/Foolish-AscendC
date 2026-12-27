@@ -1,8 +1,9 @@
 import {div,span} from './regions.js'
+import {gm} from '../chip.js'
+export {gm}
 
 // Every coordinate is in the SVG's unscaled world space. Slots are in
 // address order even if cores commit their partitions out of order.
-export const gm={x:15,w:556,extra:216,left:44,width:498}
 export const states=[
   ['pending','待处理'],['held','搬入 / 暂存'],['compute','计算中'],['writing','写回中'],['done','已写回']
 ]

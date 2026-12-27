@@ -1,8 +1,7 @@
-import {escape,rect,label,path,icon,glyph,unit,centerText} from '../svg.js'
+import {escape,rect,label,path,unit,centerText} from '../svg.js'
 import {bytes} from './format.js'
 import {bufferGroups} from './storage.js'
-
-export const ub={x:970,end:1338,top:49,bottom:333}
+import {ub,bufferTitle} from '../chip.js'
 
 export function lockIcon(x,y) {
   return `<g transform="translate(${x} ${y})" class="ub-lock">`+
@@ -27,7 +26,7 @@ export function bufferLayout(plan,final=false) {
     if (result) {
       if (scan) name='输出暂存'
       else if (final) name+=' · 收尾结果'
-      else if (loop.merge) { name='本核局部副本'; short='局部副本' }
+      else if (loop.merge) { name='局部累加结果'; short='局部累加' }
       else if (loop.whole) { name=byRow?'整行累加':'输出累加'; short='累加' }
       else name+=' 输出槽'
     } else if (auxiliary) name=short='辅助缓冲'
@@ -70,8 +69,7 @@ export function bufferArt(plan,layout,compact) {
       rect(x+51,63,147,10,'mini-track',4)+rect(x+51,63,0,10,'mini-used',4)+
       label(x+397,75,'','b-num','end')
   } else {
-    art+=rect(x,top,end-x,bottom-top,'body buffer',10)+icon(x+12,59,glyph.ub)+
-      label(x+43,76,'UB · 核内高速缓存','engine-title')+label(end-12,75,'','b-num','end')
+    art+=rect(x,top,end-x,bottom-top,'body buffer',10)+bufferTitle(top)+label(end-12,75,'','b-num','end')
     if (layout.scan) art+=rect(982,95,344,143,'bypass-box',8)+
       centerText(1154,135,'输入直接送入标量单元','bypass-title')+
       centerText(1154,171,'GM → L2 → DCache → Scalar','bypass-route')+

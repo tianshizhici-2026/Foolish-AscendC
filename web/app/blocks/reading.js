@@ -47,7 +47,7 @@ export function stageCue(plan,frame) {
     plan.program.gate==='dcache'?'每算一个输出，都要逐个检查同列索引。命中时才读源值，结果暂存后写回。':
     plan.byRow?'每个核负责一组输出行。先查行号，只搬命中的源行，再用向量一次算一批。':
     plan.loop.whole?'每个核在 UB 锁定一段输出 P，轮流读入输入块 T，扫完才写回。':
-    plan.loop.merge?'各核分头读输入，先在核内取最大值，再把局部结果合并到全局显存。':plan.r.summary]
+    plan.loop.merge?'各核分头读输入，先在核内取最大值，再把局部累加结果合并到全局显存。':plan.r.summary]
   if (frame.command) return planning(plan,frame)
   const {event,time}=frame
   const {task,section,op,item,block}=event
@@ -57,7 +57,7 @@ export function stageCue(plan,frame) {
   const subject='AIV '+event.id
   const send=(what,why)=>[kind,subject,what,why]
   if (item.skip) return send('跳过','当前范围没有需要搬运的数据。')
-  if (kind==='sync') return send('核间同步',section==='after'?'等各核都提交局部结果，再开始收尾。':'等各核都完成初始化，再处理输入。')
+  if (kind==='sync') return send('核间同步',section==='after'?'等各核都提交局部累加结果，再开始收尾。':'等各核都完成初始化，再处理输入。')
   if (op.commit) {
     const source=loop.whole?part:tile
     const reason=loop.whole?`所有${loop.axis}块都已处理，${part} 整区从 UB 写回 ${port.name}。`:
@@ -65,8 +65,8 @@ export function stageCue(plan,frame) {
       `${part} 内的 ${tile} 直接写回 ${port.name}，下一块可复用同一个 UB 槽位。`
     return send(loop.action,time===event.end?`${source} 已到达 GM，本次写回完成。`:reason)
   }
-  if (section==='before') return send('初始化',kind==='compute'?'每个核先在自己的 UB 建立局部副本。':'把本核负责的初值写入共享区域。')
-  if (section==='after') return send('合并',`向 GM 提交本核的${port.name}，还需等所有核合并完毕。`)
+  if (section==='before') return send('初始化',kind==='compute'?'每个核先在 UB 中初始化局部累加结果。':'把本核负责的初值写入共享区域。')
+  if (section==='after') return send('合并',`向 GM 提交${op.key===loop.output.key?'局部累加结果':port.name}，等待各核完成合并。`)
   if (section==='finish') return send(kind==='load'?'收尾读入':'收尾计算',kind==='load'?
     `读回 ${tile} 对应的 ${port.name}，准备计算最终输出。`:'结合合并结果、状态和初值，确定最终输出。')
   if (op===loop.initial) return send('取初值',`从 ${port.name} 搬入 ${part} 的初值，整区保留在本核 UB。`)
@@ -74,7 +74,7 @@ export function stageCue(plan,frame) {
     `只读取目标落在 ${part} 的源行。`:`用当前源行更新 ${part} 中的目标行，其余行保持不变。`)
   if (kind==='load') {
     if (program.gate==='dcache') return send('逐点读取',`经 DCache 读取 ${port.name}，为输出块 ${tile} 逐点计算。`)
-    const purpose=loop.whole?`${part} 仍留在 UB。`:loop.merge?'局部副本继续保留。':''
+    const purpose=loop.whole?`${part} 仍留在 UB。`:loop.merge?'局部累加结果仍留在 UB。':''
     return send('搬入',`把 ${tile} 对应的 ${port.name} 从 GM 搬入 UB。${purpose}`)
   }
   if (loop.whole) {
@@ -82,7 +82,7 @@ export function stageCue(plan,frame) {
     return send('计算',block.hits?`用 ${tile} 中命中的数据更新 ${part}，结果仍留在 UB。`:
       `${tile} 没有命中 ${part}，保留 UB 中的结果。`)
   }
-  if (loop.merge) return send('计算',`把 ${tile} 的贡献累积到本核的局部副本。`)
+  if (loop.merge) return send('计算',`用 ${tile} 中的值更新局部累加结果，保留每个位置的最大值。`)
   return send('计算',`算出 ${part} 中的 ${tile}，这个输出块可以单独写回。`)
 }
 

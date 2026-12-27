@@ -103,13 +103,13 @@ export function bufferSnapshot(plan,lane,overview,time) {
   const tile=task && tileRef(plan,task,final?lane.final:lane.tile,undefined,final)
   const ref=loop.whole && task?partitionRef(plan,task.index):local?null:tile
   const range=final?item.ranges.final:persistent?task?.output:block?.output
-  const id=local?'局部':ref?.tag??'—'
+  const id=local?'局部累加':ref?.tag??'—'
   const idle=section==='idle' || !task
   const waiting=!overview && section==='host'
-  const state=idle?'空闲':waiting?'等待下发':overview?loop.whole?'整区暂存':local?'局部副本':'按块暂存':
+  const state=idle?'空闲':waiting?'等待下发':overview?loop.whole?'整区暂存':local?'局部累加':'按块暂存':
     written?'已写回':draining?'写回中':
     section==='after'?op.kind==='sync'?'等待同步':'合并中':
-    section==='before'?!held?'初始化':'局部副本':
+    section==='before'?!held?'初始化':'已初始化':
     updating?persistent?'更新中':'计算中':
     held?persistent?'驻留':op.kind==='compute'?'待写回':'已暂存':
     section==='enter'?'取初值':final?'读回中':'待计算'
@@ -117,7 +117,7 @@ export function bufferSnapshot(plan,lane,overview,time) {
     state,updating,draining,written,locked:!!held && persistent && !draining,local}
   const note=idle?'本核无在用数据':waiting?'等待下发':
     program.gate==='dcache'?'逐点读入 Scalar · 不经 UB':
-    section==='enter'?'先搬入整区初值':section==='before'?'先初始化局部副本':
+    section==='enter'?'先搬入整区初值':section==='before'?'先初始化局部累加结果':
     section==='leave' || section==='after'?'本轮输入已处理完':written?'本块已写回':''
   const feed={ref:note?null:tile,note}
   return {slots,result,feed}
