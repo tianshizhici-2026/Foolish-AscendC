@@ -2,7 +2,6 @@ import {centerText,escape,fitted,label,path,rect,glyph,icon,unit} from '../svg.j
 import {integer as n,interval} from './format.js'
 import {axisDescription,partTitle,primaryDescription,segments,tileDomain} from './tiling.js'
 import {partitionId,tileId} from './identities.js'
-import {roundHeight} from './round.js'
 
 // Coordinates stay fixed through planning, the launch and Kernel loops.
 // The two rulers have independent coordinate domains and true-width tails.
@@ -14,13 +13,12 @@ export const colorFor=(timeline,core)=>{
   const i=timeline.visible.findIndex(m=>m.id===core)
   return i<0?'remote':'unit-'+i
 }
-export const xOf=part=>track.x+track.w*(part.left+part.fraction/2)
 const title=t=>`<title>${escape(t)}</title>`
 const end=(x,y,s,cls)=>label(x,y,s,cls,'end')
 const button=(attrs,name,body,cls)=>`<g ${attrs} role="button" tabindex="0" aria-label="${escape(name)}" class="${cls}">${title(name)}${body}</g>`
 export function planningLayout(model) {
   const header=model.api?59:0,top=header+171
-  return {header,top,offset:top+68+roundHeight,center:top+137,roundTop:top+288}
+  return {header,top,height:top+284}
 }
 
 // The device receives bounds, not an expanded list of work. The exact
@@ -208,9 +206,6 @@ export function tilingArt(plan,timeline,layout) {
   const inner=tileDomain(plan,task)
   return (model.api?apiStrip():'')+`<g class="tl-board" transform="translate(0 ${layout.top})">`+
     rect(15,0,1641,275,'tl-deck',13)+path('M386 13v202M1221 13v202M408 115h792','hairline')+
-    path('','tl-enlarge off')+
     budgetArt(plan,timeline)+ruler(plan,timeline,model.primary,true)+ruler(plan,timeline,inner,false)+
-    coreBins(plan,timeline)+localTrack(timeline.host)+
-    timeline.visible.map(()=>'<g class="tl-flight off">'+path('','tl-flight-route')+'<g class="tl-flying">'+
-      rect(-25,-15,50,30,'tl-flight-chip',7)+centerText(0,5,'','tl-flight-id')+'</g></g>').join('')+'</g>'
+    coreBins(plan,timeline)+localTrack(timeline.host)+'</g>'
 }

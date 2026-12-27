@@ -108,16 +108,15 @@ export function activePanel(core, frame) {
     core.panels.find(p=>p.edges.some(e=>e.u.event.step===frame.step)) ?? core.calc
 }
 
-// Hardware geometry is independent of the operator, number of active
-// cores and playback step. Inactive lanes keep the very same ports.
-const lanes=3, coreHeight=258, coreSpacing=274
+// Keep ports fixed throughout playback. Allocate one lane per recorded core.
+const coreHeight=258, coreSpacing=274
 const routing = (a,b) => ({wire:connection(a,b,a[1]!==b[1]),refs:[]})
 const waypoints = (points,angle=0) => ({
   wire:{d:'M'+points.join('L'),points,a:points[0],b:points.at(-1),angle},refs:[],
 })
 function coreGeometry(id, plan, slots, offset) {
   const profile=plan.grid
-  const core=plan.cores[id] ?? {id,note:'空闲',events:[],banks:[],units:new Set(),idle:true}
+  const core=plan.cores[id]
   const {channels,calc,panels,copies}=graph(core)
   const y=102+offset+id*coreSpacing
   const gate={x:625,right:755}
@@ -248,10 +247,11 @@ export function layout(plan) {
   const slots = new Map()
   const extra=(plan.dispatch.capacity-3)*50
   const host = {offset:120+extra,center:85+extra/2,row:i=>35+50*i,detail:188+extra}
+  const lanes=plan.cores.length
   const cores = Array.from({length:lanes},(_,id)=>coreGeometry(id,plan,slots,host.offset))
   const gh=128+94*plan.grid.gm.rows
   const gm={x:15,right:352,y:150+host.offset,h:gh}
-  const l2={x:411,right:566,y:118+host.offset,h:Math.max(690,gh+58)}
+  const l2={x:411,right:566,y:118+host.offset,h:Math.max(78+lanes*204,gh+58)}
   const bottom=Math.max(cores.at(-1).y+coreHeight,gm.y+gh+12,l2.y+l2.h)
   gm.rows=Array.from({length:plan.grid.gm.rows},(_,index)=>{
     const bank=plan.global[index]
@@ -269,5 +269,5 @@ export function layout(plan) {
     c.grids.l2.cells=[]
     connectMemory(c,gm,l2,slots)
   }
-  return {width,height:bottom+126,activeBottom:bottom+12,host,gm,l2,slots,cores}
+  return {width,height:bottom+12,activeBottom:bottom+12,host,gm,l2,slots,cores}
 }

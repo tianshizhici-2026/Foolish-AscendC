@@ -16,7 +16,7 @@
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  min-width: 1120px;
+  min-width: 0;
   min-height: 560px;
   height: 100vh;
   height: 100dvh;
@@ -145,12 +145,6 @@ main {
   scrollbar-width: thin;
   overflow-anchor: none;
 }
-.stage {
-  margin: 0 auto;
-  --space: calc(100dvh - var(--top-size) - var(--bottom-size));
-  width: min(96%, max(1020px, calc(var(--space) * var(--fit, 2))), 1770px);
-}
-#flow { display: block; width: 100%; height: auto; user-select: none; }
 #notice {
   position: sticky;
   top: 0;
@@ -260,18 +254,14 @@ footer {
 }
 #speed-controls { display: flex; flex: none; background: white; }
 #speed-controls button { display: grid; place-items: center; }
-#speed-down, #speed-up { width: 29px; border-radius: 6px; }
-#speed-controls svg { width: 17px; height: 17px; stroke-width: 2; }
 #speed {
   width: 56px;
-  border-inline: 1px solid var(--line);
   border-radius: 0;
   font: 600 15px var(--mono);
   color: #30547e;
 }
 #speed-controls button:focus-visible { outline-offset: -2px; }
 @media (max-width: 1250px) {
-  #speed-down, #speed-up { width: 25px; }
   .transport { gap: 15px; }
   .preferences { gap: 6px; }
 }

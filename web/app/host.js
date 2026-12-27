@@ -38,7 +38,7 @@ function decision(item,i,y,brief=false) {
   if (!item) return `<g class="candidate vacant">${shape}${rect(505,y-20,400,40,'option-body',9)}</g>`
   const failed=item.checks.find(c=>c.pass===false)
   const summary=failed && !brief ? failed.short : item.method
-  const enabled=item.example>=0
+  const enabled=!brief && item.example>=0
   const hint=[item.name,item.method,states[item.state],...item.checks.map(check=>
     check.pass===false ? `${check.display}（${check.expected}）` : check.display),
     item.source,enabled?'点击切换到对应的输入样例和 Kernel 记录':''].filter(Boolean).join('\n')
@@ -173,7 +173,7 @@ export function bindHost(canvas,plan,selectRun,packet) {
   for (const [i,el] of options.entries()) {
     observe(el,i)
     const to=d.choices[i].example
-    if (to<0) continue
+    if (to<0 || !el.classList.contains('available')) continue
     el.onclick=()=>selectRun(to)
     el.onkeydown=event=>{
       if (!['Enter',' '].includes(event.key)) return

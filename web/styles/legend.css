@@ -7,7 +7,9 @@
   position:relative;
   container:workbench / size;
 }
-body[data-mode="blocks"] .stage { position:relative; right:var(--legend-shift,0); }
+#workbench.legend-docked {
+  grid-template-columns:minmax(0,1fr) clamp(274px,21vw,340px);
+}
 #legend-toggle:not([hidden]) {
   display:inline-flex;
   align-items:center;
@@ -43,9 +45,8 @@ body[data-mode="blocks"] .stage { position:relative; right:var(--legend-shift,0)
   --pad:15px;
   --row:35px;
   --section:13px;
-  position:absolute;
-  top:12px;
-  max-height:calc(100% - 24px);
+  min-width:0;
+  margin:9px 12px 9px 0;
   overflow:auto;
   overscroll-behavior:contain;
   scrollbar-width:thin;
@@ -60,7 +61,6 @@ body[data-mode="blocks"] .stage { position:relative; right:var(--legend-shift,0)
   box-shadow:0 2px 9px #39557708;
   z-index:2;
 }
-#block-legend.overlay { box-shadow:0 8px 28px #163e7326,0 1px 4px #163e7312; }
 .legend-heading,.legend-line,.legend-hint,.legend-row,.legend-code,#legend-cores,.legend-core {
   display:flex;
   align-items:center;
@@ -195,8 +195,6 @@ body[data-mode="blocks"] .stage { position:relative; right:var(--legend-shift,0)
 #flow .b-core-label[data-association="on"] .b-core-hit {stroke:#2861be;stroke-width:1.9;fill:#e4efff}
 #flow .b-resident[data-association="on"] .b-area {stroke:var(--tone);stroke-width:2;fill-opacity:.48}
 #flow .b-engine[data-association="on"] .b-chip {stroke:#133ca5;stroke-width:3}
-#flow .b-anim[data-association="on"] .b-parcel {stroke:#173f86;stroke-width:2.5}
-#flow .b-anim[data-association="on"] .b-trail {stroke-width:4}
 .legend-icon.compute svg {fill:currentColor}
 @media(prefers-reduced-motion:no-preference) {
   .playing .legend-state.active .legend-icon.compute {animation:legend-compute 1.05s ease-in-out infinite alternate}

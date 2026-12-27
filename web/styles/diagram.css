@@ -38,7 +38,7 @@
 #flow .lane-index { cursor: pointer; }
 #flow .lane-index:hover .index, #flow .lane-index.focus .index { fill: var(--accent); font-weight: 700; }
 #flow .occupancy { font: 530 15px var(--mono); fill: #58708a; }
-#flow .slot-name { font: 600 14px var(--mono); fill: var(--tone); }
+#flow .slot-name { font: 600 14px var(--mono); fill: var(--tone,#536982); }
 #flow .cache-label { font-size: 15px; font-weight: 630; fill: #425675; }
 #flow .processor-label { font-size: 17px; font-weight: 600; fill: #79899e; }
 #flow .processor .symbol { stroke: #8fa0b4; }
@@ -161,8 +161,7 @@
 #flow .wire.related .cable-base { stroke-width: 3; opacity: .94; }
 @media (prefers-reduced-motion: no-preference) {
   #flow.overview .relation.focus .signal-flow,
-  #flow.overview .wire:not(.control):not(.unused) .flow-light,
-  .playing #flow .wire.moving .flow-light { animation: travel 1.15s linear infinite; opacity: 1; }
+  #flow .wire.moving .flow-light { animation: travel 1.15s linear infinite; opacity: 1; }
   body[data-scrub] #flow .wire.moving .flow-light { animation-duration: 2.3s; }
   body[data-scrub="back"] #flow .wire.moving .flow-light { animation-direction: reverse; }
   #flow .body, #flow .core-body { transition: stroke 160ms, fill 160ms; }
@@ -187,3 +186,9 @@
   stroke-linejoin: round;
 }
 #flow .inactive .etch { fill: none; stroke: #c8ced8; stroke-width: 1.35; }
+
+#flow .slot-name {font:520 13px system-ui,sans-serif;fill:var(--tone,#536982)}
+#flow .wire:not(.control,.moving) {--tone:#b9cbdf}
+#flow .wire[data-direction=load] {--tone:var(--trace-read)}
+#flow .wire[data-direction=compute] {--tone:var(--trace-plan)}
+#flow .wire[data-direction=write] {--tone:var(--trace-write)}

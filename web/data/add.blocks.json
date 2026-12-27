@@ -1,5 +1,6 @@
 {
   "schema":"ascendc-blocks/1",
+  "definition":"把 X 和 Y 对应位置的数相加，得到 Z",
   "axis":"linear",
   "op":"+",
   "types":{"FP32":4},
@@ -14,11 +15,13 @@
     {"name":"余量分配 · 16 核","route":"tail"},
     {"name":"等长切分 · 16 核","route":"even","e":1048576},
     {"name":"尾块 · 3 核","route":"tail","e":16387,"cores":3},
-    {"name":"连续读写 · 3 核","route":"tail","e":65537,"cores":3}
+    {"name":"连续读写 · 3 核","route":"tail","e":65537,"cores":3,"featured":true},
+    {"name":"等长读写 · 3 核","route":"even","e":65538,"cores":3,"featured":true}
   ],
   "versions":[{"id":"split","name":"均分示例","reserve":0}],
   "strategies":{
     "even":{
+      "card":{"order":1,"label":"均分","text":"每核分到一样多的元素，分块相加后写回"},
       "split":"balanced","tile":2048,"multiple":8,"owner":"输入","unit":"项",
       "program":{
         "unit":"项输入","processors":["vector"],
@@ -32,6 +35,6 @@
       "buffers":[["X","cyan","tile","value"],["Y","violet","tile","value"],["Z","gold","tile","value"]],
       "summary":"输入按核均分。每个块分别读取 X 和 Y，输出写回相同区间。","source":"示例模型 · 均分与有限 Tile"
     },
-    "tail":{"reuse":"even","summary":"前 r 核各多取一项。各块读取 X 和 Y，写回对应的 Z 区间。"}
+    "tail":{"card":{"order":2,"label":"有余数","text":"先均分，前几个核各多处理一项"},"reuse":"even","summary":"前 r 核各多取一项。各块读取 X 和 Y，写回对应的 Z 区间。"}
   }
 }

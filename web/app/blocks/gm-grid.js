@@ -1,5 +1,4 @@
 import {div,span} from './regions.js'
-import {gridRef} from './identities.js'
 
 // Every coordinate is in the SVG's unscaled world space. Slots are in
 // address order even if cores commit their partitions out of order.
@@ -96,21 +95,4 @@ export function gridFor(plan,t,top,height,maxRows) {
   const at=k=>cells[Math.min(count-1,Math.floor(k/per))]
   const address=x=>at(axis.at(x))
   return {axis,per,count,cols,rows,slots,cells,at,address,output,headings}
-}
-
-// Route a transfer through the row gutter. Do not draw long dashed paths
-// over the numbers of unrelated cells. Match the ID on the packet to the
-// cell it came from, even if it is this core's first Tile.
-export function packetName(plan,t,range) {
-  const {axis}=t.grid
-  const first=axis.at(range.start),end=axis.at(range.end-1)+1
-  const ref=gridRef(plan,t,first,end)
-  if (ref) return ref.tag
-  if (axis.unit==='块') return '整区'
-  return (axis.unit==='行'?'行':'索引')+first+(first+1===end?'':'–'+(end-1))
-}
-export function packetRoute(t,range) {
-  const cell=t.grid.address(range.start+Math.floor((range.size-1)/2))
-  const x=cell.cx-gm.extra, y=cell.y+cell.h+2.5
-  return [[x,cell.cy],[x,y],[337,y],[337,t.port]]
 }

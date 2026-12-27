@@ -53,7 +53,7 @@ function bindings(canvas, plan, scene) {
   let hovered=null
   function hover(el) {
     if (hovered===el) return
-    if (hovered) setText(meters[lookup.get(hovered.dataset.cell).bank.owner].name,'')
+    if (hovered) setText(meters[lookup.get(hovered.dataset.cell).bank.owner].name,'核内高速缓存')
     hovered=el
     if (!el) return
     const cell=lookup.get(el.dataset.cell)
@@ -182,7 +182,11 @@ function bindings(canvas, plan, scene) {
           link.tone=color
         }
       }
-      toggle(el,'moving',control ? command?.link==='aiv' : refs.some(ref=>live.has(ref.update.event)))
+      const action=refs.find(ref=>live.has(ref.update.event))?.update
+      toggle(el,'moving',!overview && (control ? command?.link==='aiv' : !!action))
+      if (action && !overview) el.dataset.direction=action.dest?.bank.space==='gm'?'write':
+        action.inputs.some(cell=>cell.bank.space==='gm')?'load':'compute'
+      else delete el.dataset.direction
       toggle(el,'future',!overview && !control && refs.every(ref=>time<ref.update.event.begin))
     }
     for (const {el,node,owner} of units) {
@@ -248,8 +252,11 @@ export function createView(plan, chooseStep, initialLane, selectRun, replayOne, 
   transfers(scene)
   const traces=plan.targets.map(traceTarget)
   const canvas=byId('flow')
-  canvas.setAttribute('viewBox',scene.viewBox)
-  canvas.parentElement.style.setProperty('--fit',String(scene.width/(scene.activeBottom-scene.host.offset)))
+  byId('scene').className=''
+  byId('planning-flow').replaceChildren()
+  byId('hardware').setAttribute('viewBox',scene.viewBox)
+  canvas.style.setProperty('--fit',String(scene.width/scene.height))
+  byId('inactive-hardware').innerHTML=scene.unused
   byId('drawing').innerHTML=scene.art
   setText(byId('metadata'),plan.meta)
   setText(byId('flow-description'),[plan.name,plan.label,plan.expression,plan.hint,

@@ -11,7 +11,7 @@ const reserved=new Set(['op','mode','run','sample','case','e','n','c','type','ra
 export function readLink(model,params) {
   if (!model) return {mode:'examples'}
   const legacy=params?.has('run') || params?.has('sample')
-  const mode=['examples','detail','blocks'].includes(params?.get('mode')) ?
+  const mode=params?.get('mode')==='element'?'examples':['examples','detail','blocks'].includes(params?.get('mode')) ?
     params.get('mode') : legacy?'examples':'blocks'
   const id=params?.get('case')
   const custom=Object.keys(model.defaults).some(k=>params?.has(k))
@@ -70,12 +70,4 @@ export function prepare(doc,model,config,point) {
   const requested=point?.out!=null && point?.core==null && point?.tile==null && point?.round==null ?
     locate(plan,point.out) : point
   return {...comparison,selection:inspect(plan,requested)}
-}
-export function reconfigure(session,patch) {
-  const {config,context,doc,model}=session
-  const next={...config,...patch}
-  const comparison=compareVersions(doc,model,next)
-  const {selection:{point,local}}=context
-  const spot=locate(comparison.plan,point.out,local.count?local.first:undefined)
-  return {config:next,context:{...comparison,selection:inspect(comparison.plan,spot)}}
 }

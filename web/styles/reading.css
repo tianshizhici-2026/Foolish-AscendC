@@ -1,15 +1,8 @@
-/* The block player has one live explanation and one transport row. */
-#target-toggle,#trace-toggle,#inspect-step { display:none; }
-body[data-mode=blocks] {
-  --controls-height:clamp(112px,13.4vh,140px);
-  --bottom-size:calc(var(--controls-height) + var(--compare-size,0px));
-}
-body[data-mode=blocks] footer {grid-template-rows:clamp(48px,5.5vh,60px) 1fr}
-body[data-mode=blocks].comparing footer {grid-template-rows:var(--compare-size) clamp(48px,5.5vh,60px) 1fr}
-body[data-mode=blocks] :is(footer .status,#block-shape,.compare-total,.budget-amount,#op-effect) {display:none}
+#target-toggle,#inspect-step { display:none; }
+body[data-mode=blocks] :is(footer .status,#op-effect) {display:none}
 body[data-mode=blocks] #op-expression {flex:1;min-width:0;color:#314d6f;font-weight:530}
 body[data-mode=blocks] #op-phase {margin-left:0}
-body[data-mode=blocks] :is(#target-toggle,#trace-toggle,#inspect-step) {
+body[data-mode=blocks] :is(#target-toggle,#inspect-step) {
   display:inline-flex;
   align-items:center;
   justify-content:center;
@@ -27,21 +20,18 @@ body[data-mode=blocks] :is(#target-toggle,#trace-toggle,#inspect-step) {
 body[data-mode=blocks] #target-toggle {margin-left:auto}
 body[data-mode=blocks] #target-fields {margin-left:0}
 body[data-mode=blocks] #target-toggle[aria-expanded=false]+#target-fields {display:none}
-body[data-mode=blocks] #trace-toggle svg {width:17px;height:17px}
-body[data-mode=blocks] :is(#target-toggle,#trace-toggle,#inspect-step):is([aria-pressed=true],[aria-expanded=true],:hover) {
+body[data-mode=blocks] :is(#target-toggle,#inspect-step):is([aria-pressed=true],[aria-expanded=true],:hover) {
   color:#1d56af;
   border-color:#bdd3f2;
   background:#edf4ff;
 }
 body[data-mode=blocks] #block-tools {gap:clamp(8px,1.05vw,19px)}
 body[data-mode=blocks] #target-fields label {display:none}
-body[data-mode=blocks] .budget-label {cursor:pointer;border-radius:5px;padding:2px 6px 2px 0}
-body[data-mode=blocks] .budget-label:hover {color:#144eae;background:#eef4fc}
 @media (max-width:1390px) {
   body[data-mode=blocks] #block-tools {gap:8px;padding-inline:15px}
   body[data-mode=blocks] #block-tools .tool {gap:5px}
   body[data-mode=blocks] #block-path {min-width:0;padding-right:7px}
-  body[data-mode=blocks] :is(#target-toggle,#trace-toggle,#inspect-step) {padding-inline:7px;font-size:13px}
+  body[data-mode=blocks] :is(#target-toggle,#inspect-step) {padding-inline:7px;font-size:13px}
 }
 @media (max-width:1200px) {
   body[data-mode=blocks] #block-tools:has(#target-toggle[aria-expanded=true]) #block-path {display:none}
@@ -67,13 +57,13 @@ body[data-mode=blocks] .budget-label:hover {color:#144eae;background:#eef4fc}
 #block-legend .legend-icon svg {width:13px;height:13px}
 #block-legend .legend-state:disabled {color:#5e728b}
 #block-legend .legend-state:disabled .legend-icon {opacity:.9}
-#workbench {--trace-plan:#344fff;--trace-read:#00969e;--trace-write:#f35408}
+:root {--trace-plan:#344fff;--trace-read:#00969e;--trace-write:#f35408}
 .trace-key {display:flex;align-items:center;justify-content:space-between;gap:3px;font-size:12px;color:#476484;white-space:nowrap}
 .trace-key[hidden] {display:none}
 .trace-key span {display:flex;align-items:center;gap:4px}
 .trace-key i {display:inline-block;width:16px;border-top:2.5px solid currentColor;color:var(--trace-read);position:relative}
 .trace-key i:after {content:'';position:absolute;right:-1px;top:-5px;border:4px solid transparent;border-left:6px solid currentColor;border-right:none}
-.trace-key .plan-key {border-top-style:dashed;color:var(--trace-plan)}
+.trace-key .plan-key {color:var(--trace-plan)}
 .trace-key .write-key {color:var(--trace-write)}
 #inspector {overflow-wrap:anywhere}
 #inspector[hidden],#legend-body[hidden] {display:none}
@@ -104,36 +94,6 @@ body[data-mode=blocks] .budget-label:hover {color:#144eae;background:#eef4fc}
   #block-legend .legend-line {margin-bottom:3px}
 }
 
-/* Direct links sit over the hardware while paused. White borders separate
-   crossings. The moving strokes are independent of the simulation clock. */
-#flow .pause-links {pointer-events:none;fill:none;stroke-linecap:round;stroke-linejoin:round}
-#flow .pause-relation {--route:var(--trace-plan)}
-#flow .pause-read {--route:var(--trace-read)}
-#flow .pause-write {--route:var(--trace-write)}
-#flow .pause-halo {stroke:#fff;stroke-opacity:.94;stroke-width:7.6}
-#flow .pause-line {stroke:var(--route);stroke-width:3.6}
-#flow .pause-relation .pause-line {stroke-dasharray:10 7}
-#flow .pause-pulses {stroke:var(--route)}
-#flow .pulse-aura {stroke-width:16;stroke-opacity:.23}
-#flow .pulse-ring {stroke-width:9}
-#flow .pulse-light {stroke:#fff;stroke-width:3.8}
-#flow :is(.pause-start,.pause-tip) {stroke:#fff;stroke-width:3.5;paint-order:stroke fill;fill:var(--route)}
-#flow .tracing .b-trail {visibility:hidden}
-#flow [data-traced] :is(.gm-face,.round-span-bg,.round-tile-bg,.tl-bin-face,.tl-piece-bg) {stroke:#3266b3;stroke-width:2.1}
-#flow .tl-bin[data-traced] {opacity:1}
-#flow .tl-piece[data-traced] .tl-piece-no,#flow .gm-cell[data-traced] .gm-number {visibility:visible!important}
-#flow .gm-cell.done[data-traced]:has(.gm-number) .gm-check {display:none}
-#flow .gm-cell.writing[data-traced] .gm-face {stroke:#ba5c16}
-#flow .gm-cell.compute[data-traced] .gm-face {stroke:#143fb3;stroke-width:2.7}
-@media(prefers-reduced-motion:no-preference) {
-  #flow .pause-relation .pause-line {--shift:-17px;animation:reading-flow .56s linear infinite}
-  #flow .pause-pulses {animation:reading-flow var(--period) linear -.27s infinite}
-}
-@media(prefers-reduced-motion:reduce) {
-  #flow .pause-pulses {display:none}
-}
-@keyframes reading-flow {from{stroke-dashoffset:0} to{stroke-dashoffset:var(--shift)}}
-
 /* Keep the architecture present. Contrast follows the command, while all
    concurrently executing lanes and all committed GM cells stay readable. */
 #flow .host-pixel {fill:var(--tone);fill-opacity:.66}
@@ -146,8 +106,8 @@ body[data-mode=blocks] .budget-label:hover {color:#144eae;background:#eef4fc}
 #flow .host-wait {display:none;fill:#647993;font-size:17px}
 #flow .stage-launch.waiting :is(.host-p,.host-t,.host-code,.host-resource-name) {display:none}
 #flow .stage-launch.waiting .host-wait {display:inline}
-#flow .block-map:is([data-stage=api],[data-stage=host]) :is(.tl-board,.round-flow,.b-device):not(:hover,:focus-within),
-#flow .block-map[data-stage=tiling] :is(.api-flow,.round-flow,.b-device):not(:hover,:focus-within) {opacity:.58}
+#flow .block-map:is([data-stage=api],[data-stage=host]) :is(.tl-board,.b-device):not(:hover,:focus-within),
+#flow .block-map[data-stage=tiling] :is(.api-flow,.b-device):not(:hover,:focus-within) {opacity:.58}
 #flow .block-map[data-stage=api] .host-flow:not(:hover,:focus-within),
 #flow .block-map:is([data-stage=tiling],[data-stage=launch]) .host-flow:not(:hover,:focus-within) .stage-resources {opacity:.72}
 #flow .block-map:is([data-stage=load],[data-stage=compute],[data-stage=write],[data-stage=sync]) :is(.api-flow,.host-flow):not(:hover,:focus-within) {opacity:.67}
@@ -158,10 +118,6 @@ body[data-mode=blocks] .budget-label:hover {color:#144eae;background:#eef4fc}
 #flow .block-map:is([data-stage=load],[data-stage=write]) .b-engine:not(.b-active,.b-sync,:hover,:focus-visible) .b-circuit {stroke:#cfdaea}
 #flow .block-map .b-gate.b-active[data-unit=mte2] .engine {fill:#e5f7f8;stroke:#168693}
 #flow .block-map .b-gate.b-active[data-unit=mte3] .engine {fill:#fff1df;stroke:#ca681f}
-#flow .block-map .b-loading .b-in .b-wire {stroke:#0c8491}
-#flow .block-map .b-loading .b-in .b-tip {fill:#0c8491}
-#flow .block-map .b-writing .b-out .b-wire {stroke:#c86419}
-#flow .block-map .b-writing .b-out .b-tip {fill:#c86419}
 #flow .block-map.complete .gm-complete {fill:#087452;font-weight:730}
 #flow .gm-mini {fill:#12684f;font:600 15px var(--mono)}
 .legend-docked #flow .gm-mini,#flow .unplanned :is(.gm-mini,.gm-progress) {display:none}
@@ -171,14 +127,8 @@ body[data-mode=blocks] .budget-label:hover {color:#144eae;background:#eef4fc}
 #flow .block-map .host-box:is(:hover,:focus-visible) .control-body,
 #flow .block-map .gm-bank:hover .b-bank-bg,
 #flow .block-map .b-ub:is(:hover,:focus-visible)>.body,
-#flow .block-map .b-ledger:hover>.body,
 #flow .block-map .b-port:is(:hover,:focus-visible)>.b-cache {stroke:#6a96d0;stroke-width:2}
 #flow .block-map .tl-limit:hover .tl-result {fill:#144cab;text-decoration:underline}
-#flow .b-core-label[data-traced] .b-core-hit {stroke:#749bd2;stroke-width:1.6}
-#flow .gm-parent[data-traced] .gm-parent-bg {stroke:#5276ab;stroke-width:1.9}
-#flow .ub-result[data-traced] .ub-result-bg,#flow .ub-feed[data-traced] .ub-feed-bg {stroke:#147f92;stroke-width:2}
-#flow .tracing .b-leg {opacity:.35}
-#flow .block-map.tracing .b-engine.b-active .b-chip {stroke:#144ebc;stroke-width:2}
 @media(prefers-reduced-motion:no-preference) {
-  #flow .block-map :is(.api-flow,.host-flow,.tl-board,.tl-limit,.round-flow,.b-device) {transition:opacity .14s ease}
+  #flow .block-map :is(.api-flow,.host-flow,.tl-board,.tl-limit,.b-device) {transition:opacity .14s ease}
 }

@@ -14,24 +14,6 @@ function hasTask(ref,first,end,blocks) {
   return !ref.shared && !ref.final && first<=ref.task.index && ref.task.index<end
 }
 
-function bufferTones(program,ref) {
-  const tones=new Set()
-  for (const body of Object.values(program.ops)) for (const op of body.sequence) {
-    if (op.kind!=='compute' && op.kind!=='load') continue
-    const port=program.ports[op.slot??op.key]
-    const partition=op.range==='partition' || op.range==='targetRow' ||
-      (port.prop==='output' && program.commit.section==='leave')
-    const tile=op.section==='tile' || op.section==='matches'
-    const local=program.commit.section==='finish' && port.prop==='output'
-    if (ref.final) {
-      if (op.section==='finish') tones.add(port.tone)
-    } else if (ref.kind==='part') {
-      if (partition || tile && !local && program.commit.section!=='leave') tones.add(port.tone)
-    } else if (tile && !partition && !local) tones.add(port.tone)
-  }
-  return tones
-}
-
 export function bindLinks(canvas,scene,plan,timeline) {
   const blocks=plan.r.blocks
   const top=all(canvas,'[data-part]')
@@ -43,8 +25,8 @@ export function bindLinks(canvas,scene,plan,timeline) {
   const workers=timeline.visible.map((m,i)=>{
     const lane=canvas.querySelector(`[data-lane="${m.id}"]`)
     return {id:m.id,index:i,head:lane.querySelector('.b-core-label'),
-      rack:canvas.querySelector(`[data-rack="${m.id}"]`),groups:all(lane,'[data-allocation]'),
-      stream:canvas.querySelector(`[data-stream="${i}"]`),compute:lane.querySelector('.b-engine')}
+      rack:canvas.querySelector(`[data-rack="${m.id}"]`),
+      compute:lane.querySelector('.b-engine')}
   })
 
   function inspect(node,base) {
@@ -70,7 +52,7 @@ export function bindLinks(canvas,scene,plan,timeline) {
   function paint(ref,frame,base,output) {
     if (!ref && !previous.size) return
     const marks=new Map()
-    const mark=(node,hit)=>marks.set(node,hit?'on':'dim')
+    const mark=(node,hit)=>node && marks.set(node,hit?'on':'dim')
     const group=(nodes,predicate)=>{
       const hits=nodes.map(predicate)
       if (hits.some(Boolean)) nodes.forEach((el,i)=>mark(el,hits[i]))
@@ -87,7 +69,6 @@ export function bindLinks(canvas,scene,plan,timeline) {
     } else if (ref) {
       const tile=ref.kind==='tile'
       const part=ref.kind==='part'
-      const tones=tile || part?bufferTones(timeline.program,ref):null
       const related=(first,end)=>hasTask(ref,first,end,blocks)
       for (const node of all(canvas,'[data-loop-item]')) {
         const item=identityOf(node)
@@ -124,7 +105,6 @@ export function bindLinks(canvas,scene,plan,timeline) {
       for (const w of workers) {
         const lane=frame.lanes[w.index]
         if (!lane.task) continue
-        const k=lane.task.index
         const liveTile=tile && isSameTile(ref,tileRef(plan,lane.task,
           lane.section==='finish'?lane.final:lane.tile,undefined,lane.section==='finish'))
         const owns=part?hasTask(coreRef(w.id),ref.first,ref.end,blocks):
@@ -134,17 +114,8 @@ export function bindLinks(canvas,scene,plan,timeline) {
           mark(w.head,true)
           mark(w.rack,true)
         }
-        const live=tile?liveTile:related(k,k+1)
-        if (live || frame.overview && owns) {
-          for (const el of w.groups) {
-            if (tones && !tones.has(el.dataset.allocation)) continue
-            if (frame.overview || el.classList.contains('b-occupied')) mark(el,true)
-          }
-          if (live && lane.op?.kind==='compute') mark(w.compute,true)
-          if (live && lane.op && !lane.item?.skip &&
-            (!tones || lane.op.kind==='compute' || lane.item.affected.some(tone=>tones.has(tone))))
-            mark(w.stream,true)
-        }
+        if ((tile?liveTile:related(lane.task.index,lane.task.index+1)) && lane.op?.kind==='compute')
+          mark(w.compute,true)
       }
     }
     for (const [el] of previous) if (!marks.has(el)) el.removeAttribute('data-association')

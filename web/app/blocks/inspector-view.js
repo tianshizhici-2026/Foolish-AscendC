@@ -3,8 +3,8 @@ import {inspectComponent,topics} from './inspection.js'
 
 const bindings={
   api:'.api-flow',host:'.stage-host,.stage-resources,.candidate[data-choice]',packet:'.stage-launch',
-  budget:'.tl-limit',split:'.tl-ruler,.tl-rack,.round-flow',gm:'.b-gm,.gm-bank',
-  l2:'[data-unit="l2"],.b-port,.b-gate',core:'.b-core',ub:'.b-ub',compute:'.b-engine',traffic:'.b-ledger'
+  budget:'.tl-limit',split:'.tl-ruler,.tl-rack',gm:'.b-gm,.gm-bank',
+  l2:'[data-unit="l2"],.b-port,.b-gate',core:'.b-core',ub:'.b-ub',compute:'.b-engine'
 }
 // Existing seek, switch and replay targets always take precedence over
 // opening a panel, including events on nested text or icons.
@@ -129,7 +129,6 @@ export function bindInspector(canvas,scene,context,timeline,signal,refresh) {
   },{signal})
   byId('inspect-clear').addEventListener('click',leave,{signal})
   byId('inspect-step').addEventListener('click',current,{signal})
-  byId('work-compare').querySelector('.budget-label')?.addEventListener('click',()=>show({kind:'traffic'}),{signal})
   panel.addEventListener('legendclose',()=>{hover=null;leave()},{signal})
   leave()
   return {draw,over,activate}

@@ -1,7 +1,7 @@
 import {bytes,integer as n,interval,percent} from './format.js'
 import {segments,tileDomain} from './tiling.js'
 import {partitionId,tileId} from './identities.js'
-import {track,capacity,rack,apiPositions,binX,binPlan,binsArt,rulerArt,colorFor,xOf} from './tiling-art.js'
+import {track,capacity,apiPositions,binPlan,binsArt,rulerArt,colorFor} from './tiling-art.js'
 
 const list=(root,q)=>Array.from(root.querySelectorAll(q))
 const show=(node,yes)=>node.classList.toggle('off',!yes)
@@ -136,34 +136,10 @@ function assignment(root,plan,timeline) {
     return {m,node,bins,keys:binPlan(m).join(),chips:list(bins,'[data-task]')}
   })
   const note=root.querySelector('.tl-assign-note')
-  const flights=list(root,'.tl-flight').map(node=>({
-    node,route:node.querySelector('.tl-flight-route'),chip:node.querySelector('.tl-flying'),
-    label:node.querySelector('.tl-flight-id')
-  }))
-  const travel=[]
-  function send(part,id,index,slot) {
-    const {node,route,chip,label}=flights[travel.length]
-    const direct=slot>=0
-    const axis=model.primary
-    const range=axis.at(id)
-    const x=direct?track.x+track.w*((range.start+range.size/2-axis.begin)/axis.total):xOf(part)
-    const y=track.outer+track.h/2
-    const tx=direct?binX(slot)+26:rack.x+36,ty=direct?rack.y+rack.pitch*index+rack.h/2:207
-    const cx=x+(tx-x)*.75,cy=Math.max(23,Math.min(y,ty)-36)+index*13
-    node.setAttribute('class','tl-flight '+(direct?colorFor(timeline,id%r.blocks):'remote'))
-    route.setAttribute('d',`M${x} ${y}Q${cx} ${cy} ${tx} ${ty}`)
-    fit(label,direct?partitionId(id):partitionId(part.first,part.end),43)
-    travel.push(t=>{
-      const a=(1-t)**2,b=2*t*(1-t),c=t*t
-      move(chip,x*a+cx*b+tx*c,y*a+cy*b+ty*c)
-      show(node,t<1)
-    })
-  }
   function update(frame,issued,assign) {
     const part=assign && model.parts[assign.part]
     const id=part?.first
     const active=!frame.command && !frame.overview
-    travel.length=0
     for (const [i,row] of racks.entries()) {
       const {m,node,bins}=row,lane=frame.lanes[i]
       // In a grouped cut, show the last actual partition received by each
@@ -178,13 +154,13 @@ function assignment(root,plan,timeline) {
         row.keys=keys
       }
       node.classList.toggle('receiving',!!belongs)
-      if (belongs) send(part,received,i,binPlan(m,k).indexOf(k))
       node.classList.toggle('observed',!frame.command && i===timeline.chosen)
       for (const el of row.chips) {
         const task=+el.dataset.task
         const selected=lane.task?.index===task
         const done=active && (task<lane.task?.index || (selected && frame.time>=lane.roundEnd))
-        el.classList.toggle('issued',task<issued)
+        el.classList.toggle('issued',task<issued || !!(belongs && task===received))
+        el.classList.toggle('receiving',!!(belongs && task===received))
         el.classList.toggle('watch',selected && !frame.command && !done && (active || i===timeline.chosen))
         el.classList.toggle('finished',!!done)
       }
@@ -195,10 +171,9 @@ function assignment(root,plan,timeline) {
       !issued?'等待切分 · 按核号分配':leftover>0?`仅展示 ${visible.length} 核${hidden}`:
         '点击分区可定位到对应轮次'
     fit(note,txt,388)
-    if (part && !travel.length) send(part,id,0,-1)
-    for (let i=travel.length;i<flights.length;i++) show(flights[i].node,false)
   }
-  return {update,fly:c=>travel.forEach(move=>move(c.ratio))}
+  return {update}
+
 }
 
 // The Host reveals address boundaries, not transferred data. GM keeps its
@@ -313,7 +288,6 @@ export function bindTiling(canvas,scene,plan,timeline,handlers) {
   const assign=assignment(root,plan,timeline)
   const outer=ruler(root,plan,timeline,true)
   const inner=ruler(root,plan,timeline,false)
-  const enlarge=root.querySelector('.tl-enlarge')
   const memory=prepareMemory(canvas,scene,plan,timeline)
   outer.configure(primary)
   inner.configure(tileDomain(plan,timeline.visible[chosen].first))
@@ -340,7 +314,6 @@ export function bindTiling(canvas,scene,plan,timeline,handlers) {
       const issued=issuing?(boundary?issuing.end:issuing.first):now>=sections.assign.finish?primary.count:0
       const primaryReady=now>sections.cut.begin
       const k=issuing?issuing.first:task.index
-      const region=primary.at(k)
       const {blocks}=plan.r
       const owner=`AIV ${k%blocks}`
       const outerNote=!primaryReady?primary.description:
@@ -355,13 +328,6 @@ export function bindTiling(canvas,scene,plan,timeline,handlers) {
       const j=finalTask?lane.final??0:lane.tile
       const before=now<=sections.tiles.begin
       const nested=!plan.loop.whole && !finalTask && !before
-      show(enlarge,nested)
-      if (nested) {
-        const {x,w,h,outer,inner}=track
-        const a=x+w*(region.start-primary.begin)/primary.total
-        const b=x+w*(region.end-primary.begin)/primary.total
-        enlarge.setAttribute('d',`M${a} ${outer+h}H${b}L${x+w} ${inner}H${x}Z`)
-      }
       const note=before?'等待核内切分':finalTask?'合并后按输出块收尾':
         nested?`只在 ${partitionId(task.index)} 内切块`:'每个分区都要遍历这些块'
       inner.update({started:!before,cut:['tiles','finalTiles'].includes(phase)?c:null,
@@ -377,7 +343,6 @@ export function bindTiling(canvas,scene,plan,timeline,handlers) {
       progress.setAttribute('width',x-apiPositions[0])
     } else if (phase==='cut') outer.sweep(c)
     else if (phase==='tiles' || phase==='finalTiles') inner.sweep(c)
-    else if (phase==='assign') assign.fly(c)
   }
   function activate(event,keyboard,frame) {
     const node=event.target.closest('[data-api],[data-part],[data-task],[data-slice],[data-last],[data-replay-cuts],[data-planning-phase]')

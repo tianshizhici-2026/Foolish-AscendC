@@ -170,7 +170,7 @@ function buffer(plan,lane,frame) {
   rows.push(['物理容量',bytes(p.ub*1024)],['预留',bytes(p.versionInfo.reserve)],['可用容量',exact(p.usable)],
     ['已分配',exact(r.used)+' · '+percent(r.used,p.usable)],['剩余可用',exact(p.usable-r.used)])
   for (const part of r.parts) rows.push([part.name,exact(part.bytes)])
-  rows.push(['容量图','浅色表示分配空间，深色表示有效数据。每格为物理容量的 1/64。'])
+  rows.push(['容量图','色块标注对齐后的分配量，有效字节随本步数据变化。'])
   return card(worker(lane)+' · UB',plan.loop.why,rows,r.source)
 }
 
@@ -223,7 +223,7 @@ function traffic(context,timeline,frame) {
   for (const [i,v] of t.work.entries()) {
     rows.push(['AIV '+i+' · '+t.workLabel,n(v)+' '+t.workUnit+' · '+n(plan.lanes[i].rounds)+' 轮'])
   }
-  const note=frame.comparison?'按相同的 GM 读写字节数比较。实色条表示最终输出写回比例，竖线表示读写额度占比。':'统计全程逻辑访问量。'
+  const note=frame.comparison?'按相同的 GM 读写字节数比较最终输出写回比例。代表样例不跨输入比较。':'统计全程逻辑访问量。'
   return card('逻辑读写与进度',note+'不计缓存、总线补齐或同步开销，不能据此推算耗时。',rows)
 }
 

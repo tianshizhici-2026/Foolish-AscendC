@@ -46,7 +46,7 @@ function cellInfo(t,slot,cell) {
     left,right:`${blockLabel(grid,slot)}  ${interval(slot.range)}`}
 }
 
-function bindBank(canvas,t) {
+function bindBank(canvas,t,plan) {
   const node=canvas.querySelector(`[data-bank="${t.key}"]`)
   const {grid}=t
   const left=node.querySelector('.gm-info'),right=node.querySelector('.gm-range')
@@ -84,6 +84,12 @@ function bindBank(canvas,t) {
       const pin=pointer===s.i
       const id=[cell.kind,pin,cell.done,cell.compute,cell.writing,cell.held,cell.touched,cell.resident,
         cell.progress?.done,cell.progress?.total,...cell.cores].join('/')
+      const {op,item}=frame.event
+      const moving=op?.port?.at===t.key && !item.skip && (op.kind==='load' || op.kind==='write')
+      const lit=moving && (op.count==='hits'?plan.map.hits(s.range,frame.event.block.output)>0:
+        s.range.start<item.range.end && item.range.start<s.range.end)
+      if (lit) el.dataset.transfer=op.kind
+      else delete el.dataset.transfer
       if (b.id===id) continue
       b.id=id
       el.setAttribute('class',`gm-cell ${cell.kind}${pin?' located':''}${s.n>1?' grouped':''}`)
@@ -112,7 +118,7 @@ function bindBank(canvas,t) {
     const active=frame.memory.lanes.filter(l=>l.item && !l.item.skip && l.op.port?.at===t.key &&
       ['load','write'].includes(l.op.kind))
     const current=active.find(l=>l.id===selected.id)??active[0]
-    toggle(node,'b-active',!!current)
+    toggle(node,'b-active',current?.id===frame.event.id && !!current)
     if (grid.output) {
       const {done,compute,writing}=state.totals
       const mark=t.role.symbol
@@ -153,7 +159,7 @@ function bindBank(canvas,t) {
 }
 
 export function bindGlobalMemory(canvas,scene,plan,timeline) {
-  const bindings=scene.banks.map(t=>({t,draw:bindBank(canvas,t)}))
+  const bindings=scene.banks.map(t=>({t,draw:bindBank(canvas,t,plan)}))
   const output=scene.banks.find(t=>t.grid.output)
   return (frame,selected)=>{
     const state=outputState(plan,output.grid,timeline,frame,frame.memory)

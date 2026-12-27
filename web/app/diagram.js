@@ -66,7 +66,7 @@ function globalMemory(gm) {
     icon(x+18,y+17,glyph.gm) + label(x+53,y+37,'GM','large-title') +
     '<g data-memory-op="" class="op-chip op-primary off" role="button" tabindex="0"><title></title>'+
     rect(x+109,y+12,68,29,'chip-label',7)+centerText(x+143,y+32,'','chip-verb')+'</g>'+
-    label(right-17,y+35,'全局内存 · HBM','detail','end') +
+    label(right-17,y+35,'全局显存 · HBM','detail','end') +
     path(`M${x+1} ${y+52}h${w-2}`,'hairline')
   for (const r of rows) {
     body+=wells(r.grid,'gm')
@@ -110,7 +110,7 @@ function localStore(c) {
     label(right-11,c.y+64,'','occupancy','end')+'</g>'
   const art=rect(x,c.y+42,right-x,158,'body buffer',10)+
     icon(x+10,c.y+47,glyph.ub)+label(x+41,c.y+65,'UB','unit-title')+
-    label(x+80,c.y+64,'','slot-name')+
+    label(x+75,c.y+64,'核内高速缓存','slot-name')+
     counter+storage(ub,'ub')
   const reg=rect(x,c.y+213,right-x,33,'body register-file',7)+
     label(x+11,c.y+235,'寄存器','small-label')+storage(scalar,'scalar')
@@ -124,7 +124,8 @@ function engine(c) {
   for (const [id,offset,title] of [['mte2',42,'MTE2'],['mte3',96,'MTE3']]) {
     const y=c.y+offset
     art+=unit(id,shell(x,y,w,45,'body engine',9)+
-      icon(x+18,y+12,glyph[id])+label(x+55,y+29,title,'engine-title'),muted(!c.units.has(id)))
+      icon(x+13,y+12,glyph[id])+centerText(x+83,y+20,title,'engine-title')+
+      centerText(x+83,y+37,id==='mte2'?'搬入引擎':'搬出引擎','foot'),muted(!c.units.has(id)))
   }
   art+=unit('dcache',rect(x,c.y+151,w,95,'body engine',8) +
     centerText(x+w/2,c.y+168,'DCache','cache-label')+
@@ -196,9 +197,10 @@ function calculation(c,scene) {
   const {x,right}=c.alu
   const w=right-x
   let art=shell(x,c.y+42,w,c.h-54,'body alu',12)
-  for(const [id,title,left] of [['scalar','Scalar',x+10],['vector','Vector',x+120]]) {
+  for(const [id,title,left] of [['scalar','Scalar',x+10],['vector','Vector',x+158]]) {
     art+=unit(id,icon(left,c.y+47,glyph[id]||glyph.aiv)+
-      label(left+30,c.y+65,title,'processor-label'),'processor'+muted(!c.units.has(id)))
+      label(left+28,c.y+65,title,'processor-label')+
+      label(left+89,c.y+64,id==='scalar'?'标量控制':'向量批算','foot'),'processor'+muted(!c.units.has(id)))
   }
   art+=wells(c.grids.inputs,'operands')+wells(c.grids.results,'results')
   for (const calc of c.panels) art+=calculationData(c,calc,scene)
@@ -284,7 +286,5 @@ export function diagram(plan) {
     art+='</g>'
   }
   const idle=inactive(plan).filter(item=>!chipParts.has(item.id))
-  art+=path(`M15 ${scene.activeBottom+1}H1465`,'hairline') +
-    `<g transform="translate(0 ${scene.activeBottom+14-567})">${inactiveDiagram(idle)}</g>`
-  return {...scene,art,viewBox:`0 0 ${scene.width} ${scene.height}`}
+  return {...scene,art,unused:inactiveDiagram(idle),viewBox:`0 0 ${scene.width} ${scene.height}`}
 }

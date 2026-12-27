@@ -5,36 +5,53 @@ import {diagram} from './diagram.js'
 import {bindLane} from './animation.js'
 import {bindGlobalMemory} from './gm-view.js'
 import {bindTiling} from './tiling-view.js'
-import {bindRound} from './round.js'
 import {bindLegend} from './legend.js'
 import {blockControls} from './playback.js'
 import {bindComparison} from './comparison.js'
 import {inspect,locate,locateInput} from './window.js'
-import {outputName} from './format.js'
+import {outputName,integer,shape} from './format.js'
 
 export function createBlockView(timeline,context,handlers) {
-  const {plan,selection,alternative,reason,peer}=context
-  const {chooseStep,replayOne,focus,selectPreset,visit}=handlers
-  const scene=diagram(plan,selection,alternative,reason,peer,timeline)
-  const canvas=byId('flow')
+  const {plan,selection}=context
+  const {chooseStep,replayOne,focus,visit}=handlers
+  const scene=diagram(plan,timeline)
+  const canvas=byId('flow'),root=byId('scene')
+  root.className='block-map'
   canvas.classList.remove('op-highlight','computing')
-  canvas.setAttribute('viewBox',`0 0 ${scene.width} ${scene.height}`)
-  canvas.parentElement.style.setProperty('--fit',String(scene.width/(scene.activeBottom-scene.host.offset)))
+  byId('hardware').setAttribute('viewBox',`0 0 ${scene.width} ${scene.height}`)
+  const control=byId('planning-flow')
+  control.setAttribute('viewBox',`0 0 ${scene.width} ${scene.planning.height}`)
+  control.innerHTML=scene.control
   byId('drawing').innerHTML=scene.art
-  setText(byId('flow-description'),[plan.doc.name,plan.choice.name,plan.r.summary,plan.loop.why,
-    '重放本轮查看所选核的完整一轮。UB 上方显示容量，中间是当前输入，底部是结果。锁形表示跨块驻留。',
-    '暂停后可以沿细箭头追踪当前分区。悬停预览，在图例中点击锁定。通过本步详情查看地址与数量。',
-    '重放切分可查看 UB 预算、分区、分核与核内 Tile。点击切分带定位到对应区间。',
-    `全程写回 ${timeline.writeCount} 个结果块。GM 蓝格正在计算，橙格正在写回，绿格已经完成。`,
-    '点击 GM 格子和核底部的进度带定位。Shift 加点击输出格查看写回时刻。上下键切换核心，左右键慢放，Ctrl 加左右键跳阶段，Shift 加左右键逐条。'].join('。'))
-  const play=blockControls(timeline,chooseStep,handlers.replayCuts,plan.loop)
+  const {p,r}=plan
+  const summary=byId('plan-summary'),toggle=byId('plan-toggle'),panel=byId('plan-panel')
+  const tiles=selection.selected.task.tiles
+  const count=r.blocks>timeline.visible.length?`${r.blocks} 核（图示 ${timeline.visible.length} 核）`:`${r.blocks} 核`
+  const scope=plan.loop.whole?'每区扫描':'本区'
+  function summarize(n) {
+    setText(summary,`${shape(p)} · ${p.type}${p.rank?' · '+p.rank+'D':''}   →   ${plan.choice.name}   →   ${count}   /   ${integer(r.tasks)} 个分区 P   /   ${scope} ${integer(n)} 块 T`)
+  }
+  summarize(tiles)
+  let expanded=false,wasHost=false
+  function expand(open) {
+    expanded=open
+    panel.inert=!open
+    toggle.setAttribute('aria-expanded',String(open))
+    setText(byId('plan-action'),open?'收起 ⌃':'展开依据 ⌄')
+    root.classList.toggle('expanded',open)
+    if (open) byId('viewport').scrollTop=0
+  }
+  expand(false)
+  toggle.onclick=()=>expand(!expanded)
+  setText(byId('flow-description'),[plan.doc.name,plan.choice.name,r.summary,plan.loop.why,
+    '点击分核与切分查看 Host 选路、UB 预算和任务分配。图中仅突出当前观察核的搬运或计算。',
+    '点击 GM 格子或核内进度定位。Shift 加点击输出格查看写回。上下键换核，左右键慢放。'].join('。'))
+  const play=blockControls(timeline,chooseStep,plan.loop)
   const compare=bindComparison(timeline,context,handlers.compare)
-  const host=bindHost(canvas,plan,selectPreset,timeline.host.model.packet)
+  const host=bindHost(canvas,plan,null,timeline.host.model.packet)
   const planning=bindTiling(canvas,scene,plan,timeline,handlers)
-  const round=bindRound(canvas,scene,plan,timeline,handlers)
   const lanes=timeline.visible.map((_,i)=>bindLane(canvas,scene,plan,timeline,i))
   const memory=bindGlobalMemory(canvas,scene,plan,timeline)
-  const root=canvas.querySelector('.block-map')
   const legend=bindLegend(canvas,scene,context,timeline)
   const signals=Array.from(canvas.querySelectorAll('.b-signal'))
   const chosen=timeline.chosen
@@ -46,9 +63,12 @@ export function createBlockView(timeline,context,handlers) {
   let live=selection,anchor=selection.point,current,previous,links=[],locationKey=''
   byId('replay-op').onclick=()=>{
     const core=scene.cores[current.driver]
-    replayOne(current.event,{...core,y:core.y+scene.planning.offset})
+    replayOne(current.event,core)
   }
-  byId('op-verb').onclick=()=>chooseStep(current.event.end)
+  byId('replay-round').onclick=()=>{
+    const lane=current.lanes[chosen]
+    handlers.replayRound(lane.roundStart,lane.roundEnd)
+  }
 
   function jump(w,where,instant) {
     anchor=w.point
@@ -58,13 +78,11 @@ export function createBlockView(timeline,context,handlers) {
   }
   function activate(event,keyboard) {
     if (legend.activate(event)) return
-    if (round.activate(event,keyboard)) return
     if (planning.activate(event,keyboard,current)) return
-    const node=event.target.closest('[data-core],[data-slot],[data-compute],[data-rail],[data-equivalent]')
+    const node=event.target.closest('[data-core],[data-slot],[data-compute],[data-rail]')
     if (!node) return
     event.preventDefault()
     event.stopPropagation()
-    if (node.hasAttribute('data-equivalent')) return handlers.equivalent()
     if (node.dataset.core!=null) return focus({core:+node.dataset.core},'core')
     if (node.dataset.compute!=null) {
       const i=+node.dataset.compute
@@ -142,6 +160,11 @@ export function createBlockView(timeline,context,handlers) {
       frame.written!==previous.written || (time===0n)!==(previous.time===0n) ||
       frame.lanes.some((l,i)=>previous.lanes[i]!==l ||
         (time===l.end)!==(previous.time===l.end))
+    if (expanded && !command && (playing || previous?.time!==time || overview!==previous?.overview)) expand(false)
+    if (wasHost!==!!command) {
+      wasHost=!!command
+      expand(wasHost)
+    }
     play(frame,changed)
     compare(frame)
     planning.draw(frame,changed)
@@ -153,7 +176,7 @@ export function createBlockView(timeline,context,handlers) {
       signals.forEach((node,i)=>node.classList.toggle('off',!links[i]))
       const selected={...tracked,point:live.point}
       const gm=memory(frame,selected)
-      round.draw(frame)
+      summarize(tracked.task.tiles)
       for (const lane of lanes) lane.update(frame)
       legend.draw(frame,gm)
       showCue(root,plan,timeline,frame)
@@ -168,12 +191,11 @@ export function createBlockView(timeline,context,handlers) {
         signals[i].setAttribute('cx',x)
         signals[i].setAttribute('cy',y)
       })
-      return command.hostStep.section==='tiling'?scene.planning.center:
-        command.phase==='api'?0:scene.host.center
+      return 0
     }
-    return scene.planning.offset+scene.cores[frame.driver].y+129
+    return scene.cores[frame.driver].y+99
   }
-  return {draw,jump,dispose:legend.dispose,lane:()=>live.point.core,shift:d=>focus({core:(live.point.core+d+plan.activeCores)%plan.activeCores},
-    'core'),height:scene.height,activeBottom:scene.activeBottom,deviceTop:scene.planning.roundTop,
-    workerBottom:scene.planning.offset+scene.cores[chosen].y+scene.cores[chosen].h}
+  return {draw,jump,playFrom:()=>expanded?0n:timeline.launched+1n,dispose:legend.dispose,lane:()=>live.point.core,
+    shift:d=>focus({core:(live.point.core+d+plan.activeCores)%plan.activeCores},'core'),
+    height:scene.height,activeBottom:scene.height}
 }

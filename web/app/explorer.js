@@ -7,21 +7,25 @@ import {inspect,locate} from './blocks/window.js'
 import {probe} from './blocks/probe.js'
 import {openSettings} from './blocks/settings.js'
 import {preset} from './blocks/plan.js'
-import {integer,outputName,shape,bytes} from './blocks/format.js'
-import {prepare,readLink,writeLink,reconfigure,matchPreset} from './blocks/session.js'
+import {integer,outputName} from './blocks/format.js'
+import {prepare,readLink,writeLink} from './blocks/session.js'
 
 const pressed=(el,yes)=>el.setAttribute('aria-pressed',String(yes))
 function setMode(session) {
   const {mode,model}=session
   const blocks=mode==='blocks',samples=mode==='examples'
+  if (document.body.dataset.mode!==mode) {
+    byId('debug-panel').hidden=true
+    byId('debug-toggle').setAttribute('aria-expanded','false')
+  }
   document.body.dataset.mode=mode
-  const comparing=blocks && session.context.strategies.length>1
-  byId('work-compare').hidden=!comparing
-  document.body.classList.toggle('comparing',comparing)
+  setText(byId('definition'),model?.definition??'')
+
+  byId('replay-round').hidden=!blocks
   byId('modes').hidden=!model
   pressed(byId('mode-blocks'),blocks)
   pressed(byId('mode-element'),!blocks)
-  byId('block-options').hidden=!blocks
+  byId('block-options').hidden=!model
   byId('block-tools').hidden=samples
   byId('element-source').hidden=blocks||!model
   byId('element-source').value=mode
@@ -126,12 +130,18 @@ function locateControls(session,focus,open) {
   btn.onclick=()=>open(detail?'blocks':'detail')
 }
 function controls(session,actions) {
-  const {context,model,mode,config}=session
+  const {model,mode}=session
   if (!model) return
-  const {focus,open,change,selectPreset,version,pause}=actions
-  byId('mode-element').onclick=()=>{if (mode==='blocks') open('detail')}
+  const {focus,open,change,pause}=actions
+  byId('mode-element').onclick=()=>{if (mode==='blocks') open('examples')}
   byId('mode-blocks').onclick=()=>{if (mode!=='blocks') open('blocks')}
   byId('element-source').onchange=event=>open(event.target.value)
+  const hint=byId('example-hint')
+  setText(hint,mode==='blocks'?' · '+(model.exampleHint??'看数字演示'):'')
+  byId('params-open').onclick=()=>{
+    pause()
+    openSettings(session,change)
+  }
   if (mode==='examples') return
   locateControls(session,focus,open)
   if (mode==='detail') {
@@ -139,38 +149,7 @@ function controls(session,actions) {
     byId('detail-info').title=session.projection.hint
     return
   }
-  const {plan,alternative,reason}=context
-  const {p}=plan
-  const versions=byId('versions')
-  versions.hidden=model.versions.length<2
-  versions.replaceChildren()
-  for (const v of model.versions) {
-    const btn=document.createElement('button')
-    const selected=v.id===p.version
-    btn.type='button'
-    btn.textContent=v.name
-    btn.disabled=!selected && !alternative
-    btn.title=btn.disabled ? reason : selected?plan.choice.name:
-      `保持相同输入和输出偏移，查看 ${alternative.choice.name} · 读写 ${bytes(alternative.traffic.total)}`
-    pressed(btn,selected)
-    btn.onclick=()=>{if (!selected) version(v.id)}
-    versions.append(btn)
-  }
-  versions.title=reason || '保持输入相同，比较两个版本'
-  const select=byId('preset')
-  select.replaceChildren()
-  const current=matchPreset(model,config)
-  if (current<0) select.add(new Option('自定义输入','-1'))
-  for (const [i,v] of model.presets.entries()) select.add(new Option(v.name,String(i)))
-  select.value=String(current)
-  select.onchange=()=>selectPreset(+select.value)
-  const help=`${shape(p)} · ${p.type}${p.rank?' · '+p.rank+'D':''}`
-  setText(byId('block-shape'),help)
-  byId('block-shape').title=help+'\n'+plan.map.description
-  byId('params-open').onclick=()=>{
-    pause()
-    openSettings(session,change)
-  }
+
 }
 
 // One session per open operator. The detail and block views hold separate
@@ -224,10 +203,14 @@ export function explorer({install,clock,pause,chooseStep,replayOne,replayCuts,re
       const compared=prepare(doc,s.model,config)
       render({...s,config,context:compared,mode:'blocks',clocks:{}},{top:true})
     }
-    const selectPreset=handle(index=>change(preset(s.model,index)))
-    const version=handle(id=>render({...s,...reconfigure(s,{version:id}),clocks:{}},{top:true}))
-    const equivalent=handle(()=>render({...s,...reconfigure(s,context.peer.fields),clocks:{}}))
-    const actions={open,focus,visit,change,compare:handle(change),selectPreset,version,equivalent,chooseStep,replayOne,replayCuts,replayRound,pause}
+    const compare=handle((config,sourcePlan,same)=>{
+      if (!same) return change(config)
+      const {point,local}=s.context.selection
+      const spot=locate(sourcePlan,point.out,local.count?local.first:undefined)
+      const next=prepare(doc,s.model,config,spot)
+      render({...s,config,context:next,clocks:{}},{top:true})
+    })
+    const actions={open,focus,visit,change,compare,chooseStep,replayOne,replayCuts,replayRound,pause}
     if (mode==='blocks') {
       next=schedule(context.plan,context.selection)
       const {point}=context.selection

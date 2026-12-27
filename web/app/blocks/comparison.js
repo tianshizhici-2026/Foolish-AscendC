@@ -1,7 +1,8 @@
 import {byId,setText} from '../controls.js'
+import {planBlocks,preset} from './plan.js'
 import {schedule} from './schedule.js'
 import {inspect} from './window.js'
-import {bytes,integer,percent} from './format.js'
+import {bytes,integer,percent,shape} from './format.js'
 
 function node(tag,cls,label) {
   const el=document.createElement(tag)
@@ -10,61 +11,118 @@ function node(tag,cls,label) {
   return el
 }
 
-// All rows in this strip share the same logical data and GM budget. A
-// program is compared with its own tiling, per-core ordering and barriers.
+// Prefer the current mapping, including explicitly equivalent index layouts.
+// A preset is only a proposal. Host must actually select the advertised path.
+export function routeChoices({plan,strategies}) {
+  const {model,doc}=plan
+  const options=new Map()
+  for (const {id} of model.versions) {
+    for (const rule of doc.hostPolicies[id]) {
+      if (options.has(rule.id)) continue
+      const card=model.strategies[rule.id].card??{}
+      let target=strategies.find(x=>x.plan===plan && plan.choice.id===rule.id)
+        ??strategies.find(x=>x.plan.choice.id===rule.id)
+      const same=!!target
+      if (!target) {
+        const cases=model.presets.map((entry,i)=>({entry,i})).filter(x=>x.entry.route===rule.id)
+        cases.sort((a,b)=>Number(!!b.entry.featured)-Number(!!a.entry.featured))
+        for (const {i} of cases) {
+          const config=preset(model,i)
+          try {
+            const sample=planBlocks(doc,model,config)
+            if (sample.choice.id!==rule.id) continue
+            target={plan:sample,config}
+            break
+          } catch { /* A different version or UB budget may be required. */ }
+        }
+      }
+      if (target) options.set(rule.id,{...target,same,card})
+    }
+  }
+  return [...options.values()].sort((a,b)=>(a.card.order??Infinity)-(b.card.order??Infinity))
+}
+
+const drawings={
+  scan:'M4 6h20M4 14h20M4 22h20M9 3v22m6-22v22m6-22v22',
+  sweep:'M4 5h20M4 11h20M4 17h8m-8 6h8M16 17h9v7h-9z',
+  rows:'M3 5h22M3 23h22M3 11h22v6H3zM8 11v6m6-6v6m6-6v6',
+  partial:'M4 4v5l10 7 10-7V4M14 4v19m-4-4 4 4 4-4',
+  balanced:'M3 4h22v20H3zM10 4v20m8-20v20'
+}
+function symbol(plan) {
+  const el=node('span','route-icon')
+  const d=drawings[plan.r.split]??drawings.balanced
+  el.innerHTML='<svg viewBox="0 0 28 28" aria-hidden="true"><path d="'+d+'"/></svg>'
+  return el
+}
+function saving(plan,base) {
+  const a=plan.traffic.total,b=base.traffic.total
+  return a===b?'读写量相同':a<b?'省 '+percent(b-a,b):'多 '+percent(a-b,b)
+}
+
 export function bindComparison(timeline,context,change) {
-  const root=byId('work-compare')
-  root.replaceChildren()
-  if (context.strategies.length<2) return ()=>{}
-  const caption=node('button','budget-label','同量读写')
-  caption.type='button'
-  caption.setAttribute('aria-label','查看同量读写下的写回进度和逻辑读写量')
-  const number=node('b','budget-amount')
-  const legend=node('span','budget-legend','已写回 ›')
-  const hint='以当前路径所有核已完成的 GM 读写字节数为共同额度。同时到达的写回整批计入。竖线表示额度占总读写的比例，实色条表示已写回的最终输出项占比。'
-  caption.append(number,legend)
-  root.append(caption)
-  const tracks=context.strategies.map(({config,plan})=>{
-    const current=plan===context.plan
-    const work=current?timeline.work:schedule(plan,inspect(plan)).work
-    const {p,traffic}=plan
-    const title=plan.choice.name+(p.rank?' · '+p.rank+'D':'')
-    const button=node('button','compare-choice')
-    button.type='button'
+  const {plan,strategies}=context
+  const {traffic,model}=plan
+  const base=strategies.find(x=>x.plan.p.version===model.versions[0].id)?.plan
+  const compare=base && model.versions.length>1
+  const cards=byId('routes'),strip=byId('work-compare')
+  cards.replaceChildren()
+  let progress
+  for (const {plan:route,config,same,card} of routeChoices(context)) {
+    const current=route===plan
+    const button=node('button','route')
+    const {name,id}=route.choice
+    button.dataset.route=id
     button.setAttribute('aria-pressed',String(current))
-    button.onclick=()=>{ if (!current) change(config) }
-    const name=node('span','compare-name',title)
-    const bar=node('span','compare-track')
-    const delivered=node('i','compare-done')
-    const mark=node('i','compare-mark')
-    const fraction=node('b','compare-fraction')
-    const total=node('span','compare-total','共 '+bytes(traffic.total))
-    bar.append(delivered,mark)
-    button.append(name,bar,fraction,total)
-    root.append(button)
-    const description=`${p.versionInfo.name} · ${title}\n全程读 ${integer(traffic.reads)} B，写 ${integer(traffic.writes)} B`
-    const action=current?'正在图中展示':'点击用相同数据从 Host 重新演示此策略'
+    const heading=node('span','route-name',name)
+    heading.append(node('small','route-type',card.label??route.choice.method))
+    const money=node('span','route-cost',bytes(route.traffic.total))
+    const note=!same?'另一样例 · '+(route.p.rank?route.p.e+'×'+route.p.c:integer(route.p.input)+' 项'):compare && base!==route?saving(route,base):
+      compare?'基准':integer(route.p.input)+' 项'
+    money.append(node('small',!same?'different':'saving',note))
+    const detail=node('span','route-detail',card.text??route.r.summary)
+    button.append(symbol(route),heading,detail,money)
+    if (current) {
+      progress=node('i','route-progress')
+      button.append(progress)
+    }
+    button.title=[shape(route.p)+' · '+route.p.type+(route.p.rank?' · '+route.p.rank+'D':''),
+      route.r.summary,'逻辑读 '+integer(route.traffic.reads)+' B · 写 '+integer(route.traffic.writes)+' B',
+      !same?'当前输入无法命中，切换时载入代表样例。此卡总量不参与本次对比。':
+      current?'当前路径':'保持目标映射和输出位置，重新执行 Host 选路。'].join('\n')
+    button.onclick=()=>{if (!current) change(config,route,same)}
+    cards.append(button)
+  }
+  const title=node('strong','budget-label','全程逻辑读写')
+  title.title='图例与详情中可查看各核读写明细。统计所有核访问 GM 的有效字节数，不代表实际耗时。'
+  const text=node('span','budget-text')
+  if (compare && base!==plan) {
+    text.append(base.p.versionInfo.name+' '+bytes(base.traffic.total)+' → '+plan.choice.name+' '+bytes(traffic.total),
+      node('strong','saving',saving(plan,base)))
+  } else {
+    text.append('读 '+bytes(traffic.reads)+' + 写 '+bytes(traffic.writes)+' = '+bytes(traffic.total))
+  }
+  const bar=node('span','budget-meter'),fill=node('i',''),spent=node('span','budget-spent')
+  bar.append(fill)
+  strip.replaceChildren(title,text,bar,spent)
+  // Same-budget writeback counts remain available in the inspector.
+  const tracks=strategies.map(({plan:item})=>{
+    const work=item===plan?timeline.work:schedule(item,inspect(item)).work
+    const title=item.choice.name+(item.p.rank?' · '+item.p.rank+'D':'')
     return (time,amount)=>{
-      const n=current?work.committed(time):work.atBudget(amount)
-      const ratio=percent(n,p.output)
-      const spent=Math.min(1,Number(amount)/Number(traffic.total))
-      delivered.style.transform=`scaleX(${n/p.output})`
-      mark.style.left=spent*100+'%'
-      mark.hidden=!amount || spent>=1
-      setText(fraction,ratio)
-      button.title=`${description}\n已写回 ${integer(n)} / ${integer(p.output)} 项 · ${ratio}\n${action}`
-      button.setAttribute('aria-label',`${title}，写回 ${ratio}，${total.textContent}，${action}`)
-      return {title,n,ratio,total:traffic.total}
+      const n=item===plan?work.committed(time):work.atBudget(amount)
+      return {title,n,ratio:percent(n,item.p.output),total:item.traffic.total}
     }
   })
-  let progress
+  let last
   return frame=>{
     const amount=timeline.work.spent(frame.time)
-    if (progress?.amount!==amount) {
-      setText(number,bytes(amount))
-      caption.title=`累计 ${integer(amount)} B\n${hint}\n仅反映逻辑搬运量，不推算硬件耗时。`
-      progress={amount,tracks:tracks.map(update=>update(frame.time,amount))}
+    if (last?.amount!==amount) {
+      const ratio=Number(amount)/Number(traffic.total)
+      progress.style.transform=fill.style.transform='scaleX('+Math.min(1,ratio)+')'
+      setText(spent,'已读写 '+bytes(amount)+' · '+percent(amount,traffic.total))
+      last={amount,tracks:tracks.map(fn=>fn(frame.time,amount))}
     }
-    frame.comparison=progress
+    frame.comparison=last
   }
 }

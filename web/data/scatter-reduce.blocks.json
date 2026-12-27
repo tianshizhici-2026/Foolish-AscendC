@@ -1,5 +1,7 @@
 {
   "schema": "ascendc-blocks/1",
+  "definition":"按 index 把同列的 src 分组，每组取最大值写入 out",
+  "exampleHint":"看 8 个数演示",
   "axis": "indexed",
   "op": "max",
   "types": {"FP32":4, "FP16":2, "BF16":2},
@@ -32,9 +34,10 @@
     {"name":"小规模 · 逐点扫描", "route":"point", "e":8, "n":4, "c":512, "cores":2, "version":"original"},
     {"name":"十亿项 · 索引范围回退", "route":"elements", "e":2097152},
     {"name":"连续搬运 · 逐区写回", "route":"elements", "e":192, "n":32768, "c":16, "cores":3, "pattern":"spread", "broadcast":true},
-    {"name":"同一映射 · 三种策略", "route":"elements", "e":76, "n":1408, "c":128, "cores":3, "pattern":"paired", "broadcast":true},
-    {"name":"局部累积 · 跨核合并", "route":"atomic", "e":256, "n":24, "c":128, "cores":3, "broadcast":true},
-    {"name":"单核忙碌 · 逐行搬入", "route":"rows", "e":76, "n":1408, "c":128, "cores":3, "rank":1, "pattern":"single"}
+    {"name":"同一映射 · 三种策略", "featured":true, "route":"elements", "e":76, "n":1408, "c":128, "cores":3, "pattern":"paired", "broadcast":true},
+    {"name":"局部累积 · 跨核合并", "featured":true, "route":"atomic", "e":256, "n":24, "c":128, "cores":3, "broadcast":true},
+    {"name":"单核忙碌 · 逐行搬入", "route":"rows", "e":76, "n":1408, "c":128, "cores":3, "rank":1, "pattern":"single"},
+    {"name":"同一映射 · 一维行号", "route":"rows", "featured":true, "e":76, "n":1408, "c":128, "cores":3, "rank":1, "pattern":"paired"}
   ],
   "versions": [
     {"id":"original", "name":"原版", "rank":2, "type":"FP32", "allowSelf":false, "reserve":0,
@@ -45,6 +48,7 @@
   ],
   "strategies": {
     "point": {
+      "card":{"order":1,"label":"原版","text":"逐点扫描同列索引，输入绕过 UB"},
       "split":"scan", "keys":[0], "tile":256, "multiple":8, "owner":"输出", "unit":"项",
       "tileSource":{"name":"kTileLength","file":"original/op_host/scatter_reduce.cpp:9"},
       "program":{
@@ -62,6 +66,7 @@
       "source":"original/op_kernel/scatter_reduce.cpp:37–86"
     },
     "atomic": {
+      "card":{"order":4,"label":"输入分核","text":"各核先算局部最大值，再在 GM 原子合并"},
       "split":"partial", "keys":[1,4,5], "tile":2048, "multiple":64, "owner":"输入", "unit":"项",
       "tileSource":{"name":"kInputTile","file":"optimized/op_host/scatter_reduce_policy.h:16"},
       "fact":"atomicBytes", "auxBytes":8,"workspacePerOutput":["value",4,4],
@@ -100,6 +105,7 @@
       "source":"optimized/op_kernel/scatter_reduce.cpp:214–501"
     },
     "rows": {
+      "card":{"order":3,"label":"1D 整行","text":"先筛行号，只搬命中行，向量批算"},
       "split":"rows", "keys":[12,13,14], "tile":1024, "multiple":64, "owner":"输出行", "unit":"行",
       "tileSource":{"name":"kIndexTile","file":"optimized/op_host/scatter_reduce_policy.h:17"},
       "fact":"rowBytes", "vectorWidth":64,
@@ -122,6 +128,7 @@
       "source":"optimized/op_kernel/scatter_reduce_row_owner.h:21–113"
     },
     "elements": {
+      "card":{"order":2,"label":"输出分核","text":"输出 P 锁在 UB，轮流扫完输入块 T"},
       "split":"sweep", "keys":[0,2,3], "tile":2048, "multiple":64, "owner":"输出", "unit":"项",
       "tileSource":{"name":"kInputTile","file":"optimized/op_host/scatter_reduce_policy.h:16"},
       "fact":"elementBytes",

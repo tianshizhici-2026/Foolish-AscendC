@@ -160,7 +160,17 @@ export function openSettings(session,apply) {
       return null
     }
   }
-  form.oninput=update
+  const samples=byId('preset')
+  samples.replaceChildren(new Option('选择样例…',''))
+  model.presets.forEach(({name},i)=>samples.add(new Option(name,String(i))))
+  samples.onchange=()=>{
+    if (samples.value!=='') load(preset(model,+samples.value))
+  }
+  form.oninput=e=>{
+    if (e.target===samples) return
+    samples.value=''
+    update()
+  }
   form.onsubmit=event=>{
     event.preventDefault()
     const draft=update()
@@ -168,8 +178,9 @@ export function openSettings(session,apply) {
     try { apply(draft);dialog.close() }
     catch (error) { setText(message,error.message) }
   }
-  byId('params-default').onclick=()=>load(preset(model))
+  byId('params-default').onclick=()=>{load(preset(model));samples.value=String(model.defaultPreset??0)}
   byId('params-cancel').onclick=byId('params-close').onclick=()=>dialog.close()
   load(config)
+  samples.value=''
   dialog.showModal()
 }

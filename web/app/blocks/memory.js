@@ -1,12 +1,11 @@
 import {escape,rect,label,path,icon,glyph,unit,shell,centerText,fitted} from '../svg.js'
-import {bytes,integer,comparison} from './format.js'
+import {integer} from './format.js'
 import {gm,gridFor,states} from './gm-grid.js'
 import {gridRef,partitionId} from './identities.js'
 import {gridRole} from './loop.js'
 import {lockIcon} from './ub-art.js'
 
 const end=(x,y,v,clazz)=>label(x,y,v,clazz,'end')
-const tooltip=(msg,art)=>`<g><title>${escape(msg)}</title>${art}</g>`
 
 export function tensors(plan) {
   const {p,model,program}=plan
@@ -97,73 +96,23 @@ function bank(t) {
     fitted(44,titleY,name,'tensor-tag',output?101:206,10.4)+
     fitted(542,titleY,summary,'gm-scale',224,8.8,'end')+
     (output?stateCounts():'')+
-    `<g class="gm-matrix${few?' few-tiles':''}" data-grid="${key}" role="group" aria-label="${escape(name)} 数据块">`+
+    `<g class="gm-matrix${few?' few-tiles':''}${mark==='P' && grid.count<=12?' show-parts':''}" data-grid="${key}" role="group" aria-label="${escape(name)} 数据块">`+
       headings+grid.slots.map(s=>gridCell(t,s)).join('')+'</g>'+
     '<g class="gm-raw off">'+rect(gm.left,rawY,gm.width,rawH,'gm-raw-body',6)+
       centerText(gm.left+gm.width/2,rawY+rawH/2+5,'等待划分访问区间','gm-raw-label')+'</g>'+
     label(44,y+height-11,'','gm-info')+end(542,y+height-11,'','gm-range')+'</g>'
 }
 
-export function sharedMemory(plan,banks,peer) {
-  const {p,r}=plan
-  const text=r.auxBytes ? `状态区 ${bytes(BigInt(p.output)*BigInt(r.auxBytes))} · 两份 int32` : '悬停查看区间，点击格子定位'
-  let footer=tooltip(plan.map.description,label(35,819,r.auxBytes?'另有状态区':'点击格子定位','small-label'))
-  if (peer) {
-    const amount=peer.plan.traffic.total
-    const title=`切换到等价 ${peer.name} 索引，保持相同的目标地址和输出偏移。\n${peer.plan.choice.name} · 逻辑读写 ${integer(amount)} B\n${text}`
-    footer=`<g data-equivalent="" role="button" tabindex="0" aria-label="${escape(title)}"><title>${escape(title)}</title>`+
-      rect(30,797,299,32,'b-peer-bg',7)+
-      fitted(41,818,`等价 ${peer.name} → ${peer.plan.choice.name}`,'b-peer-label',248,8.6)+
-      end(318,818,'↗','b-peer-label')+'</g>'
-  }
-  footer+=rect(350,808,12,12,'gm-read-key',2)+label(368,819,'输入已读','small-label')+
-    rect(451,808,12,12,'gm-empty',2)+label(469,819,'空位','small-label')+
-    path('M512 808h10l-10 10Z','gm-pin-key')+label(527,819,'定位','small-label')
+export function sharedMemory(plan,banks) {
+  const atomic=plan.loop.merge
+  const footer=atomic?'全核原子合并 Atomic  ·  全核同步 SyncAll':
+    plan.byRow?'只搬命中行  ·  整组写回':
+    plan.program.gate==='dcache'?'逐点读取  ·  仅命中时取源值':
+    plan.loop.whole?'每个分区扫完全部输入再写回':'按地址连续读写  ·  每块独立写回'
   return unit('gm',shell(gm.x,222,gm.w,618,'body main-store',14)+icon(34,239,glyph.gm)+
-    label(69,259,'GM','large-title')+label(120,258,'全核共享','detail')+
+    label(69,259,'GM','large-title')+label(122,258,'全局显存 · 全核共享','detail')+
     end(550,258,'数据详情 ›','small-label')+
-    banks.map(bank).join('')+footer,'b-gm')
-}
-
-// The chart shows proportions. The inspector holds the exact counters.
-export function ledger(plan,selection,alternative,reason) {
-  const {traffic:t,r}=plan
-  const current=selection.point.core
-  const total=t.total,other=alternative?.traffic.total??0n
-  const peak=Number(total>other?total:other)
-  const title=`逻辑读 ${integer(t.reads)} B，写 ${integer(t.writes)} B\n源数据 ${integer(t.data)} B，索引 ${integer(t.indices)} B\n初值 ${integer(t.base)} B，附加读回 ${integer(t.extraRead)} B\n附加写 ${integer(t.extraWrite)} B，其中原子写 ${integer(t.atomic)} B\n不估算缓存、总线补齐、同步代价或运行时间。`
-  let art=rect(gm.x,851,gm.w,179,'body',13)+label(33,882,'逻辑读写','unit-title')+
-    end(307,882,'详情 ›','small-label')+
-    rect(35,900,13,10,'b-read',2)+label(55,911,'读入','detail')+
-    rect(122,900,13,10,'b-write',2)+label(142,911,'写回','detail')
-  function line(y,target) {
-    const w=208,traffic=target.traffic
-    const read=w*Number(traffic.reads)/peak,write=w*Number(traffic.writes)/peak
-    const name=target.p.versionInfo.name
-    return tooltip(`${name} · ${target.choice.name}\n读 ${integer(traffic.reads)} B\n写 ${integer(traffic.writes)} B`,
-      fitted(34,y+5,name,'small-label',59,8.7)+rect(99,y-6,w,12,'b-track',3)+
-      rect(99,y-6,Math.max(1,read),12,'b-read',2)+rect(99+Math.max(1,read),y-6,Math.max(.7,write),12,'b-write',2))
-  }
-  if (alternative) {
-    const both=plan.model.versions.map(v=>v.id===plan.p.version?plan:alternative)
-    art+=line(936,both[0])+line(961,both[1])+
-      fitted(34,1003,'相同输入','small-label',103,8.4)+
-      fitted(307,1003,comparison(plan,alternative),'b-ratio',149,8.4,'end')
-  } else {
-    art+=line(951,plan)+fitted(34,1003,reason || '按有效项计量','small-label',271,8.4)
-  }
-  art+=path('M325 868v145','hairline')+label(344,882,t.workLabel,'b-head')+
-    fitted(344,910,`AIV ${current}`,'b-num',205,8.7)
-  const max=Math.max(...t.work.map(Number))||1
-  const gap=207/r.blocks
-  for (const [i,n] of t.work.entries()) {
-    const w=Math.min(32,gap*.76),h=Number(n)/max*46,x=344+i*gap
-    const name=`AIV ${i} · ${t.workLabel} ${integer(n)} · ${plan.lanes[i].rounds} 轮`
-    const enabled=i<plan.activeCores
-    art+=`<g class="b-work${i===current?' chosen':''}" ${enabled?'data-core="'+i+'"':''}><title>${escape(name)}</title>`+
-      rect(x,923,gap,57,'b-touch',0)+rect(x+(gap-w)/2,976-Math.max(2,h),w,Math.max(2,h),n?'b-bar':'b-idle',1.2)+'</g>'
-  }
-  art+=path('M344 979h207','hairline')+
-    fitted(344,1003,plan.activeCores>1?'点击柱条换核':'单核执行','small-label',210,8.4)
-  return `<g class="b-ledger"><title>${escape(title)}</title>${art}</g>`
+    banks.map(bank).join('')+
+    rect(30,797,526,32,atomic?'gm-policy atomic':'gm-policy',7)+
+    label(44,819,footer,'gm-policy-label')+end(542,819,'点格子定位','small-label'),'b-gm')
 }

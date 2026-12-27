@@ -43,7 +43,11 @@ function planning(plan,frame) {
 }
 
 export function stageCue(plan,frame) {
-  if (frame.overview) return ['overview',plan.choice.name,plan.experimental?'实验方案':'执行原理',plan.loop.why]
+  if (frame.overview) return ['overview',plan.choice.name,plan.experimental?'实验方案':'执行原理',
+    plan.program.gate==='dcache'?'每算一个输出，都要逐个检查同列索引。命中时才读源值，结果暂存后写回。':
+    plan.byRow?'每个核负责一组输出行。先查行号，只搬命中的源行，再用向量一次算一批。':
+    plan.loop.whole?'每个核在 UB 锁定一段输出 P，轮流读入输入块 T，扫完才写回。':
+    plan.loop.merge?'各核分头读输入，先在核内取最大值，再把局部结果合并到全局显存。':plan.r.summary]
   if (frame.command) return planning(plan,frame)
   const {event,time}=frame
   const {task,section,op,item,block}=event
@@ -75,11 +79,11 @@ export function stageCue(plan,frame) {
   }
   if (loop.whole) {
     if (op.key!==loop.output.key) return send('筛选',`从 ${tile} 中找出目标落在 ${part} 的行号。`)
-    return send('Compute',block.hits?`用 ${tile} 中命中的数据更新 ${part}，结果仍留在 UB。`:
+    return send('计算',block.hits?`用 ${tile} 中命中的数据更新 ${part}，结果仍留在 UB。`:
       `${tile} 没有命中 ${part}，保留 UB 中的结果。`)
   }
-  if (loop.merge) return send('Compute',`把 ${tile} 的贡献累积到本核的局部副本。`)
-  return send('Compute',`算出 ${part} 中的 ${tile}，这个输出块可以单独写回。`)
+  if (loop.merge) return send('计算',`把 ${tile} 的贡献累积到本核的局部副本。`)
+  return send('计算',`算出 ${part} 中的 ${tile}，这个输出块可以单独写回。`)
 }
 
 export function showCue(root,plan,timeline,frame) {
@@ -89,14 +93,17 @@ export function showCue(root,plan,timeline,frame) {
   const done=time===timeline.duration
   root.dataset.stage=stage
   root.classList.toggle('complete',done)
-  const values={'op-context':who,'op-verb':action,'op-expression':note,'op-effect':'','op-phase':done?'全程完成':''}
+  const values={'op-context':who,'action-label':action,'op-expression':note,'op-effect':'','op-phase':done?'全程完成':''}
   for (const [id,value] of Object.entries(values)) {
     const el=byId(id)
     setText(el,value)
-    el.title=id==='op-verb' && replay?'定位到这条操作结束时':value
+    el.title=value
   }
   byId('replay-op').hidden=!replay
-  byId('op-verb').disabled=!replay
+  const path=stage==='load'?plan.program.gate==='dcache'?'GM → L2 → DCache → Scalar':'GM → L2 → MTE2 → UB':
+    stage==='write'?'UB → MTE3 → L2 → GM':stage==='compute'?
+    plan.program.gate==='dcache'?'Scalar → UB':plan.byRow?'UB → Vector → UB':'核内计算':''
+  setText(byId('route-reading'),frame.event.item?.skip?'':path)
   byId('operation').dataset.phase=stage
   byId('barrier').hidden=stage!=='sync'
   setText(byId('barrier'),stage==='sync'?'全核屏障':'')

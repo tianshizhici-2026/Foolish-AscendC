@@ -3,7 +3,6 @@ import {integer,interval} from './format.js'
 import {states} from './gm-grid.js'
 import {colorFor} from './tiling-art.js'
 import {bindLinks} from './legend-links.js'
-import {bindPauseLinks} from './pause-links.js'
 import {bindInspector} from './inspector-view.js'
 import {coreRef,currentRefs,partitionRef,roundRef,stateRef,tileRef} from './identities.js'
 
@@ -72,7 +71,7 @@ export function bindLegend(canvas,scene,context,timeline) {
   const cores=timeline.visible.map(({id},i)=>{
     const node=entry(axes,'legend-core unit-'+i,'core-'+id)
     node.textContent='AIV '+id
-    node.title='关联该核领取的分区。点击可锁定，切换观察核请使用上方核心选择器。'
+    node.title='关联该核领取的分区。点击可锁定，切换观察核请使用进阶定位中的核心选择器。'
     refs.set(node,coreRef(id))
     return {id,node}
   })
@@ -85,7 +84,6 @@ export function bindLegend(canvas,scene,context,timeline) {
     return {id,label,node,amount:node.querySelector('.legend-amount')}
   })
   let frame,base,output,origin,pointed,keyboard,pin,previousKey=''
-  const trace=bindPauseLinks(canvas,scene,plan,timeline,signal,refresh)
   const inspector=bindInspector(canvas,scene,context,timeline,signal,refresh)
   function showRef(el,ref,placeholder,message) {
     const symbol=el.querySelector('.legend-code')
@@ -137,12 +135,8 @@ export function bindLegend(canvas,scene,context,timeline) {
     }
     unlock.hidden=!pin
     links.paint(active,frame,base,output)
-    const worker=inspector.draw(frame,active)
-    const subject=trace(frame,active,worker)
-    const label=graph && graph.key!==pin?.key?'查看 '+graph.tag:pin?'锁定 '+pin.tag:
-      subject?subject.tag+' 路径 · 点击编号锁定':'悬停联动 · 点击锁定'
-    setText(mode,label)
-    mode.title=subject?'箭头表示全程流转方向，格子颜色表示当前状态。':label
+    inspector.draw(frame,active)
+    setText(mode,graph && graph.key!==pin?.key?'查看 '+graph.tag:pin?'锁定 '+pin.tag:'悬停联动 · 点击编号锁定')
   }
   function draw(f,gm) {
     frame=f

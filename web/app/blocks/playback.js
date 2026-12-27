@@ -9,7 +9,7 @@ const make=(tag,cls)=>{
 
 // The buttons describe the current loop body. The rail below them always
 // covers the complete execution, even when there are millions of iterations.
-export function blockControls(timeline,choose,replayCuts,loop) {
+export function blockControls(timeline,choose,loop) {
   const strip=byId('steps'),progress=byId('progress'),seek=byId('seek'),play=byId('toggle')
   strip.replaceChildren()
   progress.replaceChildren()
@@ -18,15 +18,25 @@ export function blockControls(timeline,choose,replayCuts,loop) {
   const region=make('i','loop-window')
   progress.append(fill,region)
   let current
-  const buttons=timeline.steps.map(stage=>{
+  const stages=timeline.steps.filter(s=>s.section==='host' || !s.host && s.section!=='enter')
+  const labels={host:'分核与切分',before:'初始化',after:'原子合并',finish:'收尾写回'}
+  function destination(frame,stage) {
+    const at=timeline.stageTime(frame,stage)
+    if (stage.section==='after') {
+      const first=timeline.program.ops.after.sequence[0]
+      return timeline.begin+timeline.visible[timeline.chosen].end+first.duration/2n
+    }
+    if (stage.section==='before') return timeline.launched+1n
+    return at
+  }
+  const buttons=stages.map(stage=>{
     const btn=make('button','loop-step')
     btn.type='button'
     if (stage.host) btn.dataset.chapter=stage.section
-    btn.textContent=stage.section==='tiling'?'↻ Tiling':stage.name
+    btn.textContent=labels[stage.section]??(stage.name==='Compute'?'计算':stage.name)
     btn.title=stage.description
     btn.onclick=()=>{
-      if (stage.section==='tiling') return replayCuts()
-      const at=timeline.stageTime(current,stage)
+      const at=destination(current,stage)
       if (at!=null) choose(at)
     }
     strip.append(btn)
@@ -42,15 +52,17 @@ export function blockControls(timeline,choose,replayCuts,loop) {
       const finished=!overview && time===timeline.duration
       document.body.classList.toggle('playing',playing)
       byId('flow').classList.toggle('overview',overview)
-      const action=playing?'暂停':finished?'重新播放':overview?'播放全程':'继续播放'
-      play.title=action+' · 空格'
+      const action=playing?'暂停':finished?'重新播放':overview?'播放':'继续播放'
+      play.title=action+' · 空格'+(overview?'。默认从核内执行开始，展开分核与切分后可从 Host 播放。':'')
       play.setAttribute('aria-label',action)
       byId('prev').disabled=overview || !time
       byId('next').disabled=finished
+      const highlight=step.host?stages[0]:step.section==='enter'?
+        stages.find(s=>s.kind==='load'):step
       for (const {btn,stage} of buttons) {
-        if (!overview && step===stage) btn.setAttribute('aria-current','step')
+        if (!overview && highlight===stage) btn.setAttribute('aria-current','step')
         else btn.removeAttribute('aria-current')
-        btn.disabled=timeline.stageTime(frame,stage)==null
+        btn.disabled=destination(frame,stage)==null
       }
       const {writeCount}=timeline
       const done=frame.written

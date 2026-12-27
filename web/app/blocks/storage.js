@@ -1,5 +1,4 @@
 import {partitionRef,tileRef} from './identities.js'
-import {ubGeometry} from './ub-art.js'
 
 // Replay just the bounded loop bodies that can own a live slot. Changing
 // T drops its operands, entering a new P also drops the preceding result.
@@ -114,14 +113,4 @@ export function bufferSnapshot(plan,lane,overview,time,groups=feedGroups(plan,la
     section==='leave' || section==='after'?'本轮输入已处理完':written?'本块已写回':''
   const feed={ref:note?null:tile,note,operands}
   return {slots,occupancy,result,feed}
-}
-
-export function bufferPoint(geo,plan,op,groups) {
-  const {x,input,output,first,width}=ubGeometry
-  if (slot(op)===plan.loop.output.key) return [x+(op.kind==='compute'?240:36),geo.y+output]
-  const index=groups.findIndex(g=>g.ops.includes(op) || g.ops.some(a=>slot(a)===slot(op)))
-  if (index>=0) return [first+index*(width+4)+width/2,geo.y+input]
-  const tone=plan.program.ports[slot(op)]?.tone
-  const cell=geo.buffers[tone]?.cells[0]
-  return cell?[cell.left+Math.min(65,cell.width/2),cell.top+5]:null
 }
