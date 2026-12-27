@@ -323,7 +323,7 @@ body[data-mode="blocks"] #op-phase:empty { display:none; }
 .params-body { display:grid; grid-template-columns:1.1fr 1fr; max-height:calc(92vh - 125px); overflow:auto; }
 .params-section { min-width:0; padding:22px 25px; }
 .fields { display:grid; grid-template-columns:1fr 1fr; gap:10px 16px; }
-.fields label { min-width:0; display:grid; gap:5px; font-size:13px; color:#536884; }
+.fields label:not([hidden]) { min-width:0; display:grid; gap:5px; font-size:13px; color:#536884; }
 .fields input,.fields select {
   padding:6px 10px;
   color:#22436e;

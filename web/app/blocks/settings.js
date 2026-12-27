@@ -68,7 +68,7 @@ function estimate(root,context) {
   const max=Math.max(...list.map(it=>Number(it.traffic.total)))
   for (const item of list) {
     const stats=item.traffic
-    const label=item.p.versionInfo.name+' · '+item.choice.name+(item.p.rank?` · ${item.p.rank}D`:'')
+    const label=(plan.model.versions.length>1?item.p.versionInfo.name+' · ':'')+item.choice.name+(item.p.rank?` · ${item.p.rank}D`:'')
     const row=textBox('div',label,'traffic-line')
     row.classList.toggle('current',item===plan)
     row.append(textBox('strong',bytes(stats.total)))
@@ -112,6 +112,7 @@ export function openSettings(session,apply) {
     for (const [id,name] of list) el.add(new Option(name,id))
   }
   options('version',model.versions.map(v=>[v.id,v.name]))
+  field('version').closest('label').hidden=model.versions.length===1
   options('type',Object.keys(model.types).map(t=>[t,t]))
   options('pattern',Object.entries(patterns))
   function load(data) {

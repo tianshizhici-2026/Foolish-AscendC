@@ -1,5 +1,6 @@
 import {escape,rect,label,path,icon,glyph,unit,centerText} from '../svg.js'
 import {bytes} from './format.js'
+import {bufferGroups} from './storage.js'
 
 export const ub={x:970,end:1338,top:49,bottom:333}
 
@@ -8,45 +9,35 @@ export function lockIcon(x,y) {
     path('M3 8V5a5 5 0 0 1 10 0V8M2 8H14Q16 8 16 10V18Q16 20 14 20H2Q0 20 0 18V10Q0 8 2 8ZM8 13v3','ub-lock-line')+'</g>'
 }
 
-// A box owns one or more physical slot keys, never just a color. The
-// finish loop reuses the source buffer for self and reads two state arrays.
+// Streaming operands occupy the upper rows. Keep the result anchored
+// at the bottom even if the set of loads changes during the finish loop.
 export function bufferLayout(plan,final=false) {
-  const {loop,program,byRow,p,r}=plan
-  const {ports}=program
+  const {loop,program,byRow}=plan
   const scan=program.gate==='dcache'
-  const boxes=[]
-  function add(keys,name,short,position) {
-    const key=keys[0],result=key===loop.output.key
-    const tone=final && key==='src'?ports.self.tone:ports[key].tone
-    const parts=r.parts.filter(b=>b.color===ports[key].tone)
-    const capacity=parts.reduce((n,b)=>n+b.bytes,0)/(final && tone==='mint'?2:1)
-    const [x,y,w,h]=position
-    boxes.push({keys,key,name,short,tone,x,y,w,h,result,capacity,parts})
-  }
-  const left=[982,95,166,69],right=[1160,95,166,69],middle=[982,182,344,56]
-  const bottom=[982,250,344,71]
-  if (scan) {
-    add(['out'],'输出暂存','out',bottom)
-  } else if (!p.rank) {
-    add(['X'],ports.X.name,ports.X.name,[982,95,166,102])
-    add(['Y'],ports.Y.name,ports.Y.name,[1160,95,166,102])
-    add(['Z'],ports.Z.name+' 输出槽',ports.Z.name,[982,218,344,103])
-  } else if (final) {
-    add(['state'],'状态','状态',left)
-    add(['zero'],'零值','零值',right)
-    add(['src'],ports.self.name+' · 读回初值',ports.self.name,middle)
-    add(['out'],ports.out.name+' · 收尾结果',ports.out.name,bottom)
-  } else {
-    add(['index'],ports.index.name,byRow?'行索引':ports.index.name,left)
-    const status=loop.merge?['state','zero']:['seen']
-    const name=loop.merge?'状态与零值':byRow?'筛选掩码':'筛选掩码 / 命中状态'
-    add(status,name,loop.merge?'状态与零值':'命中状态',byRow?right:middle)
-    add(['src'],byRow?'命中源行 '+ports.src.name:ports.src.name,ports.src.name,byRow?middle:right)
-    add(['out'],loop.merge?'本核局部副本':byRow?'整行累加':'输出累加',loop.merge?'局部副本':'累加',bottom)
-  }
-  boxes.sort((a,b)=>a.y-b.y || a.x-b.x)
+  const boxes=bufferGroups(plan,final)
   const slots=new Map()
-  for (const box of boxes) for (const key of box.keys) slots.set(key,box)
+  const large=boxes.length===3 && !loop.whole && !loop.merge
+  const h=large?102:69
+  const positions=[[982,95,166,h],[1160,95,166,h],[982,182,344,56]]
+  const bottom=large?[982,218,344,103]:[982,250,344,71]
+  for (const [i,box] of boxes.entries()) {
+    const {port,result,range,auxiliary}=box
+    const [x,y,w,height]=result?bottom:positions[i]
+    let name=port.name,short=name
+    if (result) {
+      if (scan) name='输出暂存'
+      else if (final) name+=' · 收尾结果'
+      else if (loop.merge) { name='本核局部副本'; short='局部副本' }
+      else if (loop.whole) { name=byRow?'整行累加':'输出累加'; short='累加' }
+      else name+=' 输出槽'
+    } else if (auxiliary) name=short='辅助缓冲'
+    else if (range==='sourceRow') name='命中源行 '+name
+    else if (byRow && port.prop==='indices') short='行索引'
+    else if (final && port.key!==box.key) name+=' · 读回初值'
+    Object.assign(box,{x,y,w,h:height,name,short})
+    for (const key of box.keys) slots.set(key,box)
+    slots.set(port.key,box)
+  }
   return {boxes,slots,final,scan}
 }
 
@@ -82,7 +73,7 @@ export function bufferArt(plan,layout,compact) {
     art+=rect(x,top,end-x,bottom-top,'body buffer',10)+icon(x+12,59,glyph.ub)+
       label(x+43,76,'UB · 核内高速缓存','engine-title')+label(end-12,75,'','b-num','end')
     if (layout.scan) art+=rect(982,95,344,143,'bypass-box',8)+
-      centerText(1154,135,'输入 index / src 绕过 UB','bypass-title')+
+      centerText(1154,135,'输入直接送入标量单元','bypass-title')+
       centerText(1154,171,'GM → L2 → DCache → Scalar','bypass-route')+
       centerText(1154,209,'逐点读取，只有输出暂存于此','detail')
   }

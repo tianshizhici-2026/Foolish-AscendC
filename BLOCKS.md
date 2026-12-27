@@ -31,7 +31,7 @@
 
 `host.api` 可选 `aclnn`。该层按[昇腾两段式接口说明](https://www.hiascend.com/doc_center/source/zh/CANNCommunityEdition/920beta1/API/aolapi/atlasascendc_api_07_1042.html)绘制通用调用关系。两版 ScatterReduce 数据只提供 Host 和 Kernel，无法从中推断实际 wrapper、调用层内的 Tiling 时刻和流执行延迟。
 
-ScatterReduce 的公共字段来自两版 `op_host/scatter_reduce_tiling.h`。优化版另有 `includeSelf`、`compactRows`。`blockDim` 和 `tilingKey` 单独下发。工作区以各版 `op_host/scatter_reduce.cpp` 为准，原版填 0，优化版包含平台返回的库工作区，原子分支再加 `输出项数 × (单项字节 + 4 + 4)`。此值与 API 返回的总量分开标示。Add 的参数仅作均分示例。
+ScatterReduce 的数据块使用优化版 `op_host/scatter_reduce_tiling.h` 的字段，包括 `includeSelf`、`compactRows`。`blockDim` 和 `tilingKey` 单独下发。工作区以优化版 `op_host/scatter_reduce.cpp` 为准，包含平台返回的库工作区，原子分支再加 `输出项数 × (单项字节 + 4 + 4)`。此值与 API 返回的总量分开标示。Add 的参数仅作均分示例。
 
 ## 程序化循环
 
@@ -60,7 +60,7 @@ ScatterReduce 的公共字段来自两版 `op_host/scatter_reduce_tiling.h`。�
 | `after` | 每核完成自身任务后 | `full` 提交局部结果，末尾的 `sync` 等待所有核 |
 | `finish` | 同步后按本核的最终输出区间再次切块 | `final` 本次收尾区间 |
 
-每条指令选择 `load`、`compute`、`write`、`sync` 之一。`range` 指向本层区间，`slot` 指定目标缓冲，`use` 和 `fills` 标出参与计算和同步更新的缓冲。辅助端口在 `aux` 声明字节数、颜色和绘图锚点。`atomic` 记录原子提交方式。`gate` 可将读入路径切换至 DCache。原版的标量访问会在一个输出 Tile 内按操作种类汇总，`count` 可取 `indexReads` 或 `hits`。块模式保留这类读取的次数和字节，逐个标量的值在元素投影中查看。
+每条指令选择 `load`、`compute`、`write`、`sync` 之一。`range` 指向本层区间，`slot` 指定目标缓冲，`use` 和 `fills` 标出参与计算和同步更新的缓冲。辅助端口在 `aux` 声明字节数、颜色和绘图锚点。`atomic` 记录原子提交方式。默认搬入引擎为 MTE2，仅在声明 `gate: "dcache"` 时绘制 DCache。兼容的标量访问可在一个输出 Tile 内按操作种类汇总，`count` 可取 `indexReads` 或 `hits`。块模式保留这类读取的次数和字节，逐个标量的值在元素投影中查看。
 
 最终写回使用一次 `commit:true` 声明，放在 `tile`、`leave` 或 `finish` 的最后一条写操作上。初始化、局部副本、工作区写入均产生逻辑读写量，只有最终写回会增加已完成的输出数。改变循环体中的搬运次数会同时改变动作和访问量。
 
@@ -76,7 +76,9 @@ ScatterReduce 的公共字段来自两版 `op_host/scatter_reduce_tiling.h`。�
 | `leave` | `enter` 把分区初值填入结果槽，输入 T 轮换时保留整个 P。命中时更新，全部扫完才写回 | P 按实际分区长度编号。末区可以更短 |
 | `finish` | `before` 产生整份局部副本，`after` 合并和同步，`finish` 再读回各自负责的输出块 | 收尾 T 的起点取自 `task.owned` |
 
-`bufferSnapshot` 每次仅回放当前仍可能持有有效数据的几个循环体。`slot` 允许初值直接进入结果槽。`fills` 可同时标记本地初始化的辅助状态，`per: "row"` 表示每行一个状态。内层 Compute 引用已有结果时保留原范围。快照以有效项计量，容量图按对齐后的字节分配，逻辑释放表示这批结果已经提交，未模拟物理擦除。辅助状态不增加 GM 搬运量。DCache 逐点读入的标量不会显示在 UB 输入槽内。
+`bufferGroups` 按搬入指令、`slot`、辅助端口和最终写回端口构造槽位。辅助端口在计算时合并显示为「辅助缓冲」，`program.auxPurpose` 提供简短用途，`program.aux.<端口>.detail` 提供悬停和 UB 详情说明。收尾时按实际搬入的张量拆开显示。
+
+`bufferSnapshot` 每次仅回放当前仍可能持有有效数据的几个循环体。`slot` 允许初值直接进入结果槽。`fills` 可同时标记本地初始化的辅助状态，`per: "row"` 表示每行一个状态。内层 Compute 引用已有结果时保留原范围。快照以有效项计量，容量图按对齐后的字节分配，逻辑释放表示这批结果已经提交，未模拟物理擦除。只有显式读写辅助端口才计入 GM 搬运量。DCache 逐点读入的标量不会显示在 UB 输入槽内。
 
 AIV 标题展示当前分区、轮次和块号，右侧进度条覆盖本核所有轮次。单轮重放使用所选核的实际循环起止点。跨核策略包含初始化、提交、同步和本核收尾。UB 按用途归并真实的缓冲分配，Tiling 比例尺按地址长度绘制。
 
@@ -132,11 +134,11 @@ UB 中浅色表示分配范围，深色表示当前有效载荷，灰色表示�
 
 ## 用同一读写额度对照执行
 
-路径卡由 `comparison.js` 遍历 `hostPolicies` 生成。每个分支优先选用当前映射或等价索引表示。无法命中时按 `presets[].route` 寻找样例，优先采用 `featured: true` 的项，并用 `planBlocks` 重新确认。不同样例单列全程字节数，只对同一映射计算节省比例。`*.blocks.json` 可选填 `definition`、`exampleHint` 和 `strategies.<id>.card` 中的 `order`、`label`、`text` 配置文案和顺序。
+路径卡由 `comparison.js` 遍历 `hostPolicies` 生成。每个分支优先选用当前映射或等价索引表示。无法命中时按 `presets[].route` 寻找样例，优先采用 `featured: true` 的项，并用 `planBlocks` 重新确认。不同样例单列输入规模和全程字节数。对同一映射下的不同路径，按卡片顺序取第一项为基准，用精确字节数计算节省比例。`*.blocks.json` 可选填 `definition`、`exampleHint` 和 `strategies.<id>.card` 中的 `order`、`label`、`showRank`、`text` 配置文案和顺序。
 
 每条路径独立执行 Host 判断和调度。令 `B(t)` 为该路径所有核截至讲解位置 `t` 已完成的搬入与写回字节之和。主图显示它占全程逻辑读写的比例。「读写与进度」详情将当前路径的 `B(t)` 作为公共额度，对其他路径二分查找不超出该额度的最后一批写回。同时到达的写回按一批处理，尾块按实际有效长度计算。
 
-首页的 `E=76, N=1408, C=128`、FP32、三核、192 KiB UB 对应 `P=38, S=37`。以 Owner 为当前路径，第二轮结束已用 1,532,928 B。此时原版已写回 2,304 项，Owner 已写回 104,064 项，等价一维表示的 Row Owner 已写回全部 180,224 项。全程逻辑读写分别为 111,056,896、2,725,888 和 1,483,744 B。这个例子可用于手工复算。结果依赖示意动作的完成次序，不能据此估算芯片带宽或 Kernel 运行时间。
+首页的 `E=76, N=1408, C=128`、FP32、三核、192 KiB UB 对应 `P=38, S=37`。以 Owner 为当前路径，第二轮结束已用 1,532,928 B。此时 Owner 已写回 104,064 项，等价一维表示的 Row Owner 已写回全部 180,224 项。全程逻辑读写分别为 2,725,888 和 1,483,744 B。这个例子可用于手工复算。结果依赖示意动作的完成次序，不能据此估算芯片带宽或 Kernel 运行时间。
 
 ## 元素投影的精度
 
@@ -159,9 +161,9 @@ UB 中浅色表示分配范围，深色表示当前有效载荷，灰色表示�
 | `host` | 可选的 `api`、`illustrative`、`fieldType` 与 `fields`。字段按 `[下发名, 取值键]` 列出，取值来自形状参数、`sizing` 或 `chunk`、`tile`、`self`、`compact`，须为安全整数 |
 | `versions[].extraFields`、`workspace`、`source` | 对应版本的追加字段、工作区规则和源码位置。工作区可取 `zero` 或 `library`，其余情况显示待接口返回 |
 | `strategies.*.workspacePerOutput` | 在库工作区之外每个输出需附加的字节列表。`value` 表示当前精度的单项字节数 |
-| `defaults`、`presets`、`defaultPreset` | 缺省参数、局部覆盖和首屏样例序号。文件内序号从 0 开始，链接中的 `case` 从 1 开始。`route` 用于找到可切换的样例，最终选路仍由 Host 谓词确定 |
+| `defaults`、`presets`、`defaultPreset` | 缺省参数、局部覆盖和首屏样例序号。文件内序号从 0 开始，链接中的 `case` 默认从 1 开始，可用 `presets[].case` 指定固定编号，避免删除样例后旧链接跳到其他输入。`route` 用于找到可切换的样例，最终选路仍由 Host 谓词确定 |
 | `strategies` | 分支 ID 对应 `split`、`tile`、`multiple`、`buffers`、`keys`、`source` 等声明。`reuse` 引用同一文件中的基础策略 |
-| `buffers`、`legend` | 每条按名称、色系、长度来源、单项字节、缓冲份数、可选精度条件声明。每份独立按字节向上对齐 |
+| `buffers`、`legend` | 每条按名称、色系、长度来源、单项字节、缓冲份数、可选精度条件、可选物理槽键声明。提供槽键可区分同色缓冲，未指定时按色系归组。每份独立按字节向上对齐 |
 | `program` | 对应上文的循环体。复用分支可以继承整段程序 |
 | `equivalent` | 可选的等价表示条件和切换参数 |
 

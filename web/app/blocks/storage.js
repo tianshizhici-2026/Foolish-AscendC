@@ -19,7 +19,8 @@ function resident(plan,lane,arrived) {
           if (action.kind==='compute' && slots.has(key)) continue
           const n=action.count?Number(lane.block[action.count]):range?.size??0
           const count=port.per==='row'?n/plan.p.c:n
-          if (count) slots.set(key,{tone:port.tone,bytes:count*port.bytes,count,range})
+          const source=key===action.slot && key!==plan.loop.output.key?action.port:port
+          if (count) slots.set(key,{port:source,bytes:count*port.bytes,count,range})
         }
       }
       if (action.commit) slots.clear()
@@ -39,33 +40,53 @@ function resident(plan,lane,arrived) {
   return slots
 }
 
-const slot=op=>op.slot??op.key
-// Group related operands by their physical buffer family. A load into
-// the result itself (the initial value or merged output) uses the lower
-// area, never a second copy in the streaming input area.
-export function feedGroups(plan,final=false) {
-  const {program,loop}=plan
-  if (program.gate==='dcache') return []
+// A physical slot can receive a different tensor in a later loop. Keep
+// the load's logical port for labels and the slot key for capacity/lifetime.
+export function bufferGroups(plan,final) {
+  const {program,loop,r}=plan
+  const {ops,ports,aux,auxPurpose}=program
   const groups=[]
-  for (const body of final?['finish']:['tile','matches']) {
-    for (const op of program.ops[body].sequence) {
-      if (op.kind!=='load' || slot(op)===loop.output.key) continue
-      const tone=program.ports[slot(op)].tone
-      let group=groups.find(g=>g.tone===tone)
-      if (!group) {
-        group={tone,ops:[]}
-        groups.push(group)
-      }
-      group.ops.push(op)
+  function loads(body) {
+    for (const op of ops[body].sequence) {
+      const key=op.slot??op.key
+      if (op.kind!=='load' || key===loop.output.key || groups.some(g=>g.keys.includes(key))) continue
+      groups.push({keys:[key],port:op.port,range:op.range})
     }
   }
-  // With more than two families, keep all remaining operands in a
-  // single counted slot. The tooltip still enumerates every operand.
-  if (groups.length>2) groups.splice(1,groups.length-1,{tone:'slate',ops:groups.slice(1).flatMap(g=>g.ops)})
+  if (final) loads('finish')
+  else if (program.gate!=='dcache') {
+    loads('tile')
+    const local=aux.filter(p=>!groups.some(g=>g.keys.includes(p.key)))
+    if (local.length) groups.push({keys:local.map(p=>p.key),port:local[0],auxiliary:true,purpose:auxPurpose})
+    loads('matches')
+  }
+  // Keep a bounded layout for programs with more than three input groups.
+  if (groups.length>3) {
+    const keys=groups.splice(2).flatMap(g=>g.keys)
+    groups.push({keys,port:{key:keys[0],name:'输入 × '+keys.length,tone:'slate'}})
+  }
+  groups.push({keys:[loop.output.key],port:loop.output,result:true})
+  for (const group of groups) {
+    const {keys,port}=group
+    group.key=keys[0]
+    group.tone=port.tone
+    group.explanation=keys.map(k=>ports[k].detail).filter(Boolean).join('\n')
+    group.parts=[]
+    group.capacity=0
+  }
+  // Legacy descriptors group allocations by color. An explicit slot can
+  // separate same-color buffers, including independently loaded auxiliaries.
+  for (const part of r.parts) {
+    const owners=groups.filter(g=>g.keys.some(k=>part.slot?part.slot===k:ports[k].tone===part.color))
+    for (const group of owners) {
+      group.parts.push(part)
+      group.capacity+=part.bytes/owners.length
+    }
+  }
   return groups
 }
 
-export function bufferSnapshot(plan,lane,overview,time,groups=feedGroups(plan,lane.section==='finish')) {
+export function bufferSnapshot(plan,lane,overview,time) {
   const {task,op,item,section,block}=lane
   const {loop,program}=plan
   const final=section==='finish'
@@ -73,8 +94,6 @@ export function bufferSnapshot(plan,lane,overview,time,groups=feedGroups(plan,la
   const arrived=op && time===lane.end
   const written=!!(op?.commit && arrived)
   const slots=resident(plan,lane,arrived)
-  const occupancy=new Map()
-  for (const {tone,bytes} of slots.values()) occupancy.set(tone,(occupancy.get(tone)??0)+bytes)
   const held=slots.get(loop.output.key)
   const running=op && !item.skip && !arrived
   const updating=!!(running && op.kind==='compute' && op.key===loop.output.key &&
@@ -96,21 +115,10 @@ export function bufferSnapshot(plan,lane,overview,time,groups=feedGroups(plan,la
     section==='enter'?'取初值':final?'读回中':'待计算'
   const result={held,ref:idle || waiting?null:ref,id:idle || waiting?'—':id,range,
     state,updating,draining,written,locked:!!held && persistent && !draining,local}
-  const operands=groups.map(g=>{
-    const {tone,ops}=g
-    const values=ops.map(action=>slots.get(slot(action))).filter(Boolean)
-    const reading=!!(running && ops.includes(op))
-    const size=values.reduce((n,v)=>n+v.bytes,0)
-    const name=ops.length===1?ops[0].range==='sourceRow' && item?.ranges.sourceRow?
-      '行 '+item.ranges.sourceRow.start/plan.p.c:ops[0].port.name:
-      (plan.model.legend?.[tone]??'输入')+' '+values.length+'/'+ops.length
-    return {name,tone,size,reading,ready:values.length===ops.length,
-      detail:ops.map(o=>o.port.name).join('、')}
-  })
   const note=idle?'本核无在用数据':waiting?'等待下发':
     program.gate==='dcache'?'逐点读入 Scalar · 不经 UB':
     section==='enter'?'先搬入整区初值':section==='before'?'先初始化局部副本':
     section==='leave' || section==='after'?'本轮输入已处理完':written?'本块已写回':''
-  const feed={ref:note?null:tile,note,operands}
-  return {slots,occupancy,result,feed}
+  const feed={ref:note?null:tile,note}
+  return {slots,result,feed}
 }

@@ -89,7 +89,8 @@ export function compileProgram(plan) {
   const processors=new Set(spec.processors)
   if (spec.vectorWhen && (p.rank!==spec.vectorWhen.rank || p.n>spec.vectorWhen.maxRows))
     processors.delete('vector')
-  return {ops,ports,steps,gate,commit,processors,unit:spec.unit}
+  const aux=Object.keys(spec.aux??{}).map(key=>ports[key])
+  return {ops,ports,steps,gate,commit,processors,aux,auxPurpose:spec.auxPurpose,unit:spec.unit}
 }
 
 // Invert the row-hit prefix inside the current index tile. The match count

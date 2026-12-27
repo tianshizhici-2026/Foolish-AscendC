@@ -80,6 +80,9 @@ for entry in entries:
                 or blocks.get("axis") not in ("indexed", "linear")
                 or blocks.get("defaultPreset", 0) not in range(len(blocks["presets"]))):
             raise SystemExit(f"Invalid block descriptor {path}")
+        cases = [entry.get("case", i) for i, entry in enumerate(blocks["presets"], 1)]
+        if any(type(case) is not int or case < 1 for case in cases) or len(set(cases)) != len(cases):
+            raise SystemExit(f"Invalid or duplicate preset case number in {path}")
         for version in blocks["versions"]:
             rules = policies.get(version["id"])
             if not rules or any(rule["id"] not in blocks["strategies"] for rule in rules):

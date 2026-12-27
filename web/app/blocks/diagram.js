@@ -11,13 +11,13 @@ const alu={x:1393,w:248,scalar:94,vector:158}
 const l2={x:614,end:756}
 const gmOffset=-214
 
-function engine(id,name,caption,y,enabled,compact) {
+function engine(id,name,caption,y,compact) {
   const {x,end}=gate
   const h=compact?30:70
   const cy=compact?y:y-12
   return unit(id,rect(x,y-h/2,end-x,h,'body engine',8)+icon(x+14,cy-11,glyph[id]??glyph.l2)+
     label(x+46,cy+6,name,'engine-title')+(compact?'':centerText((x+end)/2,y+21,caption,'gate-caption')),
-    'b-gate'+(enabled?'':' muted'))
+    'b-gate')
 }
 
 function processor(compact,i) {
@@ -58,13 +58,11 @@ function core(plan,m,i,geo,layout) {
     rect(815,8,102,32,'b-core-hit',8)+rect(815,13,5,22,'tl-core-marker',2)+
     centerText(867,31,'AIV '+m.id,'core-title')+label(932,30,'','b-ownership')+
     label(1384,30,'','b-iterations','end')+'</g>'
-  const gates=compact?
-    engine(scan?'dcache':'mte2',scan?'DCache':'MTE2','',read,true,true):
-    engine('mte2','MTE2','搬入引擎',scan?201:read,!scan,false)+
-    engine('dcache','DCache','逐点读取',scan?read:201,scan,false)
+  const inlet=scan?engine('dcache','DCache','逐点读取',read,compact):
+    engine('mte2','MTE2','搬入引擎',read,compact)
   return `<g class="core b-core ${compact?'compact':'selected'}" data-lane="${m.id}">`+
-    rect(800,0,856,h,'core-body',15)+head+tileRail(m)+gates+
-    engine('mte3','MTE3','搬出引擎',write,true,compact)+
+    rect(800,0,856,h,'core-body',15)+head+tileRail(m)+inlet+
+    engine('mte3','MTE3','搬出引擎',write,compact)+
     bufferArt(plan,layout,compact)+processor(compact,i)+'</g>'
 }
 

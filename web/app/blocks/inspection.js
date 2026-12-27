@@ -163,10 +163,9 @@ function buffer(plan,lane,frame) {
   const rows=[['结果槽',result.id+' · '+result.state],
     result.range && result.id!=='—' && ['对应输出',spanSize(result.range)],
     ['输入槽',feed.note || feed.ref?.tag]]
-  for (const [key,value] of slots) {
-    const port=program.ports[lane.section==='finish' && key==='src'?'self':key]
-    rows.push([(port?.name??key)+' · 有效',n(value.count)+' 项 · '+exact(value.bytes)])
-  }
+  for (const {port,count,bytes:size} of slots.values())
+    rows.push([port.name+' · 有效',n(count)+' 项 · '+exact(size)])
+  for (const port of program.aux) if (port.detail) rows.push([port.name,port.detail])
   rows.push(['物理容量',bytes(p.ub*1024)],['预留',bytes(p.versionInfo.reserve)],['可用容量',exact(p.usable)],
     ['已分配',exact(r.used)+' · '+percent(r.used,p.usable)],['剩余可用',exact(p.usable-r.used)])
   for (const part of r.parts) rows.push([part.name,exact(part.bytes)])

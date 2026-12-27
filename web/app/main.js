@@ -132,6 +132,8 @@ function showRate() {
   const speed = el('speed')
   speed.textContent = `${scrub ? scrubRate : value}×`
   speed.disabled = !!scrub
+  el('speed-down').disabled = !!scrub || index === 0
+  el('speed-up').disabled = !!scrub || index === steps.length-1
   speed.title = scrub ? '临时慢移，松开方向键恢复播放倍速' :
     `当前 ${value}×，点击切到 ${steps[(index+1)%steps.length]}× · 左右箭头逐档调速`
   speed.setAttribute('aria-label',speed.title)
@@ -307,10 +309,12 @@ el('seek').onpointermove = event => {
   event.currentTarget.title=pos+[frame.step.name,action?.note ?? frame.step.description].join(' · ')+
     '\n按住 ← / → 以 0.5× 前后移动，Ctrl + ← / → 跳阶段'
 }
-el('speed').onclick = event => {
-  // A mouse adjustment leaves the global timeline shortcuts available.
-  if (event.detail) event.currentTarget.blur()
-  changeRate(1,true)
+for (const [id,dir] of [['speed-down',-1],['speed',1],['speed-up',1]]) {
+  el(id).onclick = event => {
+    changeRate(dir,id==='speed')
+    // Keep arrow keys in the group when the focused button hits a limit.
+    if (event.currentTarget.disabled) el('speed').focus({preventScroll:true})
+  }
 }
 el('repeat').onclick=()=>{
   repeat=!repeat

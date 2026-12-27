@@ -59,26 +59,32 @@ function saving(plan,base) {
   const a=plan.traffic.total,b=base.traffic.total
   return a===b?'读写量相同':a<b?'省 '+percent(b-a,b):'多 '+percent(a-b,b)
 }
+const scale=p=>p.rank?p.e+'×'+p.c:integer(p.input)+' 项'
+const cost=plan=>plan.choice.name+' '+bytes(plan.traffic.total)
 
 export function bindComparison(timeline,context,change) {
-  const {plan,strategies}=context
-  const {traffic,model}=plan
-  const base=strategies.find(x=>x.plan.p.version===model.versions[0].id)?.plan
-  const compare=base && model.versions.length>1
+  const {plan}=context
+  const {traffic}=plan
+  const choices=routeChoices(context)
+  // Compare distinct routes in card order, independent of the active card.
+  const comparable=choices.filter(item=>item.same)
+  const base=comparable[0].plan
+  const compare=comparable.length>1
   const cards=byId('routes'),strip=byId('work-compare')
   cards.replaceChildren()
   let progress
-  for (const {plan:route,config,same,card} of routeChoices(context)) {
+  for (const {plan:route,config,same,card} of choices) {
     const current=route===plan
     const button=node('button','route')
     const {name,id}=route.choice
     button.dataset.route=id
     button.setAttribute('aria-pressed',String(current))
     const heading=node('span','route-name',name)
-    heading.append(node('small','route-type',card.label??route.choice.method))
+    const rank=card.showRank?' · '+route.p.rank+'D':''
+    heading.append(node('small','route-type',(card.label??route.choice.method)+rank))
     const money=node('span','route-cost',bytes(route.traffic.total))
-    const note=!same?'另一样例 · '+(route.p.rank?route.p.e+'×'+route.p.c:integer(route.p.input)+' 项'):compare && base!==route?saving(route,base):
-      compare?'基准':integer(route.p.input)+' 项'
+    const note=!same?'另一样例 · '+scale(route.p):!compare?scale(route.p):
+      base===route?'基准':saving(route,base)
     money.append(node('small',!same?'different':'saving',note))
     const detail=node('span','route-detail',card.text??route.r.summary)
     button.append(symbol(route),heading,detail,money)
@@ -96,17 +102,17 @@ export function bindComparison(timeline,context,change) {
   const title=node('strong','budget-label','全程逻辑读写')
   title.title='图例与详情中可查看各核读写明细。统计所有核访问 GM 的有效字节数，不代表实际耗时。'
   const text=node('span','budget-text')
-  if (compare && base!==plan) {
-    text.append(base.p.versionInfo.name+' '+bytes(base.traffic.total)+' → '+plan.choice.name+' '+bytes(traffic.total),
-      node('strong','saving',saving(plan,base)))
+  if (compare) {
+    const target=plan===base?comparable[1].plan:plan
+    text.append(cost(base)+' → '+cost(target),node('strong','saving',saving(target,base)))
   } else {
-    text.append('读 '+bytes(traffic.reads)+' + 写 '+bytes(traffic.writes)+' = '+bytes(traffic.total))
+    text.append(plan.choice.name+' · '+scale(plan.p)+' · 读 '+bytes(traffic.reads)+' + 写 '+bytes(traffic.writes)+' = '+bytes(traffic.total))
   }
   const bar=node('span','budget-meter'),fill=node('i',''),spent=node('span','budget-spent')
   bar.append(fill)
   strip.replaceChildren(title,text,bar,spent)
   // Same-budget writeback counts remain available in the inspector.
-  const tracks=strategies.map(({plan:item})=>{
+  const tracks=comparable.map(({plan:item})=>{
     const work=item===plan?timeline.work:schedule(item,inspect(item)).work
     const title=item.choice.name+(item.p.rank?' · '+item.p.rank+'D':'')
     return (time,amount)=>{

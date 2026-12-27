@@ -252,13 +252,13 @@ footer {
   border-radius: 7px;
   border: 1px solid var(--line);
 }
-#speed-controls { display: flex; flex: none; background: white; }
-#speed-controls button { display: grid; place-items: center; }
-#speed {
+#speed-controls { display: flex; flex: none; background: white; overflow: hidden; }
+#speed-controls button { display: grid; place-items: center; width: 32px; color: #30547e; }
+#speed-controls svg { width: 17px; height: 17px; stroke-width: 2.4; }
+#speed-controls button + button { border-left: 1px solid var(--line); }
+#speed-controls #speed {
   width: 56px;
-  border-radius: 0;
   font: 600 15px var(--mono);
-  color: #30547e;
 }
 #speed-controls button:focus-visible { outline-offset: -2px; }
 @media (max-width: 1250px) {

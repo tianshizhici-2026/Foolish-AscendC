@@ -55,18 +55,18 @@ function parameters(model,raw) {
   return {...p,versionInfo:version,bytes,input,output,usable,alignment:model.alignment/bytes,ports:portsFor(model)}
 }
 
-// [name, tone, length key, bytes/entry, repetitions, optional precision filter].
+// [name, tone, length key, bytes/entry, repetitions, precision filter, slot].
 // Each TBuf is independently aligned. Compact rows allocate padded channels.
 function geometry(model,p,rule,chunk) {
   const tile=p.tile || rule.tile
   const stride=rule.vectorWidth ? align(p.c,rule.vectorWidth) : p.c
   const lens={chunk,tile,output:p.output,stride,matrix:chunk*stride}
   const parts=[]
-  for (const [name,color,key,size,count=1,condition] of rule.buffers) {
+  for (const [name,color,key,size,count=1,condition,slot] of rule.buffers) {
     if (condition==='half' && p.bytes!==2) continue
     const bytes=align(lens[key]*(size==='value'?p.bytes:size),model.alignment)*count
     ensure(Number.isSafeInteger(bytes),'缓冲区容量超出展示范围')
-    if (bytes) parts.push({name,color,bytes})
+    if (bytes) parts.push({name,color,bytes,slot})
   }
   return {parts,used:parts.reduce((total,b)=>total+b.bytes,0),stride,tile}
 }

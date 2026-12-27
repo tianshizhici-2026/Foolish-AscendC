@@ -129,14 +129,14 @@ function explain(plan) {
     raw:`每核完整局部副本 · ${fit}`,
     fit:`可用核与输入块取小值 · ${cores}`,
     result:`⌈${n(p.input)} / ${r.blocks}⌉ = ${n(r.chunk)} 项`,
-    reasoning:'每核都要容纳全部局部结果、状态、零值和输入缓冲。按输入长度确定核数，合并完成后按输出区间收尾。',
+    reasoning:'每核都要容纳完整的局部结果、辅助缓冲和输入块。按输入长度确定核数，合并完成后按输出区间收尾。',
     formula:`min(${p.cores}, ⌈${n(p.input)} / ${n(r.tile)}⌉) = ${n(r.blocks)} 核`}
   if (r.split==='scan') return {
     title:'输出均分与对齐',budget,
     raw:`可用核与对齐组取小值 · ${cores}`,
     fit:`⌈${n(p.output)} / ${n(r.blocks)}⌉ = ${n(s.raw)} 项`,
     result:`向上对齐 ${p.alignment} 项 → ${n(r.chunk)} 项`,
-    reasoning:`先按 ${p.alignment} 项成组确定可用核，再把每核长度向上对齐。UB 只暂存一个输出 Tile，原版没有按 UB 反推分区。`,
+    reasoning:`先按 ${p.alignment} 项成组确定可用核，再把每核长度向上对齐。UB 只暂存一个输出 Tile。`,
     formula:`alignUp(${n(s.raw)}, ${p.alignment}) = ${n(r.chunk)} 项`}
   return {title:'均分与余数',budget,raw:`启动核数 · ${cores}`,
     fit:`${n(p.input)} ÷ ${r.blocks} = ${n(s.quotient)} 余 ${s.remainder}`,

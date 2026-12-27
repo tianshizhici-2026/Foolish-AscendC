@@ -63,7 +63,7 @@ export function bindInspector(canvas,scene,context,timeline,signal,refresh) {
 
   function describe(target) {
     const el=target?.closest?.('[data-inspect]')
-    if (!el || !canvas.contains(el) || target.closest('.b-gate.muted')) return
+    if (!el || !canvas.contains(el)) return
     const d=el.dataset
     const core=number(el.closest('.b-core')?.dataset.lane)??timeline.visible[d.port]?.id??number(d.rack)
     return {kind:d.inspect,core,bank:d.bank,choice:number(d.choice),surface:d.node,
