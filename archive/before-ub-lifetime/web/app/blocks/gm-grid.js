@@ -1,0 +1,107 @@
+import {div,span} from './regions.js'
+import {gridRef} from './identities.js'
+
+// Every coordinate is in the SVG's unscaled world space. Slots are in
+// address order even if cores commit their partitions out of order.
+export const gm={x:15,w:556,extra:216,left:44,width:498}
+export const states=[
+  ['pending','待处理'],['held','搬入 / 暂存'],['compute','计算中'],['writing','写回中'],['done','已写回']
+]
+
+function regular(count,step,unit,stride=1) {
+  const n=div(count,step)
+  return {n,unit,step,stride,
+    start:id=>id,
+    at:address=>Math.min(n-1,Math.floor(address/step)),
+    address:k=>Math.min(count,k*step)}
+}
+
+// A core's tail is a block in its own right. Do not let it swallow the
+// beginning of the next core's slice, even if both fit in a single Tile.
+function contiguous(plan,prop) {
+  const width=plan.r.tile
+  const starts=[]
+  const parts=[]
+  let n=0
+  for (const lane of plan.lanes) {
+    starts.push(n)
+    const r=lane.first?.[prop]
+    if (!r?.size) continue
+    parts.push({first:n,begin:r.start,end:r.end,task:lane.first})
+    n+=div(r.size,width)
+  }
+  function part(key,x) {
+    let low=0,high=parts.length-1
+    while (low<high) {
+      const mid=Math.ceil((low+high)/2)
+      if (parts[mid][key]<=x) low=mid
+      else high=mid-1
+    }
+    return parts[low]
+  }
+  return {n,unit:'块',stride:1,start:id=>starts[id],scope:k=>part('first',k),
+    at(address) {
+      const p=part('begin',address)
+      return Math.min(n-1,p.first+Math.floor((address-p.begin)/width))
+    },
+    address(k) {
+      if (k>=n) return parts.at(-1).end
+      const p=part('first',k)
+      return p.begin+(k-p.first)*width
+    }}
+}
+
+function axisFor(plan,t) {
+  const {r,p,program,byRow,byInput}=plan
+  if (t.prop==='output') {
+    return program.commit.section==='leave'?
+      regular(t.count,r.chunk*(byRow?p.c:1),'块',r.blocks):contiguous(plan,'owned')
+  }
+  if (byRow && t.prop==='input' || program.gate==='dcache') return regular(t.count,p.c,'行')
+  if (p.rank===1 && t.prop==='indices' && !byRow)
+    return regular(t.count,1,'行号')
+  return byInput?contiguous(plan,'input'):regular(t.count,r.tile,'块')
+}
+
+export function gridFor(plan,t,top,height,maxRows) {
+  const axis=axisFor(plan,t)
+  const output=t.key===plan.program.commit.at
+  const per=Math.max(1,div(axis.n,16*maxRows))
+  const count=div(axis.n,per)
+  const cols=output?(count<=12?6:count<=24?8:count<=36?12:16):
+    count<=8?8:count<=12*maxRows?12:16
+  const rows=div(count,cols)
+  const gap=rows>2?4:6
+  const w=(gm.width+gap)/cols-gap
+  const h=Math.min(output?57:37,(height+gap)/rows-gap)
+  const y0=top+(height-(h+gap)*rows+gap)/2
+  const slots=Array.from({length:cols*rows},(_,i)=>{
+    const x=gm.left+(i%cols)*(w+gap)
+    const y=y0+Math.floor(i/cols)*(h+gap)
+    const box={i,x,y,w,h,cx:x+w/2,cy:y+h/2}
+    if (i>=count) return box
+    const first=i*per,end=Math.min(axis.n,first+per)
+    return {...box,first,end,n:end-first,range:span(axis.address(first),axis.address(end))}
+  })
+  const cells=slots.slice(0,count)
+  const at=k=>cells[Math.min(count-1,Math.floor(k/per))]
+  const address=x=>at(axis.at(x))
+  return {axis,per,count,cols,rows,slots,cells,at,address,output}
+}
+
+// Route a transfer through the row gutter. Do not draw long dashed paths
+// over the numbers of unrelated cells. Match the ID on the packet to the
+// cell it came from, even if it is this core's first Tile.
+export function packetName(plan,t,range) {
+  const {axis}=t.grid
+  const first=axis.at(range.start),end=axis.at(range.end-1)+1
+  const ref=gridRef(plan,t,first,end)
+  if (ref) return ref.tag
+  if (axis.unit==='块') return '整区'
+  return (axis.unit==='行'?'行':'索引')+first+(first+1===end?'':'–'+(end-1))
+}
+export function packetRoute(t,range) {
+  const cell=t.grid.address(range.start+Math.floor((range.size-1)/2))
+  const x=cell.cx-gm.extra, y=cell.y+cell.h+2.5
+  return [[x,cell.cy],[x,y],[337,y],[337,t.port]]
+}

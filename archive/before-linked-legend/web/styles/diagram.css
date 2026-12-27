@@ -1,0 +1,189 @@
+#flow text { fill: var(--ink); font-variant-numeric: tabular-nums; }
+#flow .off { display: none; }
+#flow .sync-line { stroke: #3a72d2; stroke-width: 2; stroke-dasharray: 5 4; }
+#flow .sync-tag { fill: #255ab6; }
+#flow .sync-name { fill: white; font: 600 15px var(--mono); }
+#flow .symbol, #flow .hairline, #flow .brace, #flow .engine-arrow {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#flow .symbol { stroke: #59799e; stroke-width: 1.85; }
+#flow .hairline { stroke: #dbe4ef; }
+#flow .control-body { fill: #fff; stroke: #cdd9e8; stroke-width: 1.4; }
+#flow .host-title { font-size: 20px; font-weight: 640; letter-spacing: -.02em; }
+#flow .caption { font-size: 15px; fill: #64758a; }
+#flow .stage-host .control-body { fill: #f3f7fe; stroke: #c2d3ee; }
+#flow .large-title { font-size: 25px; font-weight: 680; }
+#flow .unit-title, #flow .core-title {
+  font-size: 20px;
+  font-weight: 670;
+  letter-spacing: -.02em;
+}
+#flow .detail { font-size: 16px; fill: #536982; }
+#flow .small-label { font-size: 14px; fill: #61748d; }
+#flow .foot { font-size: 13.5px; fill: #64768a; }
+#flow .body { fill: white; stroke: #becfe0; stroke-width: 1.45; }
+#flow .chip-layer { fill: #e4edf7; stroke: #bfcede; stroke-width: 1.2; }
+#flow .chip-layer.rear { fill: #f3f7fb; }
+#flow .main-store { stroke: #9fb7d2; stroke-width: 1.6; }
+#flow .cache-body { fill: #f1f6fc; stroke: #b7cadf; }
+#flow .cache-rail { fill: none; stroke: #cfdbeb; stroke-width: 2; }
+#flow .cache-port { fill: white; stroke: var(--tone); stroke-width: 1.45; }
+#flow .vacant { --tone: #d7e2ef; }
+#flow .bank { fill: white; stroke: #d6e2f0; }
+#flow .selected .bank { stroke: #a0b9dd; }
+#flow .tensor-tag { font: 700 18px var(--mono); fill: var(--tone); }
+#flow .bytes, #flow .index { font: 14px var(--mono); fill: #667c95; }
+#flow .lane-index { cursor: pointer; }
+#flow .lane-index:hover .index, #flow .lane-index.focus .index { fill: var(--accent); font-weight: 700; }
+#flow .occupancy { font: 530 15px var(--mono); fill: #58708a; }
+#flow .slot-name { font: 600 14px var(--mono); fill: var(--tone); }
+#flow .cache-label { font-size: 15px; font-weight: 630; fill: #425675; }
+#flow .processor-label { font-size: 17px; font-weight: 600; fill: #79899e; }
+#flow .processor .symbol { stroke: #8fa0b4; }
+#flow .processor.engaged .processor-label { fill: #244972; }
+#flow .processor.engaged .symbol { stroke: #3d6692; }
+#flow .processor.current .processor-label { fill: var(--accent); }
+#flow .muted { opacity: .46; filter: grayscale(1); }
+#flow .core.muted { opacity: .54; }
+#flow .core.muted .muted { opacity: 1; filter: none; }
+#flow .focus-id { font: 650 16px var(--mono); fill: #264d7c; }
+#flow .focus-offset { font-size: 14px; fill: #65768b; }
+#flow .focus-summary { font: 550 16px var(--mono); fill: #334967; }
+
+/* The core outline groups physical units. Control uses a separate dashed bus. */
+#flow .core-body { fill: #f7fafd; stroke: #bfcedf; stroke-width: 1.35; }
+#flow .core.selected .core-body { fill: #eff5ff; stroke: #709de5; stroke-width: 1.9; }
+#flow .core-title { font-size: 22px; fill: #355679; }
+#flow .selected .core-title { fill: #1655b7; }
+#flow .core-range { font: 15.5px var(--mono); fill: #566b86; }
+#flow .dispatch { font-weight: 530; font-size: 15.5px; fill: #516883; }
+#flow .engine { fill: #edf3fa; stroke: #b7cadf; }
+#flow .engine-title { font-size: 17px; font-weight: 680; letter-spacing: .02em; fill: #2d4766; }
+#flow .buffer { stroke: #a9bfd7; }
+#flow .alu { stroke: #9fb8d4; }
+#flow .unit.current > .body, #flow .unit.current > .control-body { stroke: #79a3da; stroke-width: 1.9; }
+#flow .unit.receiving > .body, #flow .unit.receiving > .control-body,
+#flow .unit.receiving > .core-body { stroke: var(--accent); stroke-width: 2.2; }
+#flow .unit.receiving > .unit-title, #flow .unit.receiving > .engine-title,
+#flow .unit.receiving > .dispatch, #flow .unit.receiving > .host-title,
+#flow .unit.receiving > .large-title { fill: var(--accent); }
+
+/* A cell may occupy several ports. Its highlight follows write provenance. */
+#flow .well { fill: #f6f8fb; stroke: #dae2ec; stroke-width: 1; }
+#flow [data-grid="ub"] .well { fill: #f4f7fb; stroke: #cedbe9; }
+#flow .cell-frame { fill: transparent; stroke: transparent; stroke-width: 1; }
+#flow .cell-rim, #flow .cell-corners { display: none; fill: none; pointer-events: none; }
+#flow .cell:not(.present) { pointer-events: none; }
+#flow .literal { fill: var(--pale); }
+#flow .cell.present .cell-frame { fill: var(--pale); stroke: transparent; }
+#flow .cell:not(.present) .number { fill: #90a3bc; }
+#flow .number { font: 630 19px var(--mono); fill: var(--tone); }
+#flow .mini .number { font-size: 16.5px; }
+#flow .cell, #flow .equation, #flow .relation { cursor: pointer; }
+/* One frame per location. Keep tensor colors muted outside execution. */
+#flow .cell.present[data-mark="trace"] .cell-frame { stroke: var(--tone); stroke-width: 1.25; }
+#flow .cell[data-mark="target"] .cell-frame { stroke: #4067a3; stroke-width: 1.7; }
+#flow .cell[data-mark="target"] .cell-rim {
+  display: block; stroke: #4067a3; stroke-width: 1; stroke-opacity: 1;
+}
+#flow .cell[data-mark="busy"] .cell-frame {
+  stroke: var(--tone); stroke-width: 1.6; stroke-dasharray: 4 3;
+}
+#flow .cell[data-mark="arrived"] .cell-corners {
+  display: block; stroke: #09805e; stroke-width: 2.6;
+  stroke-linejoin: round; stroke-linecap: round;
+}
+#flow .cell[data-mark="compute"] .cell-frame {
+  fill: url(#compute-fill); stroke: #092e90; stroke-width: 2.6;
+}
+#flow .cell[data-mark="compute"] .cell-rim {
+  display: block; stroke: #b0fbff; stroke-width: 1.6; stroke-linecap: round;
+  stroke-dasharray: 14 36;
+}
+#flow .cell[data-mark="compute"] .number { fill: white; font-weight: 760; }
+#flow .cell:not([data-mark="compute"]):hover .cell-frame { stroke: var(--tone); stroke-width: 2; }
+#flow .frame-key { pointer-events: none; }
+#flow .key-label { fill: #485f7a; font-size: 15px; font-weight: 540; }
+#flow .key-sign { fill: #fff; font: 700 15px var(--mono); }
+@media (prefers-reduced-motion: reduce) {
+  #flow .cell[data-mark="compute"] .cell-rim { stroke-dasharray: none; }
+}
+#flow .operator { font: 15px var(--mono); fill: #5b7290; pointer-events: none; }
+#flow .signal { fill: none; stroke: #9eafc4; stroke-width: 1.8; stroke-linecap: round; }
+#flow .signal-flow { fill: none; stroke: #d6cbff; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 5 42; opacity: 0; }
+#flow .signal-tip { fill: #91a4bf; }
+#flow .relation.focus .signal, #flow .relation:hover .signal { stroke: #6c58bd; stroke-width: 3; }
+#flow .relation.focus .signal-tip, #flow .relation:hover .signal-tip { fill: #6c58bd; }
+#flow .relation.pending { opacity: .25; }
+#flow .relation.live .signal { stroke: #1561da; stroke-width: 4.2; }
+#flow .relation.live .signal-tip { fill: #1561da; }
+
+/* Wires are rendered under the moving numeric slices, without hit targets. */
+#flow .wire { pointer-events: none; }
+#flow .cable-base, #flow .flow-light {
+  stroke: var(--tone);
+  stroke-width: 2.45;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#flow .cable-base { opacity: .54; }
+#flow .wire.selected .cable-base, #flow .wire:not([data-owner]) .cable-base {
+  opacity: .8;
+  stroke-width: 2.8;
+}
+#flow .out-port, #flow .arrow-head, #flow .halo { fill: var(--tone); }
+#flow .out-port { stroke: white; stroke-width: 1.4; }
+#flow .flow-light { opacity: 0; stroke-dasharray: 5 42; stroke-width: 3.7; }
+#flow .wire.control .cable-base { stroke-width: 1.6; stroke-dasharray: 4 5; opacity: .66; }
+#flow .wire.control .arrow-head { fill: #859db9; }
+#flow .wire.future { opacity: .28; }
+#flow .wire.unused { --tone: #cdd8e5; opacity: .5; }
+#flow .wire.unused .cable-base { stroke-width: 1.5; opacity: .85; }
+#flow .wire.unused .arrow-head { fill: #cdd8e5; }
+#flow .wire.moving .cable-base, #flow .wire.finished .cable-base {
+  opacity: 1;
+  stroke-width: 3.1;
+}
+#flow .wire.control.moving .cable-base { stroke-width: 2.2; }
+#flow .cargo { fill: var(--tone); stroke: white; stroke-width: 1; }
+#flow .packet-line { stroke: var(--tone); stroke-width: 1.6; }
+#flow .packet-dot { fill: var(--tone); stroke: white; stroke-width: 1; }
+#flow .digit { font: 650 16px var(--mono); fill: white; }
+#flow .primary .cargo { stroke-width: 2.6; }
+#flow .primary .digit { font-weight: 700; }
+#flow.computing .cargo { fill: var(--pale); stroke: var(--tone); stroke-width: 1.5; }
+#flow.computing .digit { fill: var(--tone); }
+#flow.computing .calculating .cargo { fill: url(#compute-fill); stroke: #092e90; stroke-width: 2; }
+#flow.computing .calculating .digit { fill: white; font-weight: 740; }
+#flow .wire.related .cable-base { stroke-width: 3; opacity: .94; }
+@media (prefers-reduced-motion: no-preference) {
+  #flow.overview .relation.focus .signal-flow,
+  #flow.overview .wire:not(.control):not(.unused) .flow-light,
+  .playing #flow .wire.moving .flow-light { animation: travel 1.15s linear infinite; opacity: 1; }
+  body[data-scrub] #flow .wire.moving .flow-light { animation-duration: 2.3s; }
+  body[data-scrub="back"] #flow .wire.moving .flow-light { animation-direction: reverse; }
+  #flow .body, #flow .core-body { transition: stroke 160ms, fill 160ms; }
+}
+@keyframes travel { to { stroke-dashoffset: -47; } }
+
+#flow .inactive { pointer-events: none; }
+#flow .inactive text {
+  fill: #848c98;
+  text-anchor: middle;
+  font: 500 15px var(--mono);
+  letter-spacing: .01em;
+}
+#flow .inactive .idle-title { font-family: inherit; }
+#flow .inactive .idle-core { stroke: #e1e6ec; fill: #fafbfc; }
+#flow .inactive .register { fill: white; stroke: #c4cad3; }
+#flow .inactive .outline {
+  fill: none;
+  stroke: #959da9;
+  stroke-width: 1.55;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#flow .inactive .etch { fill: none; stroke: #c8ced8; stroke-width: 1.35; }

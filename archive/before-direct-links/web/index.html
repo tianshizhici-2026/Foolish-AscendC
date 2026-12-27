@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>Ascend 910B · 算子数据流</title>
+  <link rel="icon" href="./mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles/base.css">
+  <link rel="stylesheet" href="./styles/diagram.css">
+  <link rel="stylesheet" href="./styles/host.css">
+  <link rel="stylesheet" href="./styles/operations.css">
+  <link rel="stylesheet" href="./styles/blocks.css">
+  <link rel="stylesheet" href="./styles/tiling.css">
+  <link rel="stylesheet" href="./styles/legend.css">
+  <link rel="stylesheet" href="./styles/loop.css">
+  <link rel="stylesheet" href="./styles/reading.css">
+  <script type="module" src="./app/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="identity">
+      <img src="./mark.svg" width="32" height="32" alt="">
+      <h1>Ascend 910B</h1>
+      <span class="slash">/</span>
+      <select id="operator" aria-label="切换算子或导入数据" title="切换算子或导入 JSON 记录" disabled></select>
+      <input type="file" id="local-file" accept=".json,application/json" hidden>
+      <span class="metadata" id="metadata"></span>
+    </div>
+    <div class="mode-switch" id="modes" role="group" aria-label="观察粒度" hidden>
+      <button id="mode-blocks" type="button" title="按调度分区和 Tile 回放">数据块</button>
+      <button id="mode-element" type="button" title="用具体数值追踪所选输出">元素</button>
+    </div>
+    <div class="block-options" id="block-options" hidden>
+      <div id="versions" class="mode-switch" role="group" aria-label="算法版本"></div>
+      <select id="preset" aria-label="数据规模与示例路径" title="切换输入条件，重新执行 Host 选路"></select>
+      <button type="button" id="params-open" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>
+        输入与分核
+      </button>
+      <span id="block-shape"></span>
+    </div>
+    <select id="element-source" aria-label="元素回放来源" hidden>
+      <option value="detail">当前输出投影</option>
+      <option value="examples">内置样例</option>
+    </select>
+    <span id="detail-info" hidden></span>
+    <div class="core-picker" id="paths"></div>
+    <div class="core-picker" id="samples" hidden></div>
+    <div class="trace">
+      <span class="trace-hint" id="trace-owner"></span>
+      <output id="formula" aria-label="当前元素的计算"></output>
+    </div>
+    <button id="fullscreen" class="icon expand" type="button" aria-label="全屏" title="全屏">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path class="enter" d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>
+        <path class="exit" d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5"/>
+      </svg>
+    </button>
+  </header>
+
+  <nav id="block-tools" aria-label="定位数据块及输出" hidden>
+    <span id="block-path"></span>
+    <label class="tool">核心 <select id="core-number" aria-label="观察的 AIV 核号"></select></label>
+    <div class="tool" id="round-tool">
+      <label for="round-number">轮次</label>
+      <div class="counter">
+        <button type="button" id="round-prev" aria-label="上一轮">−</button>
+        <input id="round-number" inputmode="numeric" autocomplete="off" aria-label="轮次，从 1 开始">
+        <button type="button" id="round-last" title="跳到最后一轮"></button>
+        <button type="button" id="round-next" aria-label="下一轮">+</button>
+      </div>
+    </div>
+    <div class="tool">
+      <label id="tile-kind" for="tile-number">Tile</label>
+      <div class="counter">
+        <button type="button" id="tile-prev" aria-label="上一块">−</button>
+        <input id="tile-number" inputmode="numeric" autocomplete="off" aria-label="当前 Tile，从 1 开始">
+        <button type="button" id="tile-last" title="跳到尾块"></button>
+        <button type="button" id="tile-next" aria-label="下一块">+</button>
+      </div>
+    </div>
+    <button id="target-toggle" type="button" aria-expanded="false" aria-controls="target-fields" title="按输出偏移定位">定位输出</button>
+    <div class="tool target-tool" id="target-fields">
+      <label for="out-offset">输出偏移</label>
+      <input id="out-offset" inputmode="numeric" autocomplete="off" aria-label="输出偏移，从 0 开始" title="从 0 开始。回车定位负责此位置的核与数据块">
+      <span id="out-address"></span>
+    </div>
+    <button type="button" id="inspect-output"></button>
+    <button type="button" id="trace-toggle" aria-pressed="true" title="暂停时沿当前 P 或 T 显示细箭头">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 15h3c6 0 4-10 10-10h3m-3-3 3 3-3 3"/></svg>连线
+    </button>
+    <button type="button" id="legend-toggle" aria-controls="block-legend" aria-expanded="false" hidden>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M12 3v14m3-10h1m-1 3h1m-1 3h1"/></svg>
+      图例与详情
+    </button>
+  </nav>
+
+  <div id="workbench">
+  <main id="viewport" aria-label="从 Host 分核到写回 GM 的连续数据流">
+    <div id="notice" role="alert" hidden></div>
+    <div class="stage">
+      <svg id="flow" role="group" aria-labelledby="flow-title flow-description"
+           xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet">
+        <title id="flow-title">Ascend 910B 硬件数据流</title>
+        <desc id="flow-description"></desc>
+        <g id="drawing"></g>
+      </svg>
+      <noscript>请开启 JavaScript 以查看算子数据流。</noscript>
+    </div>
+  </main>
+  <aside id="block-legend" aria-label="图例与组件详情" hidden>
+    <div class="legend-heading">
+      <div class="reading-switch" role="group" aria-label="侧栏内容">
+        <button id="legend-tab" type="button" aria-pressed="true">图例</button>
+        <button id="detail-tab" type="button" aria-pressed="false">详情</button>
+      </div>
+      <button type="button" id="legend-close" title="收起图例" aria-label="收起图例">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 5 5 5-5 5m9-12v14"/></svg>
+      </button>
+    </div>
+    <div id="legend-body">
+    <div class="legend-hint">
+      <span id="legend-mode">悬停联动 · 点击锁定</span>
+      <button id="legend-unlock" type="button" title="解除锁定 · Esc" hidden>解锁</button>
+    </div>
+    <div class="legend-section legend-ids" role="group" aria-label="当前任务">
+      <div id="legend-rule"></div>
+      <button type="button" class="legend-row legend-ref" data-legend="part">
+        <span class="legend-code legend-p"></span><span class="legend-caption"></span>
+        <span class="legend-range"></span>
+      </button>
+      <button type="button" class="legend-row legend-ref" data-legend="tile">
+        <span class="legend-code legend-t"></span><span class="legend-caption"></span>
+        <span class="legend-range"></span>
+      </button>
+      <button type="button" class="legend-row legend-round" data-legend="round">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8a7 7 0 1 1 .5 5M3 3v5h5"/></svg>
+        <span class="legend-round-number"></span><span>核内轮次</span>
+      </button>
+    </div>
+    <div class="legend-section">
+      <div class="legend-line"><h3>核归属</h3><span id="legend-omitted"></span></div>
+      <div id="legend-cores" role="group" aria-label="图中显示的核心"></div>
+    </div>
+    <div class="legend-section">
+      <div class="legend-line"><h3>GM · <b id="legend-write"></b></h3><span id="legend-units"></span></div>
+      <div id="legend-states" role="group" aria-label="全部核心的输出块"></div>
+    </div>
+    <div class="legend-section trace-key" id="trace-key">
+      <span><i class="plan-key"></i>分配关系</span><span><i class="move-key"></i>读入</span><span><i class="write-key"></i>写回</span>
+    </div>
+    </div>
+    <section id="inspector" aria-label="组件详情" hidden>
+      <div class="inspect-select">
+        <select id="inspect-kind" aria-label="选择查看的组件"></select>
+        <button type="button" id="inspect-clear" title="取消固定并回到图例 · Esc">取消固定</button>
+      </div>
+      <div id="inspect-content"></div>
+    </section>
+  </aside>
+  </div>
+
+  <footer>
+    <div id="work-compare" role="group" aria-label="相同逻辑读写量下已写回的输出比例" hidden></div>
+    <div class="operation" id="operation" role="group" aria-label="图中当前操作">
+      <span id="op-context"></span>
+      <button type="button" id="op-verb" disabled></button>
+      <div id="op-expression"></div>
+      <span id="op-effect"></span>
+      <span id="op-phase"></span>
+      <button id="replay-op" type="button" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 9a9 9 0 1 1 .5 7M3 4v5h5"/><path class="solid" d="m10 7.5 7.5 4.5-7.5 4.5z"/></svg>
+        重放此条
+      </button>
+      <button id="inspect-step" type="button" aria-controls="block-legend" title="查看本步的指令、数据范围和依据">本步详情 ›</button>
+    </div>
+    <div class="transport">
+      <div class="buttons">
+        <button class="icon" id="reset" type="button" aria-label="回到全流程总览" title="全流程总览 · Home">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 10a8.5 8.5 0 1 1 1.8 7.4M3.5 4.5V10H9"/></svg>
+        </button>
+        <button class="icon" id="prev" type="button" title="上一阶段 · Ctrl + ←" aria-label="上一步">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14"/><path class="solid" d="M19 5 8 12l11 7z"/></svg>
+        </button>
+        <button class="icon play" id="toggle" type="button" title="播放全程 · 空格" aria-label="播放全程">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path class="solid start" d="M7 4.5v15L20 12z"/>
+            <path class="solid stop" d="M6 5h4v14H6zM14 5h4v14h-4z"/>
+          </svg>
+        </button>
+        <button class="icon" id="next" type="button" title="下一阶段 · Ctrl + →" aria-label="下一步">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v14"/><path class="solid" d="M5 5v14l11-7z"/></svg>
+        </button>
+      </div>
+
+      <div class="sequence">
+        <div id="steps" aria-label="跳至步骤完成时"></div>
+        <div class="rail">
+          <div id="progress"></div>
+          <input id="seek" type="range" min="0" step="1" value="0" aria-label="拖动查看过程，按住左右键以半速前后移动，Ctrl 加左右键跳阶段" aria-keyshortcuts="ArrowLeft ArrowRight Control+ArrowLeft Control+ArrowRight Shift+ArrowLeft Shift+ArrowRight">
+        </div>
+      </div>
+      <div class="preferences">
+        <button id="repeat" type="button" aria-pressed="false" title="全程写回结束后从 Host 重新播放" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 3l3 3-3 3M3 11V9a3 3 0 013-3h15M6 21l-3-3 3-3m15-2v2a3 3 0 01-3 3H3"/></svg>循环
+        </button>
+        <button id="fine" type="button" aria-pressed="false" title="逐项查看 Host 判断，逐个数查看 Kernel 写入 · Shift + ← / →">逐条</button>
+        <button id="follow" type="button" aria-pressed="false" title="开启自动跟随数据滚动">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v5m10 5h-5m-5 10v-5M2 12h5"/><circle cx="12" cy="12" r="1"/></svg>
+          跟随
+        </button>
+        <div id="speed-controls" role="group" aria-label="播放倍速" aria-keyshortcuts="ArrowLeft ArrowRight">
+          <button id="speed-down" type="button" aria-label="降低播放速度" title="降低播放速度">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5"/></svg>
+          </button>
+          <button id="speed" type="button" title="循环切换播放倍速" aria-live="polite">1×</button>
+          <button id="speed-up" type="button" aria-label="提高播放速度" title="提高播放速度">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7.5 4.5 5.5 5.5-5.5 5.5"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+    <div class="status">
+      <svg class="code-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 7-5 5 5 5M18 7l5 5-5 5M14 4l-4 16"/></svg>
+      <code id="instruction"></code>
+      <span id="barrier" hidden></span>
+      <span id="caption" aria-live="polite"></span>
+      <span class="note" id="scope-note">逻辑回放 · L2 仅示意访问，不推断命中</span>
+    </div>
+  </footer>
+  <dialog id="parameters" aria-labelledby="params-title">
+    <form id="params-form" novalidate>
+      <div class="params-heading">
+        <h2 id="params-title">输入与分核</h2>
+        <button type="button" id="params-close" aria-label="关闭">×</button>
+      </div>
+      <div class="params-body">
+        <div class="params-section">
+          <h3>张量与索引</h3>
+          <div class="fields">
+            <label><span id="e-label">输入行数 E</span><input type="number" name="e" required></label>
+            <label class="indexed">输出行数 N<input type="number" name="n" required></label>
+            <label class="indexed">列数 C<input type="number" name="c" required></label>
+            <label>数据类型<select name="type"></select></label>
+            <label class="indexed">索引形状<select name="rank">
+              <option value="2">二维 · 分列偏移</option><option value="repeat">二维 · 同行同值</option><option value="1">一维 · 每行一个</option>
+            </select></label>
+            <label class="indexed">索引分布<select name="pattern"></select></label>
+          </div>
+          <label class="indexed check"><input type="checkbox" name="self"> 将 self 纳入归约（include_self）</label>
+          <p id="pattern-help"></p>
+          <h3>调度条件</h3>
+          <div class="fields">
+            <label>算法版本<select name="version"></select></label>
+            <label>可用 AIV 数<input type="number" name="cores" required></label>
+            <label>每核 UB（KiB）<input type="number" name="ub" required></label>
+            <label>实验 Tile<input type="number" name="tile" placeholder="自动"></label>
+          </div>
+          <p id="tile-help"></p>
+        </div>
+        <div id="estimate" class="params-section" aria-live="polite">
+          <h3>Host 选路预览</h3>
+          <div id="estimate-body"></div>
+          <p>按有效载荷累计 GM 逻辑读写，假设输入和输出不共用地址。未推断 L2 命中、带宽或运行时间。</p>
+        </div>
+      </div>
+      <div class="params-actions">
+        <button type="button" id="params-default">恢复默认</button>
+        <span id="params-error" role="alert"></span>
+        <button type="button" id="params-cancel">取消</button>
+        <button type="submit" id="params-apply">应用并重新选路</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,190 @@
+import { escape, rect, label, path, icon, glyph, centerText, unit, shell } from './svg.js'
+import { motion } from './layout.js'
+
+const states={hit:'命中',miss:'未通过',skip:'未检查'}
+const widths=value=>[...String(value)].reduce((n,ch)=>n+(ch.codePointAt(0)>255?1:.57),0)
+function fitted(x,y,value,cls,space,size=16,anchor='start') {
+  let visible=String(value)
+  if (widths(visible)*size<=space) return label(x,y,visible,cls,anchor)
+  const chars=[...visible]
+  while (chars.length && widths(chars.join('')+'…')*size>space) chars.pop()
+  return `<g><title>${escape(value)}</title>${label(x,y,chars.join('')+'…',cls,anchor)}</g>`
+}
+
+function box(id,x,w,cy,name,symbol,rows,badge='') {
+  const top=cy-70
+  let body=rect(x,top,w,140,'control-body',12) +
+    icon(x+12,top+11,glyph[symbol]) + label(x+45,top+30,name,'host-title') +
+    path(`M${x+12} ${top+43}h${w-24}`,'hairline')
+  if (badge) {
+    body+=rect(x+w-76,top+10,64,25,'key-body',6)+
+      fitted(x+w-44,top+28,badge,'key-value',59,15,'middle')
+  }
+  rows.forEach(([key,value],i)=>{
+    const y=top+67+29*i, left=Math.min((w-24)*.47,Math.max(35,widths(key)*15+5))
+    body+=fitted(x+12,y,key,'fact-key',left,15) +
+      fitted(x+w-12,y,value,'fact-value',w-left-25,16,'end')
+  })
+  return unit('host',body,`host-box stage-${id}`,id)
+}
+
+function relay(id,x,w,cy,title) {
+  return unit(id,shell(x,cy-42,w,84,'control-body',10) +
+    icon(x+w/2-12,cy-27,glyph[id])+centerText(x+w/2,cy+23,title,'relay-title'))
+}
+
+function decision(item,i,y) {
+  const shape=path(`M470 ${y-16}l16 16-16 16-16-16Z`,'fork')
+  if (!item) return `<g class="candidate vacant">${shape}${rect(505,y-20,400,40,'option-body',9)}</g>`
+  const failed=item.checks.find(c=>c.pass===false)
+  const summary=failed ? failed.short : item.method
+  const enabled=item.example>=0
+  const hint=[item.name,item.method,states[item.state],...item.checks.map(check=>
+    check.pass===false ? `${check.display}（${check.expected}）` : check.display),
+    item.source,enabled?'点击切换到对应的输入样例和 Kernel 记录':''].filter(Boolean).join('\n')
+  const attrs=enabled ? `role="button" aria-label="切换至 ${escape(item.name)} 的输入样例"` :
+    `role="group" aria-label="${escape(item.name)} · ${states[item.state]}"`
+  let art=`<g class="candidate ${item.state}${enabled?' available':''}" data-choice="${i}" tabindex="0" ${attrs}>`+
+    `<title>${escape(hint)}</title>` + shape + centerText(470,y+5,i+1,'fork-number')+
+    rect(505,y-20,400,40,'option-body',9)+fitted(518,y+6,item.name,'choice-name',113,17)
+  art+=fitted(635,y+5,summary,'choice-method',enabled?142:183,15)
+  art+=centerText(enabled?808:862,y+5,states[item.state],'choice-state')
+  if (enabled) art+=rect(842,y-13,53,26,'case-chip',6)+centerText(868,y+5,'换样例','case-link')
+  return art+'</g>'
+}
+
+// The control ports are fixed. A failed predicate continues down the spine,
+// while the first matching candidate exits to the launch parameters.
+export function hostDiagram(plan,scene) {
+  const {dispatch:d}=plan
+  const {center:cy,row,detail,extra=0}=scene.host
+  const inputExtra=Math.floor(extra/3),shift=2*inputExtra
+  let art='<g class="host-flow">'
+  function link(name,points,kind='',color='control') {
+    const [x,y]=points.at(-1)
+    const angle=points.at(-2)[1]===y ? 0 : 90
+    scene.controls.push({stage:name,travel:motion(points),color})
+    return `<g data-host-link="${name}" class="branch ${kind}">`+
+      path('M'+points.join('L'),'route-line')+
+      `<path transform="translate(${x} ${y}) rotate(${angle})" class="route-tip" d="M-8-4 0 0-8 4-6 0Z"/></g>`
+  }
+  art+=link('input',[[212+inputExtra,cy],[245+inputExtra,cy]])+
+    link('enter',[[426+shift,cy],[440+shift,cy],[440+shift,row(0)],[454+shift,row(0)]])
+  let chosen=''
+  for (let i=0;i<d.capacity;i++) {
+    const y=row(i), item=d.choices[i]
+    const kind=item?.state ?? 'empty'
+    art+=link('probe'+i,[[486+shift,y],[505+shift,y]],kind,kind==='hit'?'mint':'control')
+    if (i<d.capacity-1)
+      art+=link('next'+i,[[470+shift,y+16],[470+shift,row(i+1)-16]],kind==='miss'?'miss':'empty')
+    const out=link('emit'+i,[[905+shift,y],[927+shift,y],[927+shift,cy],[953+shift,cy]],i===d.selected?'hit':'empty','mint')
+    if (i===d.selected) chosen=out
+    else art+=out
+  }
+  art+=chosen + link('pcie',[[1187+extra,cy],[1222+extra,cy]]) + link('ts',[[1307+extra,cy],[1341+extra,cy]])
+  art+=box('host',15,197+inputExtra,cy,'Host 输入','host',d.inputs) +
+    box('resources',245+inputExtra,181+shift-inputExtra,cy,'硬件资源','aiv',d.resources)
+  let options=''
+  for (let i=0;i<d.capacity;i++) options+=decision(d.choices[i],i,row(i))
+  art+=unit('host',shift?`<g transform="translate(${shift} 0)">${options}</g>`:options,'host-choices','decision')
+  const badge=d.key==null?'':`Key ${d.key}`
+  art+=box('launch',953+shift,234+extra-shift,cy,'TilingData','tiling',[['blockDim',String(d.blocks)],...d.fields],badge)
+  art+=relay('pcie',1222+extra,85,cy,'PCIe')+relay('ts',1341+extra,99,cy,'STARS / TS')
+  art+=rect(15,detail-19,1425+extra,38,'proof-band',9)+
+    label(30,detail+6,'选路依据','proof-label')+path(`M113 ${detail-11}v22`,'proof-rule')+
+    `<g class="proof" transform="translate(127 ${detail})"></g>`
+  return art+'</g>'
+}
+
+export function proofContent(d, choice, command) {
+  const note=value=>fitted(0,6,value,'proof-note',1280,16)
+  if (choice==='output') return note(d.note)
+  if (choice==='input') return note('输入参数  ·  '+d.inputs.map(pair=>pair.join('  ')).join('      '))
+  if (choice==='resources') return note(d.resourceNote || '硬件资源  ·  '+d.resources.map(pair=>pair.join('  ')).join('      '))
+  const item=d.choices[choice]
+  if (item.state==='skip') return note(`${d.choices[d.selected].name} 已命中，未继续判断 ${item.name}。${item.example>=0?'点击此分支可切换到对应的输入样例。':''}`)
+  if (!item.checks.length) return note(item.source ? item.method : d.note)
+  const cursor=command?.choice===choice ? command.test : undefined
+  const start=Math.max(0,(cursor??0)-2)
+  const checks=item.checks.slice(start,start+3)
+  let art=''
+  for (const [i,check] of checks.entries()) {
+    const index=i+start
+    const waiting=cursor!=null && index>cursor
+    const pass=waiting ? null : check.pass
+    const state=pass==null ? 'skip' : pass ? 'hit' : 'miss'
+    const x=i*425, symbol=pass==null?'·':pass?'✓':'×'
+    const content=waiting ? check.label+'  待检查' : check.display
+    art+=`<g class="proof-item ${state}${cursor===index?' current':''}">`+
+      `<circle cx="${x+12}" cy="0" r="10"/>`+centerText(x+12,5,symbol,'proof-symbol')+
+      fitted(x+31,6,content,'proof-value',382,16)+'</g>'
+  }
+  if (checks.length===1) art+=fitted(424,6,d.note,'proof-note',855,16)
+  if (item.checks.length>3) art+=label(1298,6,'…','proof-note','end')
+  return art
+}
+
+export function bindHost(canvas,plan,selectRun) {
+  const d=plan.dispatch
+  const group=canvas.querySelector('.host-flow')
+  const proof=group.querySelector('.proof')
+  const launch=group.querySelector('.stage-launch')
+  const links=Array.from(group.querySelectorAll('[data-host-link]'))
+  const options=Array.from(group.querySelectorAll('[data-choice]'))
+  let hovered=null, focused=null, command=null, last=''
+  function paintProof() {
+    const inspect=hovered ?? focused
+    const choice=inspect ?? command?.choice ?? (command?.link==='input'?'input':
+      command?.link==='enter'?'resources':command?.ready?'output':d.selected)
+    const running=inspect==null ? command : null
+    const id=`${choice}/${running?.stage}/${running?.ready}`
+    if (id===last) return
+    last=id
+    proof.innerHTML=proofContent(d,choice,running)
+    const title=document.createElementNS('http://www.w3.org/2000/svg','title')
+    const item=d.choices[choice]
+    title.textContent=item ? [item.name,...item.checks.map(c=>c.display),item.source].filter(Boolean).join('\n') : d.note
+    proof.prepend(title)
+  }
+  function observe(node,id) {
+    node.onpointerenter=()=>{ hovered=id; paintProof() }
+    node.onpointerleave=()=>{ hovered=null; paintProof() }
+    node.onfocus=()=>{ focused=id; paintProof() }
+    node.onblur=()=>{ focused=null; paintProof() }
+  }
+  observe(group.querySelector('.stage-host'),'input')
+  observe(group.querySelector('.stage-resources'),'resources')
+  observe(launch,'output')
+  for (const [i,el] of options.entries()) {
+    observe(el,i)
+    const to=d.choices[i].example
+    if (to<0) continue
+    el.onclick=()=>selectRun(to)
+    el.onkeydown=event=>{
+      if (!['Enter',' '].includes(event.key)) return
+      event.preventDefault()
+      event.stopPropagation()
+      selectRun(to)
+    }
+  }
+  return frame=>{
+    command=frame.command || null
+    const examined=command?.examined ?? d.selected+1
+    for (const [i,el] of options.entries()) {
+      const waiting=examined<=d.selected && i>=examined
+      const checking=command?.choice===i && command.test!=null
+      el.classList.toggle('waiting',waiting)
+      el.classList.toggle('checking',checking)
+      const msg=waiting ? checking?'判断中':'待检查' : states[d.choices[i].state]
+      el.querySelector('.choice-state').textContent=msg
+    }
+    for (const el of links) {
+      const name=el.dataset.hostLink
+      const match=/^(probe|next|emit)(\d+)$/.exec(name)
+      el.classList.toggle('arriving',command?.link===name)
+      el.classList.toggle('future',!!(match && command && +match[2]>=examined))
+    }
+    launch.classList.toggle('waiting',!!command && !command.ready)
+    paintProof()
+  }
+}

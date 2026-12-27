@@ -1,0 +1,479 @@
+{
+  "schema": "ascendc.replay/1",
+  "name": "ReduceSum",
+  "target": "Ascend C",
+  "tag": "sum",
+  "summary": "示意回放  /  FP32  /  dim = 1  /  x [4, 8] → y [4]  ·  第 0 行",
+  "sources": {},
+  "versions": [
+    {
+      "id": "serial",
+      "name": "V1 · 顺序累加",
+      "description": "示意数据，未绑定具体芯片指令或真实源文件。",
+      "events": [
+        {
+          "id": "axis",
+          "phase": "形状",
+          "layer": "Host",
+          "unit": "Shape",
+          "title": "确定归约维度",
+          "body": "沿每行的 8 个元素求和。只展开第 0 行，其余行相互独立。",
+          "facts": [
+            [
+              "axis",
+              1
+            ],
+            [
+              "dtype",
+              "FP32"
+            ]
+          ],
+          "reads": [
+            {
+              "label": "x.shape",
+              "space": "Host",
+              "values": [
+                [
+                  4,
+                  8
+                ]
+              ]
+            }
+          ],
+          "writes": [
+            {
+              "label": "y.shape",
+              "space": "Host",
+              "values": [
+                [
+                  4
+                ]
+              ]
+            }
+          ],
+          "anchor": "shape",
+          "deps": [],
+          "refs": []
+        },
+        {
+          "id": "copy",
+          "phase": "搬入",
+          "layer": "Kernel",
+          "unit": "MTE2",
+          "title": "搬入第 0 行",
+          "body": "将 8 个 FP32 数值搬入 UB。分段只改变后续计算的依赖关系。",
+          "facts": [
+            [
+              "逻辑读取",
+              "32 B"
+            ]
+          ],
+          "reads": [
+            {
+              "label": "x[0, :]",
+              "space": "GM",
+              "values": [
+                [
+                  2,
+                  -1,
+                  5,
+                  3,
+                  0,
+                  4,
+                  6,
+                  -2
+                ]
+              ]
+            }
+          ],
+          "writes": [
+            {
+              "label": "整行输入",
+              "space": "UB",
+              "values": [
+                [
+                  2,
+                  -1,
+                  5,
+                  3,
+                  0,
+                  4,
+                  6,
+                  -2
+                ]
+              ],
+              "valueId": "loaded"
+            }
+          ],
+          "anchor": "read",
+          "deps": [
+            "axis"
+          ],
+          "refs": []
+        },
+        {
+          "id": "serial",
+          "phase": "归约",
+          "layer": "Kernel",
+          "unit": "Scalar",
+          "title": "顺序累计整行",
+          "body": "从初值 0 起依次累加。每一步都使用前一个累加值。",
+          "facts": [
+            [
+              "依赖",
+              "acc[j + 1] ← acc[j] + x[j]"
+            ]
+          ],
+          "reads": [
+            {
+              "label": "整行输入",
+              "space": "UB",
+              "values": [
+                [
+                  2,
+                  -1,
+                  5,
+                  3,
+                  0,
+                  4,
+                  6,
+                  -2
+                ]
+              ],
+              "valueId": "loaded"
+            }
+          ],
+          "writes": [
+            {
+              "label": "累计序列",
+              "space": "Scalar",
+              "values": [
+                [
+                  2,
+                  1,
+                  6,
+                  9,
+                  9,
+                  13,
+                  19,
+                  17
+                ]
+              ]
+            },
+            {
+              "label": "行和",
+              "space": "UB",
+              "values": [
+                [
+                  17
+                ]
+              ],
+              "valueId": "serial.out"
+            }
+          ],
+          "anchor": "reduce",
+          "deps": [
+            "copy"
+          ],
+          "refs": []
+        },
+        {
+          "id": "write",
+          "phase": "写回",
+          "layer": "Kernel",
+          "unit": "MTE3",
+          "title": "写回第 0 个结果",
+          "body": "两种实现的当前样例都得到 17。这里只表示逻辑结果，不推断硬件耗时。",
+          "facts": [
+            [
+              "逻辑写入",
+              "4 B"
+            ]
+          ],
+          "reads": [
+            {
+              "label": "行和",
+              "space": "UB",
+              "values": [
+                [
+                  17
+                ]
+              ],
+              "valueId": "serial.out"
+            }
+          ],
+          "writes": [
+            {
+              "label": "y[0]",
+              "space": "GM",
+              "values": [
+                [
+                  17
+                ]
+              ],
+              "valueId": "write.out"
+            }
+          ],
+          "anchor": "write",
+          "deps": [
+            "serial"
+          ],
+          "refs": []
+        }
+      ]
+    },
+    {
+      "id": "split",
+      "name": "V2 · 分段归约",
+      "description": "示意数据，未绑定具体芯片指令或真实源文件。",
+      "events": [
+        {
+          "id": "axis",
+          "phase": "形状",
+          "layer": "Host",
+          "unit": "Shape",
+          "title": "确定归约维度",
+          "body": "沿每行的 8 个元素求和。只展开第 0 行，其余行相互独立。",
+          "facts": [
+            [
+              "axis",
+              1
+            ],
+            [
+              "dtype",
+              "FP32"
+            ]
+          ],
+          "reads": [
+            {
+              "label": "x.shape",
+              "space": "Host",
+              "values": [
+                [
+                  4,
+                  8
+                ]
+              ]
+            }
+          ],
+          "writes": [
+            {
+              "label": "y.shape",
+              "space": "Host",
+              "values": [
+                [
+                  4
+                ]
+              ]
+            }
+          ],
+          "anchor": "shape",
+          "deps": [],
+          "refs": []
+        },
+        {
+          "id": "copy",
+          "phase": "搬入",
+          "layer": "Kernel",
+          "unit": "MTE2",
+          "title": "搬入第 0 行",
+          "body": "将 8 个 FP32 数值搬入 UB。分段只改变后续计算的依赖关系。",
+          "facts": [
+            [
+              "逻辑读取",
+              "32 B"
+            ]
+          ],
+          "reads": [
+            {
+              "label": "x[0, :]",
+              "space": "GM",
+              "values": [
+                [
+                  2,
+                  -1,
+                  5,
+                  3,
+                  0,
+                  4,
+                  6,
+                  -2
+                ]
+              ]
+            }
+          ],
+          "writes": [
+            {
+              "label": "两段输入",
+              "space": "UB",
+              "values": [
+                [
+                  2,
+                  -1,
+                  5,
+                  3
+                ],
+                [
+                  0,
+                  4,
+                  6,
+                  -2
+                ]
+              ],
+              "valueId": "loaded"
+            }
+          ],
+          "anchor": "read",
+          "deps": [
+            "axis"
+          ],
+          "refs": []
+        },
+        {
+          "id": "partial",
+          "phase": "归约",
+          "layer": "Kernel",
+          "unit": "Vector",
+          "title": "每段独立产生一个部分和",
+          "body": "前 4 项和为 9，后 4 项和为 8。两段之间没有数据依赖。",
+          "facts": [
+            [
+              "每段长度",
+              4
+            ],
+            [
+              "段数",
+              2
+            ]
+          ],
+          "reads": [
+            {
+              "label": "两段输入",
+              "space": "UB",
+              "values": [
+                [
+                  2,
+                  -1,
+                  5,
+                  3
+                ],
+                [
+                  0,
+                  4,
+                  6,
+                  -2
+                ]
+              ],
+              "valueId": "loaded"
+            }
+          ],
+          "writes": [
+            {
+              "label": "部分和",
+              "space": "UB",
+              "values": [
+                [
+                  9,
+                  8
+                ]
+              ],
+              "valueId": "partial.out"
+            }
+          ],
+          "anchor": "partial",
+          "deps": [
+            "copy"
+          ],
+          "refs": []
+        },
+        {
+          "id": "merge",
+          "phase": "归约",
+          "layer": "Kernel",
+          "unit": "Vector",
+          "title": "合并两个部分和",
+          "body": "两个部分和相加，得到 17。分组改变加法顺序，其他浮点输入可能出现舍入差异。",
+          "facts": [
+            [
+              "部分和",
+              "9 + 8"
+            ]
+          ],
+          "reads": [
+            {
+              "label": "部分和",
+              "space": "UB",
+              "values": [
+                [
+                  9,
+                  8
+                ]
+              ],
+              "valueId": "partial.out"
+            }
+          ],
+          "writes": [
+            {
+              "label": "行和",
+              "space": "UB",
+              "values": [
+                [
+                  17
+                ]
+              ],
+              "valueId": "merge.out"
+            }
+          ],
+          "anchor": "reduce",
+          "deps": [
+            "partial"
+          ],
+          "refs": []
+        },
+        {
+          "id": "write",
+          "phase": "写回",
+          "layer": "Kernel",
+          "unit": "MTE3",
+          "title": "写回第 0 个结果",
+          "body": "两种实现的当前样例都得到 17。这里只表示逻辑结果，不推断硬件耗时。",
+          "facts": [
+            [
+              "逻辑写入",
+              "4 B"
+            ]
+          ],
+          "reads": [
+            {
+              "label": "行和",
+              "space": "UB",
+              "values": [
+                [
+                  17
+                ]
+              ],
+              "valueId": "merge.out"
+            }
+          ],
+          "writes": [
+            {
+              "label": "y[0]",
+              "space": "GM",
+              "values": [
+                [
+                  17
+                ]
+              ],
+              "valueId": "write.out"
+            }
+          ],
+          "anchor": "write",
+          "deps": [
+            "merge"
+          ],
+          "refs": []
+        }
+      ]
+    }
+  ]
+}

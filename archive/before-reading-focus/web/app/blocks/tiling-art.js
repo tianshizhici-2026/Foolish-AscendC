@@ -1,0 +1,176 @@
+import {centerText,escape,fitted,label,path,rect} from '../svg.js'
+import {integer as n,interval} from './format.js'
+import {axisDescription,partTitle,primaryDescription,segments,tileDomain} from './tiling.js'
+import {partitionId,tileId} from './identities.js'
+import {roundHeight} from './round.js'
+
+// Coordinates stay fixed through planning, the launch and Kernel loops.
+// The two rulers have independent coordinate domains and true-width tails.
+export const track={x:408,w:792,outer:44,inner:150,h:35}
+export const rack={x:1244,y:48,h:43,pitch:49,start:1335,step:60}
+export const capacity={x:35,w:330,y:70}
+export const apiPositions=[209,627,1097,1632]
+export const colorFor=(timeline,core)=>{
+  const i=timeline.visible.findIndex(m=>m.id===core)
+  return i<0?'remote':'unit-'+i
+}
+export const xOf=part=>track.x+track.w*(part.left+part.fraction/2)
+const title=t=>`<title>${escape(t)}</title>`
+const end=(x,y,s,cls)=>label(x,y,s,cls,'end')
+const button=(attrs,name,body,cls)=>`<g ${attrs} role="button" tabindex="0" aria-label="${escape(name)}" class="${cls}">${title(name)}${body}</g>`
+export function planningLayout(model) {
+  const header=model.api?59:0,top=header+220
+  return {header,top,offset:top+68+roundHeight,center:top+137,roundTop:top+288}
+}
+
+function apiStrip() {
+  const labels=[
+    ['查询','aclnnXxxGetWorkspaceSize','张量描述与属性'],
+    ['准备','workspaceSize + executor','按需提供工作区'],
+    ['执行','aclnnXxx','workspace · executor · stream']
+  ]
+  let art=rect(15,8,1641,47,'api-bg',10)+label(33,38,'aclnn','api-name')+
+    label(105,37,'调用示意','api-note')+path('M188 17v29','hairline')
+  for (let i=0;i<3;i++) {
+    const x=apiPositions[i],end=apiPositions[i+1]
+    const [step,name,desc]=labels[i]
+    const w=end-x-26
+    art+=button(`data-api="${i}"`,`${step} · ${name} · ${desc}。此处为通用接口示意，不推断内部调用时刻。`,
+      rect(x-8,14,w+7,33,'api-node',6)+label(x+4,36,step,'api-no')+
+      fitted(x+67,36,name,'api-op',i===2?145:201,8.8)+fitted(end-31,36,desc,'api-meta',i===2?270:112,8.1,'end'),
+      'api-step')
+    if (i<2) art+=path(`M${end-22} 30h12m-5-5 5 5-5 5`,'api-arrow')
+  }
+  return '<g class="api-flow">'+art+rect(209,50,0,3,'api-progress',1.5)+'</g>'
+}
+
+// A slot can summarize multiple adjacent logical cuts. It remains clickable
+// over its entire extent, even when the individual cuts cannot be drawn.
+export function rulerArt(model,plan,timeline,axis,outer) {
+  const parts=outer?model.parts:segments(axis)
+  const y=outer?track.outer:track.inner
+  let art=rect(track.x,y,track.w,track.h,'tl-blank',5)
+  for (const [i,part] of parts.entries()) {
+    const {first,end,range}=part
+    const w=part.fraction*track.w
+    const x=track.x+part.left*track.w
+    const single=first+1===end
+    const code=outer?partitionId(first,end):tileId(first,end)
+    const hint=outer && single?code+' · '+partTitle(model,plan,first):
+      `${axis.name} ${code} · ${interval(range)}  共 ${n(range.size)} ${axis.unit}`
+    const tone=outer?single?colorFor(timeline,first%plan.r.blocks):'remote':'inner-color'
+    const tail=i===parts.length-1 && axis.tail
+    const text=w>=code.length*6.5+8?fitted(x+w/2,y+23,code,'tl-piece-no',w-8,9.6,'middle'):''
+    const edge=outer && single && w>11?rect(x+3,y+6,3.5,track.h-12,'tl-part-owner',1.75):''
+    const marker=tail?path(`M${x+w-8} ${y}h8v8Z`,'tl-tail'):''
+    art+=button(`data-${outer?'part':'slice'}="${i}" data-first="${first}" data-end="${end}"`,hint+'\n点击定位到对应区间',
+      rect(x,y,w,track.h,'tl-piece-bg',Math.min(w/3,outer?4:track.h/2))+edge+text+marker+
+      (i?path(`M${x} ${y-1}v${track.h+2}`,'tl-break'):''),
+      `tl-piece ${tone}${tail?' tail':''}`)
+  }
+  art+=rect(track.x,y,0,track.h,'tl-rest',0)+
+    centerText(track.x+track.w/2,y+23,`${axis.name}   ·   ${n(axis.total)} ${axis.unit}`,'tl-whole')+
+    `<g class="tl-knife off">${path(`M0 ${y-3}v${track.h+6}`,'tl-cut-line')}${path(`M-6 ${y-6}h12l-6 8Z`,'tl-cut-tip')}</g>`
+  return art
+}
+
+function ruler(plan,timeline,axis,outer) {
+  const {host:{model}}=timeline
+  const name=outer?'primary':'inner',y=outer?29:136
+  const summary=outer?primaryDescription(plan,axis):axisDescription(axis)
+  const hint=outer?[model.sizing.reasoning,model.sizing.formula,model.packet.source]:
+    [plan.loop.origin,axis.description,plan.loop.why]
+  return `<g class="tl-ruler" data-ruler="${name}">`+
+    title(hint.join('\n'))+
+    label(track.x,y,outer?axis.name:axis.name+' Tile','tl-heading')+
+    end(track.x+track.w,y,summary,'tl-equation')+
+    `<g class="tl-strip">${rulerArt(model,plan,timeline,axis,outer)}</g>`+
+    label(track.x,y+73,'','tl-description')+
+    button(`data-last="${name}"`,'跳至最后一块，按实际长度定位',
+      rect(1024,y+54,176,27,'tl-link-bg',5)+centerText(1112,y+73,'','tl-jump-text'),'tl-jump')+'</g>'
+}
+
+export function binPlan(machine,round=0) {
+  const n=machine.summary.cycles?machine.rounds:0
+  if (n<=4) return Array.from({length:n},(_,i)=>i)
+  const first=Math.min(Math.max(1,round-1),n-3)
+  return [0,first,first+1,n-1]
+}
+export function binX(slot) { return rack.start+slot*rack.step }
+export function binsArt(plan,timeline,m,round=0) {
+  const {model}=timeline.host
+  return binPlan(m,round).map((k,i)=>{
+    const id=m.id+k*plan.r.blocks
+    const hint=partitionId(id)+' · '+partTitle(model,plan,id)+'\n点击定位到这一轮'
+    return button(`data-task="${id}"`,hint,rect(binX(i),7,52,29,'tl-bin-face',5)+
+      fitted(binX(i)+26,27,partitionId(id),'tl-bin-label',44,9.4,'middle'),'tl-bin')
+  }).join('')
+}
+function coreBins(plan,timeline) {
+  let art=label(rack.x,29,'分配到核','tl-heading')+
+    end(1635,29,`${plan.r.blocks} 核 · ${n(timeline.host.model.primary.count)} 个分区`,'tl-metric')
+  for (let i=0;i<3;i++) {
+    const m=timeline.visible[i],y=rack.y+i*rack.pitch
+    const backing=rect(rack.x,0,391,rack.h,'tl-shelf',7)
+    if (!m) {
+      art+=`<g class="tl-rack vacant" transform="translate(0 ${y})">${backing}${centerText(1440,27,'未启动','tl-muted')}</g>`
+      continue
+    }
+    const rounds=m.summary.cycles?m.rounds:0
+    const desc=`AIV ${m.id} · ${n(rounds)} 轮 · ${n(m.summary.cycles)} 个 Tile`+
+      (m.rounds>4?'。仅展示首尾和中间两个分区。':'')
+    art+=`<g class="tl-rack unit-${i}" transform="translate(0 ${y})" data-rack="${m.id}">${title(desc)}${backing}`+
+      rect(rack.x+3,10,3.5,23,'tl-core-marker',1.75)+
+      fitted(1254,27,'AIV '+m.id,'tl-core',73,10)+
+      `<g class="tl-bins">${binsArt(plan,timeline,m)}</g>`+
+      fitted(1626,27,rounds?(rounds>4?'… ':'')+n(rounds)+' 区':'无分区','tl-amount',55,8.8,'end')+'</g>'
+  }
+  return art+label(rack.x,212,'','tl-assign-note')
+}
+function budgetArt(plan,timeline) {
+  const {model}=timeline.host
+  const {sizing,packet}=model
+  const desc=`${sizing.reasoning}\n${sizing.formula}\n${plan.r.parts.map(v=>v.name+' '+n(v.bytes)+' B').join('\n')}\n${packet.source}`
+  const {x,w,y}=capacity
+  let art=label(x,30,'Tiling','tl-title')+
+    fitted(114,29,sizing.title,'tl-subtitle',128,8.5)+
+    button('data-replay-cuts=""','从 UB 计算开始重放切分，到下发参数时暂停',
+      rect(248,9,117,29,'tl-link-bg',7)+centerText(306,29,'↻ 重放切分','tl-jump-text'),'tl-jump')
+  art+=label(x,59,'每核 UB','tl-subtitle')+end(365,59,sizing.budget,'tl-budget')+
+    rect(x,y,w,20,'tl-budget-base',4)+rect(x,y,0,20,'tl-fixed',3)+rect(x,y,0,20,'tl-variable',3)+
+    rect(x,y,0,20,'tl-reserved',2)+path(`M0 ${y-4}v28`,'tl-cap')+
+    label(x,111,'','tl-usage')+end(365,111,'','tl-demand')+
+    path('M35 122h330','hairline')+
+    label(x,145,'','tl-proposed')+label(x,171,'','tl-fit')+label(x,207,'','tl-result')
+  return `<g class="tl-limit">${title(desc)}${art}</g>`
+}
+
+function localTrack({chapters}) {
+  const step=1476/chapters.length
+  let art=path('M35 222H1635','hairline')+label(35,255,'点刻度定位','tl-axis-hint')
+  for (const [i,{id,name,actions}] of chapters.entries()) {
+    const w=step-20,count=actions.length
+    let ticks=''
+    for (let j=1;j<count;j++) ticks+=`M${w*j/count} 24v8`
+    const hint=`${name} · 共 ${count} 步。点某一格跳到该步结束，回车跳至最后一步。`
+    const body=rect(-6,0,w+12,40,'tl-hit',5)+label(0,18,name,'tl-axis-name')+
+      end(w,18,'','tl-axis-index')+rect(0,25,w,6,'tl-axis-bg',2)+
+      rect(0,25,w,6,'tl-axis-live',2)+(ticks?path(ticks,'tl-axis-ticks'):'')
+    art+=button(`data-planning-phase="${id}" transform="translate(${179+i*step} 227)"`,
+      hint,body,'tl-phase')
+  }
+  return art
+}
+
+export function tilingArt(plan,timeline,layout) {
+  const model=timeline.host.model
+  const task=timeline.visible[timeline.chosen].first
+  const inner=tileDomain(plan,task)
+  return (model.api?apiStrip():'')+`<g class="tl-board" transform="translate(0 ${layout.top})">`+
+    rect(15,0,1641,275,'tl-deck',13)+path('M386 13v202M1221 13v202M408 115h792','hairline')+
+    path('','tl-enlarge off')+
+    budgetArt(plan,timeline)+ruler(plan,timeline,model.primary,true)+ruler(plan,timeline,inner,false)+
+    coreBins(plan,timeline)+localTrack(timeline.host)+
+    timeline.visible.map(()=>'<g class="tl-flight off">'+path('','tl-flight-route')+'<g class="tl-flying">'+
+      rect(-25,-15,50,30,'tl-flight-chip',7)+centerText(0,5,'','tl-flight-id')+'</g></g>').join('')+'</g>'
+}

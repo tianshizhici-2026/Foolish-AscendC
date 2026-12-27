@@ -1,0 +1,37 @@
+{
+  "schema":"ascendc-blocks/1",
+  "axis":"linear",
+  "op":"+",
+  "types":{"FP32":4},
+  "alignment":32,
+  "host":{"api":"aclnn","illustrative":true,
+    "fields":[["length","input"],["quotient","quotient"],["remainder","remainder"],["tileLength","tile"]]},
+  "ports":[["X","X","input","cyan"],["Y","Y","input","violet"],["Z","Z","output","gold"]],
+  "legend":{"cyan":"X","violet":"Y","gold":"Z"},
+  "defaults":{"e":1048579,"n":1048579,"c":1,"type":"FP32","rank":0,"cores":16,"ub":192,"pattern":"uniform","self":false,"tile":0,"version":"split"},
+  "defaultPreset":3,
+  "presets":[
+    {"name":"余量分配 · 16 核","route":"tail"},
+    {"name":"等长切分 · 16 核","route":"even","e":1048576},
+    {"name":"尾块 · 3 核","route":"tail","e":16387,"cores":3},
+    {"name":"连续读写 · 3 核","route":"tail","e":65537,"cores":3}
+  ],
+  "versions":[{"id":"split","name":"均分示例","reserve":0}],
+  "strategies":{
+    "even":{
+      "split":"balanced","tile":2048,"multiple":8,"owner":"输入","unit":"项",
+      "program":{
+        "unit":"项输入","processors":["vector"],
+        "tile":[
+          {"load":"X","range":"input"},
+          {"load":"Y","range":"input"},
+          {"compute":"Z","range":"output","use":["X","Y"]},
+          {"write":"Z","range":"output","commit":true}
+        ]
+      },
+      "buffers":[["X","cyan","tile","value"],["Y","violet","tile","value"],["Z","gold","tile","value"]],
+      "summary":"输入按核均分。每个块分别读取 X 和 Y，输出写回相同区间。","source":"示例模型 · 均分与有限 Tile"
+    },
+    "tail":{"reuse":"even","summary":"前 r 核各多取一项。各块读取 X 和 Y，写回对应的 Z 区间。"}
+  }
+}

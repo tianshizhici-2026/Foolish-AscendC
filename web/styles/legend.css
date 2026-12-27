@@ -1,0 +1,217 @@
+/* A fixed reading aid beside the scrollable hardware drawing. */
+#workbench {
+  min-height:0;
+  min-width:0;
+  display:grid;
+  grid-template:minmax(0,1fr) / minmax(0,1fr);
+  position:relative;
+  container:workbench / size;
+}
+body[data-mode="blocks"] .stage { position:relative; right:var(--legend-shift,0); }
+#legend-toggle:not([hidden]) {
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  flex:none;
+  border:1px solid #d4deeb;
+  border-radius:7px;
+  height:31px;
+  padding:0 10px;
+  font-weight:560;
+  font-size:14px;
+  color:#415c7a;
+  background:white;
+}
+#legend-toggle:not([hidden]):is([aria-expanded=true],:hover) {
+  color:#1b51ad;
+  background:#edf4ff;
+  border-color:#bdd3f2;
+}
+#legend-toggle svg,#legend-close svg,.legend-round svg { width:17px; height:17px; }
+@media (max-width:1440px) {
+  body[data-mode="blocks"] #block-tools {gap:12px;padding-inline:20px}
+  body[data-mode="blocks"] #out-address {display:none}
+}
+@media (max-width:1240px) {
+  body[data-mode="blocks"] #block-tools {gap:8px;padding-inline:14px}
+  body[data-mode="blocks"] #block-tools .tool {gap:4px}
+  body[data-mode="blocks"] #block-path {min-width:0}
+  #legend-toggle:not([hidden]) {padding:0 7px;gap:4px;font-size:13px}
+  body[data-mode="blocks"] #inspect-output {padding-inline:8px}
+}
+#block-legend {
+  --pad:15px;
+  --row:35px;
+  --section:13px;
+  position:absolute;
+  top:12px;
+  max-height:calc(100% - 24px);
+  overflow:auto;
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+  scrollbar-color:#c9d5e6 transparent;
+  padding:0 var(--pad) var(--section);
+  background:#fff;
+  border:1px solid #cfdaea;
+  border-radius:13px;
+  color:#2c4865;
+  font-size:14px;
+  font-variant-numeric:tabular-nums;
+  box-shadow:0 2px 9px #39557708;
+  z-index:2;
+}
+#block-legend.overlay { box-shadow:0 8px 28px #163e7326,0 1px 4px #163e7312; }
+.legend-heading,.legend-line,.legend-hint,.legend-row,.legend-code,#legend-cores,.legend-core {
+  display:flex;
+  align-items:center;
+}
+.legend-heading,.legend-line,.legend-hint,#legend-cores { justify-content:space-between; gap:4px; }
+.legend-heading {
+  position:sticky;
+  top:0;
+  padding-top:var(--section);
+  z-index:1;
+  background:white;
+}
+.legend-heading h2 { font-size:17px; color:#203d61; font-weight:650; margin:0; }
+#legend-close {
+  display:grid;
+  place-items:center;
+  width:26px;
+  height:26px;
+  border-radius:5px;
+  color:#607b9d;
+}
+.legend-hint {
+  min-height:23px;
+  margin:2px 0 8px;
+  font-size:12.5px;
+  color:#5b7390;
+}
+#legend-mode { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#legend-unlock { color:#1956b2; font-size:13px; font-weight:550; flex:none; padding:2px 4px; border-radius:5px; }
+.legend-line { margin-bottom:6px; }
+#legend-rule {font-size:13px;color:#30577e;line-height:1.55;margin-bottom:3px;font-weight:550}
+#legend-write {font-weight:inherit}
+.legend-line h3 { margin:0; font-size:13.5px; font-weight:620; color:#395574; }
+.legend-line span {font-size:12px;color:#647d99;white-space:nowrap}
+.legend-section+.legend-section { margin-top:var(--section); border-top:1px solid #e1e9f2; padding-top:var(--section); }
+.legend-row,.legend-core {
+  border-radius:7px;
+  min-height:var(--row);
+  gap:10px;
+  padding:3px 5px;
+  text-align:left;
+  width:100%;
+}
+#block-legend .legend-row:disabled { opacity:1; color:#718298; }
+#block-legend button:enabled:hover,#block-legend .preview { background:#f0f5fc; }
+#block-legend button[aria-pressed=true] { background:#edf4ff; box-shadow:inset 0 0 0 1.25px #85abe7; }
+#block-legend button:focus-visible { outline-offset:-1px; }
+.legend-ref {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr);
+  column-gap:10px;
+  row-gap:5px;
+  padding-block:7px;
+}
+.legend-caption {font-size:13.5px;font-weight:560;line-height:1.35;}
+.legend-code {
+  min-height:25px;
+  justify-content:center;
+  min-width:50px;
+  font:650 13.5px/1 var(--mono);
+  padding:0 9px;
+  gap:5px;
+}
+.legend-p {background:#eaf0f9;color:#254671;border-radius:5px}
+.legend-t {background:#dbf0fa;color:#0b617f;border-radius:18px}
+.legend-range {grid-column:1/-1;color:#526c8d;font:12.5px/1.3 var(--mono);overflow-wrap:anywhere}
+.legend-ref.long {grid-template-columns:minmax(0,1fr)}
+.legend-ref.long .legend-code {justify-self:start;max-width:100%;overflow-wrap:anywhere;padding-block:4px}
+.legend-round {font-size:13px;gap:5px}
+.legend-round-number {font-weight:600;color:#294969}
+.legend-round span:last-child {margin-left:auto;color:#5e748d;font-size:12.5px}
+#legend-cores {flex-wrap:wrap;gap:3px}
+.legend-core {font:620 13px var(--mono);width:auto;gap:5px;padding-inline:4px;min-height:30px;white-space:nowrap}
+.legend-core.current {background:var(--tint);color:var(--paint)}
+.legend-core:before,.legend-p[data-lane]:before {
+  content:"";
+  background:var(--paint);
+  width:3px;
+  height:16px;
+  flex:none;
+  border-radius:2px;
+}
+.legend-amount {margin-left:auto;font:600 14px var(--mono);color:#233f60}
+.legend-icon {
+  display:grid;
+  place-items:center;
+  height:21px;
+  width:25px;
+  border-radius:5px;
+  flex:none;
+  background:var(--state);
+  border:1px solid var(--edge);
+  color:var(--state-text);
+}
+.legend-icon svg { width:15px; height:15px; stroke-width:2.1; }
+.legend-icon.compute {color:white}
+.legend-icon.empty {border:1.4px dashed #bdccdf;background:white}
+.legend-state:disabled .legend-amount {color:#72859c}
+.legend-state:disabled .legend-icon {opacity:.76}
+@container workbench (max-height:620px) {
+  #block-legend {--row:32px;--section:10px;--pad:12px;top:8px;max-height:calc(100% - 16px)}
+  .legend-ref {padding-block:5px}
+  .legend-hint {margin:0 0 5px}
+}
+@container workbench (max-height:535px) {
+  #block-legend {--row:28px;--section:7px;--pad:11px;font-size:13px}
+  .legend-ref {padding-block:4px;row-gap:3px}
+  .legend-heading h2 {font-size:15px}
+  .legend-core {min-height:27px}
+  .legend-line {margin-bottom:3px}
+  .legend-code {min-height:22px}
+}
+
+/* Identity is independent of the state fill. A selected position can be
+   traced through all layers without recoloring a write or a computation. */
+#flow .gm-cell:not(.compute,.reading,.writing,.held,.located,:hover,:focus-visible,[data-association="on"]) .gm-number {
+  visibility:hidden;
+}
+#flow .gm-cell.done:has(.gm-number):is(.located,:hover,:focus-visible,[data-association="on"]) .gm-check {display:none}
+#flow .gm-cell.compute .gm-owner {stroke:#fff;stroke-width:1}
+#flow .gm-cell.writing .gm-owner {opacity:.7}
+#flow [data-association="dim"]:not(.compute,.writing,.reading,.cutting,.b-lit) {opacity:.4}
+#flow .gm-cell[data-association="on"] .gm-face,
+#flow .gm-empty[data-association="on"] {stroke:#1c4d9e;stroke-width:2.4}
+#flow .gm-cell[data-association="on"].compute .gm-rim {stroke:white;stroke-width:2}
+#flow .gm-total[data-association="on"] .gm-state-name {font-weight:730;fill:#153e83}
+#flow .gm-total[data-association="on"] .gm-swatch {stroke:#173e85;stroke-width:2}
+#flow .tl-bin[data-association="on"] {opacity:1}
+#flow .tl-bin[data-association="on"] .tl-bin-face,
+#flow .tl-rack[data-association="on"] .tl-shelf {stroke:var(--paint);stroke-width:2.2}
+#flow .tl-piece[data-association="on"] .tl-piece-bg {stroke:var(--paint);stroke-width:2.4}
+#flow .b-core-label[data-association="on"] .b-core-hit {stroke:#2861be;stroke-width:1.9;fill:#e4efff}
+#flow .b-resident[data-association="on"] .b-area {stroke:var(--tone);stroke-width:2;fill-opacity:.48}
+#flow .b-engine[data-association="on"] .b-chip {stroke:#133ca5;stroke-width:3}
+#flow .b-anim[data-association="on"] .b-parcel {stroke:#173f86;stroke-width:2.5}
+#flow .b-anim[data-association="on"] .b-trail {stroke-width:4}
+.legend-icon.compute svg {fill:currentColor}
+@media(prefers-reduced-motion:no-preference) {
+  .playing .legend-state.active .legend-icon.compute {animation:legend-compute 1.05s ease-in-out infinite alternate}
+}
+@keyframes legend-compute {
+  from {box-shadow:0 0 0 1px #245dd235}
+  to {box-shadow:0 0 0 4px #245dd249}
+}
+
+/* Keep the original five counts available when the side legend closes. */
+#flow .gm-summary,.legend-docked #flow .gm-total { display:none; }
+.legend-docked #flow .gm-bank:not(.unplanned) .gm-summary {display:inline}
+#flow .gm-complete {fill:#12684f;font-size:16px;font-weight:630}
+#flow .gm-inflight {fill:#425d81;font-size:15.5px;font-weight:530}
+#flow .gm-share {fill:var(--state)}
+#flow .gm-cell .gm-sign {display:none;fill:none;stroke:var(--state-text);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#flow .gm-cell.held .gm-down,#flow .gm-cell.writing .gm-up {display:inline}
+#flow .b-bank .gm-matrix.few-tiles .gm-cell:not(.done) .gm-number {visibility:visible}

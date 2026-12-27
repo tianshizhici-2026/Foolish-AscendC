@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ascend C 通用执行回放"
+  short_description: "解析多版 Host 与 Kernel 源码，生成可载入桌面工作台的执行回放"
+  default_prompt: "使用 $ascendc-replay 将这些 Host 与 Kernel 源码转换成可对比的标准 JSON 回放。"

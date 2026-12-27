@@ -1,0 +1,120 @@
+/* Block mode. All coordinates and transient state belong to the same SVG
+   and playhead as Host, GM and the worker lanes. */
+#flow .api-bg, #flow .tl-deck {
+  fill:#fff;
+  stroke:#cad9e9;
+  stroke-width:1.4;
+}
+#flow .api-flow [role="button"], #flow .tl-board [role="button"] {
+  cursor:pointer;
+  outline:none;
+}
+#flow .api-name, #flow .tl-title {
+  font-size:21px;
+  font-weight:680;
+  fill:#18375f;
+}
+#flow .api-name { font-family:var(--mono); }
+#flow .api-note, #flow .api-meta { font-size:15px; fill:#506782; }
+#flow .api-meta { font-size:15.5px; }
+#flow .api-node { fill:#f5f8fc; stroke:#e6edf6; }
+#flow .api-no { font-weight:620; font-size:15.5px; fill:#315581; }
+#flow .api-op { font:590 15px var(--mono); fill:#284665; }
+#flow .api-step.passed .api-no { fill:#127567; }
+#flow .api-step:is(.hot,:hover,:focus-visible) .api-node {
+  fill:#edf5ff;
+  stroke:#4380dd;
+  stroke-width:1.7;
+}
+#flow .api-arrow { fill:none; stroke:#7591ae; stroke-width:1.7; }
+#flow .api-progress { fill:#3375df; }
+#flow .tl-heading { font-size:18px; font-weight:650; fill:#203e62; }
+#flow .tl-subtitle, #flow .tl-metric, #flow .tl-usage, #flow .tl-demand,
+#flow .tl-amount, #flow .tl-assign-note { font-size:15.5px; fill:#49637f; font-weight:530; }
+#flow .tl-muted { fill:#8396ac; font-size:15px; }
+#flow .tl-budget, #flow .tl-equation { font:570 16.5px var(--mono); fill:#294b72; }
+#flow .tl-budget { font-size:15.5px; }
+#flow .tl-description { font-size:16.5px; fill:#385575; font-weight:520; }
+#flow .tl-link-bg { fill:#f0f5ff; stroke:#d0e1fa; }
+#flow .tl-jump-text { fill:#1852ad; font-size:15.5px; font-weight:610; }
+#flow .tl-jump:is(:hover,:focus-visible) .tl-link-bg { stroke:#2867d2; stroke-width:1.8; fill:#e8f2ff; }
+
+/* The small mark at the right of the capacity bar is the usable limit. */
+#flow .tl-budget-base { fill:#eef3f8; }
+#flow .tl-fixed { fill:#98b1d6; }
+#flow .tl-variable { fill:#2866cf; }
+#flow .tl-reserved { fill:#d2d9e2; }
+#flow .tl-cap { fill:none; stroke:#465f7f; stroke-width:1.9; }
+#flow .tl-usage { fill:#436087; }
+#flow .tl-demand { fill:#1756b4; }
+#flow .tl-proposed, #flow .tl-fit { fill:#3b5575; font-size:16px; font-weight:510; }
+#flow .tl-result { fill:#1357b9; font-size:17.5px; font-weight:670; }
+#flow .oversize .tl-variable { fill:#e68a39; }
+#flow .oversize :is(.tl-demand,.tl-result) { fill:#a44b0f; }
+#flow .oversize .tl-cap { stroke:#a44b0f; }
+
+/* Colors are bound to physical lanes in the view, never to an operator. */
+#flow .tl-board {
+  --paint:#385f9b;
+  --tint:#e3edfa;
+}
+#workbench :is(.unit-0,[data-lane="unit-0"]) { --paint:#1759be; --tint:#daebff; }
+#workbench :is(.unit-1,[data-lane="unit-1"]) { --paint:#08786f; --tint:#d6f3ee; }
+#workbench :is(.unit-2,[data-lane="unit-2"]) { --paint:#7342b9; --tint:#ede6ff; }
+#workbench :is(.remote,[data-lane="remote"]) { --paint:#4a607f; --tint:#e2eaf4; }
+#flow .tl-core-marker, #flow .gm-owner, #flow .tl-part-owner { fill:var(--paint); pointer-events:none; }
+#flow .tl-board .inner-color { --paint:#106587; --tint:#dff1fa; }
+#flow .tl-blank, #flow .tl-rest { fill:#eef3f9; }
+#flow .tl-blank { stroke:#dae5f1; stroke-width:1.25; }
+#flow .tl-whole { font-size:16.5px; font-weight:580; fill:#58728c; }
+#flow .tl-piece-bg { fill:#c6daef; }
+#flow .tl-piece-no { font:630 16.5px var(--mono); fill:#254875; }
+#flow .tl-break { fill:none; stroke:#fff; stroke-width:2.6; }
+#flow .tl-tail { fill:#d77816; }
+#flow .tl-piece.assigned .tl-piece-bg { fill:var(--tint); }
+#flow .tl-piece.assigned .tl-piece-no { fill:var(--paint); }
+#flow .tl-piece:not(.assigned) .tl-part-owner {visibility:hidden}
+#flow [data-part]:not(.watch,.cutting,:hover,:focus-visible,[data-association="on"]) .tl-piece-no {visibility:hidden}
+#flow [data-part].assigned .tl-piece-bg {fill:#e9f0f9}
+#flow .tl-piece:is(.watch,.cutting,:hover,:focus-visible) .tl-piece-bg { fill:var(--paint); }
+#flow .tl-piece:is(.watch,.cutting,:hover,:focus-visible) :is(.tl-piece-no,.tl-part-owner) { fill:#fff; }
+#flow .tl-piece.inner-color .tl-break {stroke-width:4}
+#flow .tl-cut-line { stroke:#e57713; stroke-width:2.6; }
+#flow .tl-cut-tip { fill:#e57713; }
+#flow .tl-knife, #flow .tl-rest, #flow .tl-flight { pointer-events:none; }
+#flow .tl-shelf { fill:#f9fbfe; stroke:#dce6f2; }
+#flow .tl-core { font:670 17.5px var(--mono); fill:var(--paint); }
+#flow .tl-rack:is(.receiving,.observed) .tl-shelf { stroke:var(--paint); stroke-width:1.65; }
+#flow .tl-bin-face { stroke:#d3dfed; stroke-dasharray:4 3; fill:#fff; }
+#flow .tl-bin-label { font:630 16px var(--mono); visibility:hidden; }
+#flow .tl-bin.issued .tl-bin-face { fill:var(--tint); stroke:none; }
+#flow .tl-bin.issued .tl-bin-label { fill:var(--paint); visibility:visible; }
+#flow .tl-bin.finished { opacity:.62; }
+#flow .tl-bin:is(.watch,:hover,:focus-visible) .tl-bin-face { fill:var(--paint); }
+#flow .tl-bin:is(.watch,:hover,:focus-visible) .tl-bin-label { visibility:visible; fill:#fff; }
+#flow .tl-flight-route { fill:none; stroke:var(--paint); stroke-width:1.8; stroke-dasharray:5 4; opacity:.76; }
+#flow .tl-flight-chip { fill:var(--paint); stroke:#fff; stroke-width:2; }
+#flow .tl-flight-id { fill:#fff; font:650 16px var(--mono); }
+
+#flow .unplanned :is(.gm-total,.gm-scale,.gm-matrix,.gm-info,.gm-range),
+#flow .awaiting :is(.b-ownership,.b-iterations,.b-rail-label,[data-rail],.tl-core-marker) { visibility:hidden; }
+#flow .gm-raw-body { fill:#edf3f9; stroke:#cedeef; }
+#flow .gm-raw-label { fill:#546f8c; font-size:16.5px; font-weight:540; }
+#flow .stage-launch:focus-visible { outline:2px solid #2663c8; outline-offset:2px; }
+
+body[data-mode="blocks"] #steps { gap:clamp(2px,.35vw,8px); }
+.loop-step { white-space:nowrap; padding-inline:clamp(3px,.38vw,8px); }
+.loop-step[data-chapter="tiling"] { color:#1854ad; flex-shrink:0; }
+.loop-step[data-chapter="tiling"]:not([aria-current],:hover) { background:#f1f6ff; }
+
+/* A short ruler for the Host part of the global clock. */
+#flow .tl-axis-hint { font-size:15px; font-weight:550; fill:#516a87; }
+#flow .tl-axis-name { font-size:15px; font-weight:590; fill:#354f71; }
+#flow .tl-axis-index { font:560 14px var(--mono); fill:#566d8a; }
+#flow .tl-hit { fill:transparent; }
+#flow .tl-axis-bg { fill:#dde7f4; }
+#flow .tl-axis-live { fill:#97b7e3; }
+#flow .tl-axis-ticks { stroke:#fff; stroke-width:2; }
+#flow .tl-phase:is(.here,:hover,:focus-visible) .tl-axis-name { fill:#174fa8; }
+#flow .tl-phase:is(.here,:hover,:focus-visible) .tl-axis-live { fill:#2467d3; }
+#flow .tl-phase:is(:hover,:focus-visible) .tl-hit { fill:#eff5ff; stroke:#aac5ed; }

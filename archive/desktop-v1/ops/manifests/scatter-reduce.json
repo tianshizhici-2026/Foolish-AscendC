@@ -1,0 +1,338 @@
+{
+  "operator": "scatter-reduce",
+  "source": "scatter_reduce_a2",
+  "files": [
+    {
+      "path": "original/op_host/scatter_reduce.cpp",
+      "sha256": "b4508d2ab3c22f6d36c622542e94594b7a247526f365253afc009409a56b3aae",
+      "spans": {
+        "bShape": [
+          32,
+          38
+        ],
+        "bPlan": [
+          52,
+          56
+        ],
+        "bKey": [
+          67,
+          70
+        ],
+        "bType": [
+          88,
+          93
+        ]
+      }
+    },
+    {
+      "path": "original/op_host/scatter_reduce_tiling.h",
+      "sha256": "8b6736292654bc87bdbf56ff8a828cb0dade19026a0d13fe127a510fa9e9f4f3",
+      "spans": {
+        "bFields": [
+          8,
+          12
+        ]
+      }
+    },
+    {
+      "path": "optimized/op_host/scatter_reduce.cpp",
+      "sha256": "6980e4fcb8c6739d1de622da78d24236385160446613e6c8680352d486a1bc9e",
+      "spans": {
+        "hShape": [
+          17,
+          22
+        ],
+        "hPlan": [
+          50,
+          55
+        ],
+        "hSelf": [
+          59,
+          63
+        ],
+        "hKey": [
+          71,
+          76
+        ],
+        "hWorkspace": [
+          77,
+          79
+        ],
+        "hType": [
+          100,
+          105
+        ]
+      }
+    },
+    {
+      "path": "optimized/op_host/scatter_reduce_tiling.h",
+      "sha256": "abc41108ee77ce9b1db9bc411dfdc300ac7a204b39221cfdcb24aaa9b9d1352e",
+      "spans": {
+        "hFields": [
+          9,
+          15
+        ]
+      }
+    },
+    {
+      "path": "optimized/op_host/scatter_reduce_policy.h",
+      "sha256": "6328d536ebac3e4e4b62054a132dc65c89292722aa49e6291ea113670f609ae2",
+      "spans": {
+        "pReserve": [
+          88,
+          93
+        ],
+        "pAtomic": [
+          94,
+          100
+        ],
+        "pAtomicBytes": [
+          57,
+          61
+        ],
+        "pRow": [
+          106,
+          109
+        ],
+        "pSearch": [
+          112,
+          117
+        ],
+        "pRowPlan": [
+          119,
+          125
+        ],
+        "pCapacity": [
+          130,
+          135
+        ],
+        "pOwner": [
+          136,
+          140
+        ]
+      }
+    },
+    {
+      "path": "original/op_kernel/scatter_reduce.cpp",
+      "sha256": "64c09979b4915da2d761636b963c81c28501b68eba2d04666dc8db0fd134a1ad",
+      "spans": {
+        "oChunk": [
+          22,
+          25
+        ],
+        "oLoop": [
+          40,
+          43
+        ],
+        "oStart": [
+          50,
+          53
+        ],
+        "oScan": [
+          54,
+          59
+        ],
+        "oHit": [
+          60,
+          64
+        ],
+        "oBuffer": [
+          72,
+          74
+        ],
+        "oOut": [
+          82,
+          86
+        ]
+      }
+    },
+    {
+      "path": "optimized/op_kernel/scatter_reduce.cpp",
+      "sha256": "ce389b48dbebf00f70e6a57ee87802261cc5a04b8c058cf567804a7c558a48c6",
+      "spans": {
+        "gChunk": [
+          77,
+          80
+        ],
+        "gStart": [
+          83,
+          84
+        ],
+        "gTile": [
+          90,
+          93
+        ],
+        "gFilter": [
+          172,
+          175
+        ],
+        "gGather": [
+          180,
+          184
+        ],
+        "gDirect": [
+          96,
+          99
+        ],
+        "gCheck": [
+          102,
+          106
+        ],
+        "gHit": [
+          137,
+          140
+        ],
+        "gOut": [
+          148,
+          152
+        ],
+        "aChunk": [
+          217,
+          221
+        ],
+        "aLocal": [
+          275,
+          278
+        ],
+        "aGlobal": [
+          308,
+          310
+        ],
+        "aFirst": [
+          252,
+          255
+        ],
+        "aTile": [
+          329,
+          334
+        ],
+        "aTarget": [
+          336,
+          340
+        ],
+        "aZero": [
+          374,
+          379
+        ],
+        "aState": [
+          265,
+          269
+        ],
+        "aNan": [
+          381,
+          386
+        ],
+        "aValue": [
+          388,
+          392
+        ],
+        "aMax": [
+          407,
+          412
+        ],
+        "aMin": [
+          413,
+          415
+        ],
+        "aSecond": [
+          255,
+          258
+        ],
+        "aPartition": [
+          422,
+          426
+        ],
+        "aRead": [
+          430,
+          434
+        ],
+        "aRestore": [
+          445,
+          449
+        ],
+        "aInf": [
+          450,
+          453
+        ],
+        "aSign": [
+          460,
+          463
+        ],
+        "aSelf": [
+          490,
+          493
+        ],
+        "aOut": [
+          496,
+          500
+        ],
+        "keyRow": [
+          523,
+          527
+        ],
+        "keyAtomic": [
+          538,
+          543
+        ],
+        "keyOwner": [
+          559,
+          564
+        ]
+      }
+    },
+    {
+      "path": "optimized/op_kernel/scatter_reduce_row_owner.h",
+      "sha256": "fa1879bfb430a85c0f3b28fc8b47535d103601fea71e19023dd6cd6f374f600a",
+      "spans": {
+        "rStride": [
+          17,
+          19
+        ],
+        "rTask": [
+          54,
+          58
+        ],
+        "rSelf": [
+          61,
+          65
+        ],
+        "rIndex": [
+          70,
+          74
+        ],
+        "rFilter": [
+          75,
+          79
+        ],
+        "rGather": [
+          125,
+          129
+        ],
+        "rLoad": [
+          83,
+          88
+        ],
+        "rFirst": [
+          90,
+          94
+        ],
+        "rCmp": [
+          148,
+          151
+        ],
+        "rMask": [
+          153,
+          158
+        ],
+        "rUpdate": [
+          159,
+          161
+        ],
+        "rOut": [
+          101,
+          106
+        ]
+      }
+    }
+  ]
+}

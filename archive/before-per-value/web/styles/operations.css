@@ -1,0 +1,154 @@
+/* The equation stays attached to its core; the lane geometry never changes. */
+#flow .op-chip { cursor: pointer; outline: none; }
+#flow .chip-outline { fill: #fff; stroke: #c3d4eb; stroke-width: 1.45; }
+#flow .chip-label { fill: #e3ecf9; }
+#flow .chip-verb { font-size: 15px; font-weight: 650; fill: #365d91; }
+#flow .chip-formula { font: 650 17px var(--mono); fill: #304f77; }
+#flow .op-primary .chip-outline { fill: #fff; stroke: var(--accent); stroke-width: 2; }
+#flow .op-primary .chip-label, #flow .op-chip:hover .chip-label { fill: var(--accent); }
+#flow .op-primary .chip-verb, #flow .op-chip:hover .chip-verb { fill: #fff; }
+#flow .op-primary .chip-formula { fill: #174699; }
+#flow .op-chip:is(:hover,:focus-visible) .chip-outline,
+#flow.op-highlight .op-primary .chip-outline { stroke: #164aa9; stroke-width: 3; fill: #e5efff; }
+#flow .signal-hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; }
+#flow .equation { cursor: pointer; }
+#flow .sign-bg { fill: transparent; stroke: transparent; }
+#flow .operator { font: 650 16px var(--mono); fill: #71849b; }
+#flow .equation:not(.op-active):not(:hover) .operator { fill: #94a5bb; }
+#flow .equation.on-curve:not(.op-active) { display: none; }
+#flow .op-active .sign-bg { fill: #e3eeff; stroke: #8fb2e9; }
+#flow .op-active .operator { fill: #225ab7; }
+#flow .equation:is(.op-primary,:hover) .sign-bg { fill: var(--accent); }
+#flow .equation:is(.op-primary,:hover) .operator { fill: white; }
+#flow .op-primary .between .sign-bg { stroke: transparent; }
+#flow.op-highlight .op-primary .sign-bg { fill: #103d94; stroke: #103d94; stroke-width: 2; }
+#flow .relation.op-primary { opacity: 1; }
+#flow .relation.op-primary .signal { stroke: var(--accent); stroke-width: 4.4; }
+#flow .relation.op-primary .signal-tip { fill: var(--accent); }
+#flow .cell.busy.present:not(.op-linked,:hover) .cell-frame { fill: var(--strong); }
+#flow .cell.busy.present:not(.op-linked,:hover) .number { fill: var(--tone); }
+#flow .cell.op-linked.present .cell-frame {
+  stroke: var(--tone);
+  stroke-width: 2.5;
+}
+#flow .cell.op-linked.op-dest.present .cell-frame { fill: var(--tone); }
+#flow .cell.op-linked.op-dest.present .number { fill: white; }
+#flow .cell.op-linked.op-hover .cell-frame {
+  stroke: #1755d4;
+  stroke-width: 3.5;
+  stroke-dasharray: none;
+}
+#flow .cell.op-linked.op-hover:not(.present) .cell-frame { fill: #e4eeff; }
+
+/* Read left to right: location, primitive, address selection, expression,
+   write effect. The constraint row and transport remain in their own slots. */
+.operation {
+  display: flex;
+  align-items: center;
+  gap: clamp(9px, 1.05vw, 20px);
+  min-width: 0;
+  border-bottom: 1px solid #e5ebf3;
+  color: #384f6c;
+  white-space: nowrap;
+  font-size: clamp(13px, 1.02vw, 16px);
+  font-variant-numeric: tabular-nums;
+}
+#op-context {
+  flex: none;
+  max-width: 17%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 650 1.04em var(--mono);
+  color: #355172;
+}
+#op-verb {
+  border-radius: 6px;
+  background: var(--accent);
+  color: white;
+  padding: 4px 10px;
+  font-weight: 620;
+  max-width: 13%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: none;
+}
+#op-verb:disabled { opacity: 1; color: #2452a2; background: #e7f0fd; }
+#op-verb:enabled:hover, .op-highlight #op-verb { background: #103d94; }
+#op-expression {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: .35em;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: #c7d3df transparent;
+  padding-block: 4px;
+  color: #264678;
+  font: 550 1.1em var(--mono);
+  user-select: text;
+}
+#op-expression .term {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .44em;
+  border-radius: 6px;
+  flex: none;
+}
+#op-expression .term[data-term] {
+  color: var(--tone);
+  background: var(--pale);
+  padding: 4px .5em;
+  cursor: crosshair;
+  border: 1px solid transparent;
+}
+#op-expression .term small { font-weight: 500; font-size: .82em; }
+#op-expression .term b { font-weight: 700; font-size: 1.13em; }
+#op-expression .term:is(.key,.guard) small::after { content: " ="; }
+#op-expression .term.result { border-color: var(--tone); }
+#op-expression .term.op-hover { box-shadow: 0 0 0 2px var(--accent) inset; }
+#op-expression .term.sign { color: #1c51ad; font-size: 1.07em; font-weight: 700; }
+#op-expression .term.arrow { color: #6481a4; }
+#op-expression button.term:hover, .op-highlight #op-expression button.term {
+  background: #e4efff;
+  color: #1246ab;
+}
+#op-expression .term.decision { font: 550 .94em sans-serif; }
+.operation:is([data-phase="read"],[data-phase="transfer"],[data-phase="merge"],[data-phase="compute"]) .term.result {
+  border-style: dashed;
+}
+.operation[data-phase="read"] .term.input { background: var(--strong); }
+.operation[data-phase="compute"] .term.sign { color: #073d99; }
+.operation:is([data-phase="return"],[data-phase="done"]) .term.result { background: var(--strong); }
+#op-effect {
+  color: #30506e;
+  font-weight: 550;
+  padding-left: 1em;
+  border-left: 1px solid #dce3ed;
+  flex: none;
+  max-width: 26%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#op-effect:empty { display: none; }
+#op-phase { margin-left: auto; color: #63748a; font-size: .94em; }
+#replay-op {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #1f56b6;
+  font-weight: 540;
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: #eff5ff;
+}
+#replay-op[hidden] { display: none; }
+#replay-op svg { width: 17px; height: 17px; }
+#replay-op:hover { background: #dfebff; }
+@media (max-width: 1320px) {
+  .operation { gap: 8px; }
+  #op-verb, #replay-op { padding-inline: 7px; }
+  #op-expression { gap: .24em; font-size: 14px; }
+  #op-expression .term[data-term] { gap: .3em; padding-inline: .35em; }
+  #op-effect { padding-left: 8px; }
+}

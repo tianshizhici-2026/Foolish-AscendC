@@ -1,0 +1,642 @@
+{
+  "schema": "ascendc-flow/1",
+  "name": "Add",
+  "selector": "核数",
+  "default": 2,
+  "focus": 2,
+  "tensors": [
+    {
+      "id": "x",
+      "name": "X",
+      "color": "cyan",
+      "values": [12,-3,7,5,0,8,-2,4],
+      "detail": "xGm · FP32 · 32 B"
+    },
+    {
+      "id": "y",
+      "name": "Y",
+      "color": "violet",
+      "values": [3,9,5,-2,6,-3,2,7],
+      "detail": "yGm · FP32 · 32 B"
+    },
+    {
+      "id": "z",
+      "name": "Z",
+      "color": "gold",
+      "size": 8,
+      "output": true,
+      "detail": "zGm · FP32 · 32 B"
+    }
+  ],
+  "runs": [
+    {
+      "label": "1",
+      "meta": "FP32 · 8 个元素",
+      "expression": "Z[i] = X[i] + Y[i]",
+      "hint": "点选数值追踪同一下标，切换核数比较切片",
+      "host": [
+        ["Host","N = 8 · FP32"],
+        ["Tiling · 8 ÷ 1 = 8 余 0","分配 8 个元素"],
+        ["SetBlockDim(1)","Kernel 启动 · 1 个逻辑块"]
+      ],
+      "cores": [
+        {
+          "note": "offset 0 · len 8",
+          "banks": [
+            {
+              "id": "xL",
+              "name": "xLocal",
+              "color": "cyan",
+              "size": 8
+            },
+            {
+              "id": "yL",
+              "name": "yLocal",
+              "color": "violet",
+              "size": 8
+            },
+            {
+              "id": "zL",
+              "name": "zLocal",
+              "color": "gold",
+              "size": 8
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "name": "Host 切分",
+          "ms": 2500,
+          "code": "q = N / B, r = N % B",
+          "note": "每核先分 8 个，余下 0 个依次分给前面的核",
+          "events": []
+        },
+        {
+          "name": "任务下发",
+          "ms": 2600,
+          "code": "SetBlockDim(1) · GetBlockIdx()",
+          "note": "每个逻辑块的起点为 k × q + min(k, r)",
+          "events": []
+        },
+        {
+          "name": "搬入 X",
+          "ms": 3000,
+          "code": "DataCopy(xLocal, xGm, len)",
+          "note": "MTE2 搬入 X，每核有效长度 32 B",
+          "events": [
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "rows": [
+                {"to":"xL:0","read":["x:0"]},
+                {"to":"xL:1","read":["x:1"]},
+                {"to":"xL:2","read":["x:2"]},
+                {"to":"xL:3","read":["x:3"]},
+                {"to":"xL:4","read":["x:4"]},
+                {"to":"xL:5","read":["x:5"]},
+                {"to":"xL:6","read":["x:6"]},
+                {"to":"xL:7","read":["x:7"]}
+              ],
+              "time": [0,100]
+            }
+          ]
+        },
+        {
+          "name": "搬入 Y",
+          "ms": 3000,
+          "code": "DataCopy(yLocal, yGm, len)",
+          "note": "MTE2 搬入 Y，每核有效长度 32 B",
+          "events": [
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "rows": [
+                {"to":"yL:0","read":["y:0"]},
+                {"to":"yL:1","read":["y:1"]},
+                {"to":"yL:2","read":["y:2"]},
+                {"to":"yL:3","read":["y:3"]},
+                {"to":"yL:4","read":["y:4"]},
+                {"to":"yL:5","read":["y:5"]},
+                {"to":"yL:6","read":["y:6"]},
+                {"to":"yL:7","read":["y:7"]}
+              ],
+              "time": [0,100]
+            }
+          ]
+        },
+        {
+          "name": "向量相加",
+          "ms": 3750,
+          "code": "Add(zLocal, xLocal, yLocal, len)",
+          "note": "Vector 对应元素相加，结果写入各自的 UB",
+          "events": [
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "rows": [
+                {"to":"zL:0","read":["xL:0","yL:0"]},
+                {"to":"zL:1","read":["xL:1","yL:1"]},
+                {"to":"zL:2","read":["xL:2","yL:2"]},
+                {"to":"zL:3","read":["xL:3","yL:3"]},
+                {"to":"zL:4","read":["xL:4","yL:4"]},
+                {"to":"zL:5","read":["xL:5","yL:5"]},
+                {"to":"zL:6","read":["xL:6","yL:6"]},
+                {"to":"zL:7","read":["xL:7","yL:7"]}
+              ],
+              "time": [0,100]
+            }
+          ]
+        },
+        {
+          "name": "写回 Z",
+          "ms": 3250,
+          "code": "DataCopy(zGm, zLocal, len)",
+          "note": "MTE3 按各核的偏移量写回有效元素",
+          "events": [
+            {
+              "core": 0,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "rows": [
+                {"to":"z:0","read":["zL:0"]},
+                {"to":"z:1","read":["zL:1"]},
+                {"to":"z:2","read":["zL:2"]},
+                {"to":"z:3","read":["zL:3"]},
+                {"to":"z:4","read":["zL:4"]},
+                {"to":"z:5","read":["zL:5"]},
+                {"to":"z:6","read":["zL:6"]},
+                {"to":"z:7","read":["zL:7"]}
+              ],
+              "time": [0,100]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "2",
+      "meta": "FP32 · 8 个元素",
+      "expression": "Z[i] = X[i] + Y[i]",
+      "hint": "点选数值追踪同一下标，切换核数比较切片",
+      "host": [
+        ["Host","N = 8 · FP32"],
+        ["Tiling · 8 ÷ 2 = 4 余 0","分配 4 / 4 个元素"],
+        ["SetBlockDim(2)","Kernel 启动 · 2 个逻辑块"]
+      ],
+      "cores": [
+        {
+          "note": "offset 0 · len 4",
+          "banks": [
+            {
+              "id": "xL",
+              "name": "xLocal",
+              "color": "cyan",
+              "size": 4
+            },
+            {
+              "id": "yL",
+              "name": "yLocal",
+              "color": "violet",
+              "size": 4
+            },
+            {
+              "id": "zL",
+              "name": "zLocal",
+              "color": "gold",
+              "size": 4
+            }
+          ]
+        },
+        {
+          "note": "offset 4 · len 4",
+          "banks": [
+            {
+              "id": "xL",
+              "name": "xLocal",
+              "color": "cyan",
+              "size": 4
+            },
+            {
+              "id": "yL",
+              "name": "yLocal",
+              "color": "violet",
+              "size": 4
+            },
+            {
+              "id": "zL",
+              "name": "zLocal",
+              "color": "gold",
+              "size": 4
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "name": "Host 切分",
+          "ms": 2500,
+          "code": "q = N / B, r = N % B",
+          "note": "每核先分 4 个，余下 0 个依次分给前面的核",
+          "events": []
+        },
+        {
+          "name": "任务下发",
+          "ms": 2600,
+          "code": "SetBlockDim(2) · GetBlockIdx()",
+          "note": "每个逻辑块的起点为 k × q + min(k, r)",
+          "events": []
+        },
+        {
+          "name": "搬入 X",
+          "ms": 3000,
+          "code": "DataCopyPad(xLocal, xGm, params, pad)",
+          "note": "MTE2 搬入 X，每核有效长度 16 / 16 B",
+          "events": [
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "rows": [
+                {"to":"xL:0","read":["x:0"]},
+                {"to":"xL:1","read":["x:1"]},
+                {"to":"xL:2","read":["x:2"]},
+                {"to":"xL:3","read":["x:3"]}
+              ],
+              "time": [0,100]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "rows": [
+                {"to":"xL:0","read":["x:4"]},
+                {"to":"xL:1","read":["x:5"]},
+                {"to":"xL:2","read":["x:6"]},
+                {"to":"xL:3","read":["x:7"]}
+              ],
+              "time": [0,100]
+            }
+          ]
+        },
+        {
+          "name": "搬入 Y",
+          "ms": 3000,
+          "code": "DataCopyPad(yLocal, yGm, params, pad)",
+          "note": "MTE2 搬入 Y，每核有效长度 16 / 16 B",
+          "events": [
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "rows": [
+                {"to":"yL:0","read":["y:0"]},
+                {"to":"yL:1","read":["y:1"]},
+                {"to":"yL:2","read":["y:2"]},
+                {"to":"yL:3","read":["y:3"]}
+              ],
+              "time": [0,100]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "rows": [
+                {"to":"yL:0","read":["y:4"]},
+                {"to":"yL:1","read":["y:5"]},
+                {"to":"yL:2","read":["y:6"]},
+                {"to":"yL:3","read":["y:7"]}
+              ],
+              "time": [0,100]
+            }
+          ]
+        },
+        {
+          "name": "向量相加",
+          "ms": 3750,
+          "code": "Add(zLocal, xLocal, yLocal, len)",
+          "note": "Vector 对应元素相加，结果写入各自的 UB",
+          "events": [
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "rows": [
+                {"to":"zL:0","read":["xL:0","yL:0"]},
+                {"to":"zL:1","read":["xL:1","yL:1"]},
+                {"to":"zL:2","read":["xL:2","yL:2"]},
+                {"to":"zL:3","read":["xL:3","yL:3"]}
+              ],
+              "time": [0,100]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "rows": [
+                {"to":"zL:0","read":["xL:0","yL:0"]},
+                {"to":"zL:1","read":["xL:1","yL:1"]},
+                {"to":"zL:2","read":["xL:2","yL:2"]},
+                {"to":"zL:3","read":["xL:3","yL:3"]}
+              ],
+              "time": [0,100]
+            }
+          ]
+        },
+        {
+          "name": "写回 Z",
+          "ms": 3250,
+          "code": "DataCopyPad(zGm, zLocal, params)",
+          "note": "MTE3 按各核的偏移量写回有效元素",
+          "events": [
+            {
+              "core": 0,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "rows": [
+                {"to":"z:0","read":["zL:0"]},
+                {"to":"z:1","read":["zL:1"]},
+                {"to":"z:2","read":["zL:2"]},
+                {"to":"z:3","read":["zL:3"]}
+              ],
+              "time": [0,100]
+            },
+            {
+              "core": 1,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "rows": [
+                {"to":"z:4","read":["zL:0"]},
+                {"to":"z:5","read":["zL:1"]},
+                {"to":"z:6","read":["zL:2"]},
+                {"to":"z:7","read":["zL:3"]}
+              ],
+              "time": [0,100]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "3",
+      "meta": "FP32 · 8 个元素",
+      "expression": "Z[i] = X[i] + Y[i]",
+      "hint": "点选数值追踪同一下标，切换核数比较切片",
+      "host": [
+        ["Host","N = 8 · FP32"],
+        ["Tiling · 8 ÷ 3 = 2 余 2","分配 3 / 3 / 2 个元素"],
+        ["SetBlockDim(3)","Kernel 启动 · 3 个逻辑块"]
+      ],
+      "cores": [
+        {
+          "note": "offset 0 · len 3",
+          "banks": [
+            {
+              "id": "xL",
+              "name": "xLocal",
+              "color": "cyan",
+              "size": 3
+            },
+            {
+              "id": "yL",
+              "name": "yLocal",
+              "color": "violet",
+              "size": 3
+            },
+            {
+              "id": "zL",
+              "name": "zLocal",
+              "color": "gold",
+              "size": 3
+            }
+          ]
+        },
+        {
+          "note": "offset 3 · len 3",
+          "banks": [
+            {
+              "id": "xL",
+              "name": "xLocal",
+              "color": "cyan",
+              "size": 3
+            },
+            {
+              "id": "yL",
+              "name": "yLocal",
+              "color": "violet",
+              "size": 3
+            },
+            {
+              "id": "zL",
+              "name": "zLocal",
+              "color": "gold",
+              "size": 3
+            }
+          ]
+        },
+        {
+          "note": "offset 6 · len 2",
+          "banks": [
+            {
+              "id": "xL",
+              "name": "xLocal",
+              "color": "cyan",
+              "size": 2
+            },
+            {
+              "id": "yL",
+              "name": "yLocal",
+              "color": "violet",
+              "size": 2
+            },
+            {
+              "id": "zL",
+              "name": "zLocal",
+              "color": "gold",
+              "size": 2
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "name": "Host 切分",
+          "ms": 2500,
+          "code": "q = N / B, r = N % B",
+          "note": "每核先分 2 个，余下 2 个依次分给前面的核",
+          "events": []
+        },
+        {
+          "name": "任务下发",
+          "ms": 2600,
+          "code": "SetBlockDim(3) · GetBlockIdx()",
+          "note": "每个逻辑块的起点为 k × q + min(k, r)",
+          "events": []
+        },
+        {
+          "name": "搬入 X",
+          "ms": 3000,
+          "code": "DataCopyPad(xLocal, xGm, params, pad)",
+          "note": "MTE2 搬入 X，每核有效长度 12 / 12 / 8 B",
+          "events": [
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "rows": [
+                {"to":"xL:0","read":["x:0"]},
+                {"to":"xL:1","read":["x:1"]},
+                {"to":"xL:2","read":["x:2"]}
+              ],
+              "time": [0,100]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "rows": [
+                {"to":"xL:0","read":["x:3"]},
+                {"to":"xL:1","read":["x:4"]},
+                {"to":"xL:2","read":["x:5"]}
+              ],
+              "time": [0,100]
+            },
+            {
+              "core": 2,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "rows": [
+                {"to":"xL:0","read":["x:6"]},
+                {"to":"xL:1","read":["x:7"]}
+              ],
+              "time": [0,100]
+            }
+          ]
+        },
+        {
+          "name": "搬入 Y",
+          "ms": 3000,
+          "code": "DataCopyPad(yLocal, yGm, params, pad)",
+          "note": "MTE2 搬入 Y，每核有效长度 12 / 12 / 8 B",
+          "events": [
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "rows": [
+                {"to":"yL:0","read":["y:0"]},
+                {"to":"yL:1","read":["y:1"]},
+                {"to":"yL:2","read":["y:2"]}
+              ],
+              "time": [0,100]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "rows": [
+                {"to":"yL:0","read":["y:3"]},
+                {"to":"yL:1","read":["y:4"]},
+                {"to":"yL:2","read":["y:5"]}
+              ],
+              "time": [0,100]
+            },
+            {
+              "core": 2,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "rows": [
+                {"to":"yL:0","read":["y:6"]},
+                {"to":"yL:1","read":["y:7"]}
+              ],
+              "time": [0,100]
+            }
+          ]
+        },
+        {
+          "name": "向量相加",
+          "ms": 3750,
+          "code": "Add(zLocal, xLocal, yLocal, len)",
+          "note": "Vector 对应元素相加，结果写入各自的 UB",
+          "events": [
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "rows": [
+                {"to":"zL:0","read":["xL:0","yL:0"]},
+                {"to":"zL:1","read":["xL:1","yL:1"]},
+                {"to":"zL:2","read":["xL:2","yL:2"]}
+              ],
+              "time": [0,100]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "rows": [
+                {"to":"zL:0","read":["xL:0","yL:0"]},
+                {"to":"zL:1","read":["xL:1","yL:1"]},
+                {"to":"zL:2","read":["xL:2","yL:2"]}
+              ],
+              "time": [0,100]
+            },
+            {
+              "core": 2,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "rows": [
+                {"to":"zL:0","read":["xL:0","yL:0"]},
+                {"to":"zL:1","read":["xL:1","yL:1"]}
+              ],
+              "time": [0,100]
+            }
+          ]
+        },
+        {
+          "name": "写回 Z",
+          "ms": 3250,
+          "code": "DataCopyPad(zGm, zLocal, params)",
+          "note": "MTE3 按各核的偏移量写回有效元素",
+          "events": [
+            {
+              "core": 0,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "rows": [
+                {"to":"z:0","read":["zL:0"]},
+                {"to":"z:1","read":["zL:1"]},
+                {"to":"z:2","read":["zL:2"]}
+              ],
+              "time": [0,100]
+            },
+            {
+              "core": 1,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "rows": [
+                {"to":"z:3","read":["zL:0"]},
+                {"to":"z:4","read":["zL:1"]},
+                {"to":"z:5","read":["zL:2"]}
+              ],
+              "time": [0,100]
+            },
+            {
+              "core": 2,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "rows": [
+                {"to":"z:6","read":["zL:0"]},
+                {"to":"z:7","read":["zL:1"]}
+              ],
+              "time": [0,100]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

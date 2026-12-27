@@ -1,0 +1,67 @@
+"""Publish only static files through the existing Nginx route. No build, reload, or deletion."""
+import datetime
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+
+source = Path(__file__).resolve().parent.parent / "web"
+parent = Path("/var/www")
+public = parent / "foolish-ascendc"
+releases = parent / ".foolish-ascendc-releases"
+if public.is_symlink():
+    if public.resolve().parent != releases:
+        raise SystemExit("Refusing to replace a symlink from a different application")
+    print("Previous:", os.readlink(public))
+elif public.exists():
+    raise SystemExit("Refusing to replace a real file or directory")
+if releases.is_symlink() or source.is_symlink():
+    raise SystemExit("Unexpected release/source directory")
+items = []
+for f in source.rglob("*"):
+    rel = f.relative_to(source)
+    if f.is_symlink() or any(part.startswith(".") for part in rel.parts):
+        raise SystemExit(f"Unexpected path {rel}")
+    if f.is_dir():
+        continue
+    if not f.is_file() or f.suffix not in {".html", ".js", ".css", ".svg", ".json"}:
+        raise SystemExit(f"Unexpected asset {rel}")
+    if f.stat().st_size > 1024 * 1024:
+        raise SystemExit(f"Oversized asset {rel}")
+    items.append(rel)
+required = (
+    "index.html", "mark.svg", "styles/base.css", "styles/diagram.css",
+    "data/catalog.json", "app/main.js", "app/architecture.js", "app/diagram.js",
+    "app/controls.js", "app/library.js", "app/motion.js", "app/provenance.js", "app/svg.js",
+    "app/execution.js", "app/inactive.js", "app/layout.js", "app/view.js", "app/grid.js",
+    "app/dispatch.js", "app/host.js", "styles/host.css",
+    "app/operations.js", "app/operation-ui.js", "styles/operations.css",
+)
+if not all(Path(f) in items for f in required):
+    raise SystemExit("Required assets are missing")
+entries = json.loads((source / "data/catalog.json").read_text()).get("records")
+if not isinstance(entries, list) or not entries or len(entries) != len({e["file"] for e in entries}):
+    raise SystemExit("Expected a non-empty catalog of distinct files")
+for entry in entries:
+    filename = entry["file"]
+    path = Path("data", filename)
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*\.json", filename) or path not in items:
+        raise SystemExit("Invalid record path in catalog")
+    record = json.loads((source / path).read_text())
+    if (record.get("schema") != "ascendc-flow/1" or not record.get("runs")
+            or record.get("name") != entry["name"]):
+        raise SystemExit(f"Invalid record {path}")
+os.umask(0o022)
+stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+release = releases / stamp
+release.mkdir(parents=True)
+for rel in items:
+    dest = release / rel
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(source / rel, dest)
+    dest.chmod(0o644)
+candidate = parent / (".foolish-ascendc-" + stamp)
+candidate.symlink_to(release, target_is_directory=True)
+os.replace(candidate, public)
+print("Active:",release,"files:",len(items))

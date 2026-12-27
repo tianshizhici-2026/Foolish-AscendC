@@ -1,0 +1,59 @@
+# Ascend 910B 算子数据流
+
+[打开桌面页面](https://butiandetang.cloud/foolish-ascendc/) · [查看原版](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=0&sample=2) · [查看 Add](https://butiandetang.cloud/foolish-ascendc/?op=add)
+
+一张白底硬件图串起 Host、Tiling、调度、GM、L2、各核的局部存储和计算单元。点击输出追踪输入、索引与中间值，点击输入也能反查它影响的输出。整个站点使用同一套渲染模块，算子、分派路径和样例的差异全部写在 [web/data](web/data) 中。
+
+## 固定硬件图
+
+- 图上保留三个核位。播到下一步或切换路径时，部件、存储格和搬运端口保持原位。空闲核和未使用的单元灰显。计算区固定展示 Scalar 和 Vector，数值之间的连线随实际依赖变化。
+- UB 按每核的缓冲声明顺序连续放置投影值，格子没有预设变量名。悬停可查看变量、下标和槽位，点击可追踪来源。空格未填入数据，0 和 −∞ 都是有效数值。标量寄存器和 DCache 各有独立位置。
+- UB 右上角显示当前已填格数和展示总格数。整份记录先取各条路径、全部窗口中单个核的最大 UB 位置数，再至少预留 8 格和峰值的四分之一两者中的较大值，向上选用规则网格。内置样例每核均为 8 列 × 5 行。最大投影为 28 个值，剩余 12 个空格。这里的格数与真实 UB 的字节容量无关。
+
+## 先看一个输出
+
+默认展示 A2 的 `ScatterReduce`，固定 `dim=0`、FP32、INT64 索引、非原地输出。默认列为 2，`out[1,2]` 的元素偏移是 `1 × 512 + 2 = 514`。第 0、2、5、7 行有相同目标行 1，对应值 4、7、9、6。点选 `out[3,2]` 还能看到未命中时保留的 `self[3,2] = 4`。
+
+| 路径 | 示例前提 | 读图重点 |
+| --- | --- | --- |
+| [原版 · 逐点扫描](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=0&sample=2) | 8 × 512 输入，4 × 512 输出，Key 0 | 两核按输出分工。每个位置逐项检查索引，匹配后才读数值。首次命中覆盖 self，结果依次为 11 → 4 → 7 → 9 → 9。 |
+| [优化 · AtomicMax](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=1&sample=2) | 相同形状和输入，Key 1 | 每核处理 2048 个输入。核内得到 7 和 9，按同一 GM 地址原子合并得到 9。两次 SyncAll 分别位于全局初始化和原子合并后。 |
+| [优化 · 含 self](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=2&sample=2) | 仅改变 include_self | 合并后再与 11 比较，得到 11。这个属性改变了语义。 |
+| [优化 · Owner](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=3&sample=2) | 8 × 7 输入，4 × 7 输出，二维索引，Key 0 | 输出按 16 和 12 项切分。绿色掩码先筛行，随后按元素地址过滤。点选输出第 2 行并从列 0 切到列 2，可见偏移 14 归核 0，偏移 16 归核 1。 |
+| [优化 · Row Owner](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=4&sample=2) | 7 列，8 个行索引，Key 12 | 全部列共享一个行号。单核搬入候选整行，首次命中复制，再次命中用 Vector 逐通道比较与选择。 |
+
+原版和默认优化路径可在同一输入上核对结果。后两条路径通过改动列宽或索引布局触发，展示 Host 分派的差异。四列窗口保留对应列的全部贡献。示例假设有 2 个可用 AIV、每核 192 KiB UB，实际参与核数取决于分派结果。数值示例仅涉及有限输入。Atomic 主要展示数值通路，状态、零值编码与特殊值处理在源代码中另有缓冲和合并。
+
+[Add](https://butiandetang.cloud/foolish-ascendc/?op=add) 保留 1、2、3 核的切分示例。切换核数时保留追踪下标。对 `N=8` 和 `B=3`，各核长度是 3、3、2，下标 2 经 Vector 得到 `7 + 5 = 12`。
+
+## 播放与定位
+
+- 首页是全流程总览。计算区保留各核主计算的结果，GM 显示最终输出，因此能同时看到写回前后的不同数值。回放期间局部缓冲按时间更新，重新使用同一位置会覆盖旧值。悬停数值可查看对应地址和计算，悬停底部指令可查看记录中的源码位置。
+- 空格播放或暂停，左右键跳到阶段结束，按住 Shift 再用左右键可逐条检查写入和跳过分支。也可打开「逐条」后用前后按钮。上下键切换追踪目标。Home 返回总览，End 定位到结束。下拉选择器获得焦点时使用其原生按键。
+- 拖动时间轴回看，点击阶段直接定位。视口默认固定，点「跟随」可开启自动滚动，播放中手动滚动可关闭跟随。动画时间与跨核交错次序只用于讲解。多次复用的缓冲可能按访问次序投影为一组逻辑位置，L2 显示访问值，不推断命中和真实驻留。
+
+## 接入新算子
+
+1. 依据 [ascendc-replay 技能](skills/ascendc-replay/SKILL.md) 阅读给定版本的 Host、Kernel 及相关头文件。选定可复算的输入和输出，遵循 [ascendc-flow/1 协议](skills/ascendc-replay/references/contract.md) 生成纯 JSON。可从 [最小乘法记录](skills/ascendc-replay/references/example.json) 开始。
+2. 在算子下拉框选「导入本地 JSON…」。文件在浏览器内解析，限 1 MiB，不上传。选「保存当前记录…」可保存包含所有路径和观察窗口的记录。页面不执行用户代码，尚未接入服务器端源码分析。
+3. 要把记录内置到站点，将文件置入 `web/data/`，在 [catalog.json](web/data/catalog.json) 的 `records` 增加名称和文件名。首条是默认记录，按需加载。无需为算子增加路由、图形模板或脚本。分享链接使用 `?op=文件名去掉扩展名&run=路径序号&sample=样例序号`，序号从 0 开始。
+
+当前版本以 910B 的 AIV 计算为展示范围。一幅图最多 3 个逻辑核，每个缓冲最多 8 个观察位置，保留真实坐标和元素偏移。其他设备、Cube 主路径和更复杂的存储拓扑仍需补充通用硬件布局支持。
+
+## 数据与实现
+
+| 模块 | 职责 |
+| --- | --- |
+| `web/app/library.js`、`controls.js` | 目录、按需加载、文件导入、选择器和时间轨道 |
+| `web/app/execution.js` | 验证记录，按事件构造不可变写入版本，支持按时间回看 |
+| `web/app/provenance.js` | 反查输入、索引、掩码和核间写入，生成当前算式 |
+| `web/app/architecture.js`、`inactive.js` | 组件清单、使用状态和未参与组件图形 |
+| `web/app/grid.js`、`layout.js` | 计算容量余量、固定槽位和硬件端口，给搬运与点击追踪提供同一套位置 |
+| `web/app/diagram.js`、`svg.js` | 分别绘制空白网格与数值层，展示计算依赖和活动路径 |
+| `web/app/motion.js`、`view.js`、`main.js` | 动态数值、访问历史、回放、跟随与全屏 |
+
+源码位置相对 `data/scatter_reduce_a2/`。原版重点见 `original/op_kernel/scatter_reduce.cpp` 第 37–86 行。优化版分派见 `optimized/op_host/scatter_reduce_policy.h` 第 81–140 行，元素分块和跨核合并见 `optimized/op_kernel/scatter_reduce.cpp` 第 77–185、246–501 行，整行路径见 `optimized/op_kernel/scatter_reduce_row_owner.h` 第 48–168 行。标量读取的示意依据昇腾的 [GetValue 接口说明](https://www.hiascend.com/doc_center/source/zh/CANNCommunityEdition/82RC1alpha001/API/ascendcopapi/atlasascendc_api_07_00026.html)和[数据缓存说明](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/83RC1/opdevg/Ascendcopdevg/atlas_ascendc_10_00031.html)。
+
+## 发布
+
+现有 Nginx 直接提供 `web/`。`ops/release.py` 检查静态文件、目录和记录头，复制到新的版本目录，再原子切换 `/var/www/foolish-ascendc` 软链接。保留原版本，不用构建或重启服务。`archive/desktop-v1` 和 `archive/add-component-v2` 保存旧实现，不会随站点发布。

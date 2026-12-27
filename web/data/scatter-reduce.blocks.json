@@ -1,0 +1,145 @@
+{
+  "schema": "ascendc-blocks/1",
+  "axis": "indexed",
+  "op": "max",
+  "types": {"FP32":4, "FP16":2, "BF16":2},
+  "indexBytes": 8,
+  "alignment": 32,
+  "host": {
+    "api": "aclnn",
+    "fields": [["inputRows","e"],["outputRows","n"],["columns","c"],["chunkLength","chunk"],["tileLength","tile"]],
+    "fieldType":"uint32_t"
+  },
+  "ports": [
+    ["self", "self", "output", "slate"],
+    ["index", "index", "indices", "violet"],
+    ["src", "src", "input", "cyan"],
+    ["out", "out", "output", "gold"]
+  ],
+  "legend":{"gold":"结果","mint":"状态","cyan":"数据","violet":"索引"},
+  "equivalent":[
+    {"name":"1D","fields":{"rank":1,"broadcast":false}},
+    {"name":"2D","fields":{"rank":2,"broadcast":true}}
+  ],
+  "defaults": {"e":4096, "n":16, "c":512, "type":"FP32", "rank":2, "broadcast":false, "cores":32, "ub":192, "pattern":"uniform", "self":false, "tile":0, "version":"optimized"},
+  "defaultPreset":8,
+  "presets": [
+    {"name":"输入分核 · 209 万项", "route":"atomic"},
+    {"name":"输出分块 · 2D 同行同值", "route":"elements", "e":8192, "n":1024, "broadcast":true},
+    {"name":"整行分组 · 1D 等价索引", "route":"rows", "e":8192, "n":1024, "rank":1},
+    {"name":"尾块与多轮分工", "route":"elements", "e":4103, "n":2061, "c":255, "cores":8, "pattern":"cluster"},
+    {"name":"单行热点 · 行筛选", "route":"rows", "e":32768, "n":1024, "rank":1, "pattern":"single"},
+    {"name":"小规模 · 逐点扫描", "route":"point", "e":8, "n":4, "c":512, "cores":2, "version":"original"},
+    {"name":"十亿项 · 索引范围回退", "route":"elements", "e":2097152},
+    {"name":"连续搬运 · 逐区写回", "route":"elements", "e":192, "n":32768, "c":16, "cores":3, "pattern":"spread", "broadcast":true},
+    {"name":"同一映射 · 三种策略", "route":"elements", "e":76, "n":1408, "c":128, "cores":3, "pattern":"paired", "broadcast":true},
+    {"name":"局部累积 · 跨核合并", "route":"atomic", "e":256, "n":24, "c":128, "cores":3, "broadcast":true},
+    {"name":"单核忙碌 · 逐行搬入", "route":"rows", "e":76, "n":1408, "c":128, "cores":3, "rank":1, "pattern":"single"}
+  ],
+  "versions": [
+    {"id":"original", "name":"原版", "rank":2, "type":"FP32", "allowSelf":false, "reserve":0,
+      "workspace":"zero","source":"original/op_host/scatter_reduce.cpp:18–74"},
+    {"id":"optimized", "name":"优化版", "allowSelf":true, "reserve":8192,
+      "workspace":"library","extraFields":[["includeSelf","self"],["compactRows","compact"]],
+      "source":"optimized/op_host/scatter_reduce.cpp:10–82"}
+  ],
+  "strategies": {
+    "point": {
+      "split":"scan", "keys":[0], "tile":256, "multiple":8, "owner":"输出", "unit":"项",
+      "tileSource":{"name":"kTileLength","file":"original/op_host/scatter_reduce.cpp:9"},
+      "program":{
+        "unit":"项输出","gate":"dcache","processors":["scalar"],
+        "tile":[
+          {"load":"self","range":"output"},
+          {"load":"index","range":"indices","count":"indexReads","note":"对块内的每个输出逐点扫描同列。此处显示本块的标量读取总量。"},
+          {"load":"src","range":"input","count":"hits","note":"仅取当前输出块命中的源值，按同一块内的标量读取计量。"},
+          {"compute":"out","range":"output","use":["self","index","src"]},
+          {"write":"out","range":"output","commit":true}
+        ]
+      },
+      "buffers":[["输出暂存","gold","tile","value"]],
+      "summary":"输出独占。逐位置扫描同列的全部索引，命中时才读 src。",
+      "source":"original/op_kernel/scatter_reduce.cpp:37–86"
+    },
+    "atomic": {
+      "split":"partial", "keys":[1,4,5], "tile":2048, "multiple":64, "owner":"输入", "unit":"项",
+      "tileSource":{"name":"kInputTile","file":"optimized/op_host/scatter_reduce_policy.h:16"},
+      "fact":"atomicBytes", "auxBytes":8,"workspacePerOutput":["value",4,4],
+      "program":{
+        "unit":"项输入","processors":["scalar","vector"],
+        "aux":{"state":{"name":"状态","at":"out","bytes":4,"tone":"mint"},"zero":{"name":"零值","at":"out","bytes":4,"tone":"mint"}},
+        "before":[
+          {"compute":"out","range":"full","fills":["state","zero"],"code":"InitLocal","note":"每个核先在 UB 初始化整份局部结果及状态。"},
+          {"write":"out","range":"owned","code":"InitGlobal"},
+          {"write":"state","range":"owned","code":"InitGlobal"},
+          {"write":"zero","range":"owned","code":"InitGlobal"},
+          {"sync":"SyncAll 1","note":"全局初始值就绪后，所有核开始处理各自的输入。"}
+        ],
+        "tile":[
+          {"load":"index","range":"indices"},
+          {"load":"src","range":"input"},
+          {"compute":"out","range":"input","use":["index","src","out","state","zero"],"fills":["state","zero"],"note":"更新 UB 局部副本，继续取下一块输入。本核输入处理完就开始提交，合并后再同步。"}
+        ],
+        "after":[
+          {"write":"out","range":"full","atomic":"max","code":"MergePartials","note":"本核输入已全部处理，向 GM 原子提交完整的局部结果。"},
+          {"write":"state","range":"full","atomic":"max","code":"MergePartials","note":"原子提交本核的状态，包含未命中的位置。"},
+          {"write":"zero","range":"full","atomic":"min","code":"MergePartials","note":"原子提交零值记录。"},
+          {"sync":"SyncAll 2","note":"等待所有核提交完成，再按输出区间分工收尾。"}
+        ],
+        "finish":[
+          {"load":"out","range":"final"},
+          {"load":"state","range":"final"},
+          {"load":"zero","range":"final"},
+          {"load":"self","range":"final","slot":"src"},
+          {"compute":"out","range":"final","use":["out","state","zero","self"],"code":"Finalize","note":"检查当前区间的合并结果和初值，未命中时保留 self。"},
+          {"write":"out","range":"final","commit":true}
+        ]
+      },
+      "buffers":[["局部结果","gold","output","value"],["状态与零值","mint","output",4,2],["索引","violet","tile",8],["源数据","cyan","tile","value"]],
+      "summary":"输入独占。每核保留完整输出的局部副本，整片合并后按输出分工收尾。",
+      "source":"optimized/op_kernel/scatter_reduce.cpp:214–501"
+    },
+    "rows": {
+      "split":"rows", "keys":[12,13,14], "tile":1024, "multiple":64, "owner":"输出行", "unit":"行",
+      "tileSource":{"name":"kIndexTile","file":"optimized/op_host/scatter_reduce_policy.h:17"},
+      "fact":"rowBytes", "vectorWidth":64,
+      "program":{
+        "unit":"个行号","processors":["scalar","vector"],
+        "aux":{"seen":{"name":"行状态","at":"out","bytes":4,"tone":"mint","per":"row"}},
+        "enter":[{"load":"self","range":"partition","slot":"out","fills":["seen"],"note":"取本轮负责的整组输出行，留在 UB，直到所有索引检查完。"}],
+        "tile":[
+          {"load":"index","range":"indices"},
+          {"compute":"index","range":"indices","use":["index"],"code":"GatherMask","note":"筛出落入本核输出分区的行号。之后逐行读取命中的源数据。"}
+        ],
+        "matches":[
+          {"load":"src","range":"sourceRow","note":"只搬当前命中行。行号决定对应的目标行。"},
+          {"compute":"out","range":"targetRow","use":["index","src","out"],"note":"在 UB 内更新目标行。下一次命中会重新搬入一行。"}
+        ],
+        "leave":[{"write":"out","range":"partition","commit":true,"note":"已遍历所有输入行号，本核整组输出行写回，进入下一轮。"}]
+      },
+      "buffers":[["整行累加","gold","matrix","value"],["行状态","mint","chunk",4],["源行","cyan","stride","value"],["格式转换","cyan","stride",4,2,"half"],["比较掩码","mint","stride",0.125,3],["行索引","violet","tile",8],["索引筛选","violet","tile",4,3],["筛选掩码","mint","tile",0.125,2]],
+      "summary":"输出行独占。先筛选行号，命中后才搬入源行。UB 中每行按 64 项补齐。",
+      "source":"optimized/op_kernel/scatter_reduce_row_owner.h:21–113"
+    },
+    "elements": {
+      "split":"sweep", "keys":[0,2,3], "tile":2048, "multiple":64, "owner":"输出", "unit":"项",
+      "tileSource":{"name":"kInputTile","file":"optimized/op_host/scatter_reduce_policy.h:16"},
+      "fact":"elementBytes",
+      "program":{
+        "unit":"项输入","processors":["scalar","vector"],
+        "vectorWhen":{"rank":2,"maxRows":16777216},
+        "aux":{"seen":{"name":"命中状态","at":"out","bytes":4,"tone":"mint"}},
+        "enter":[{"load":"self","range":"partition","slot":"out","fills":["seen"],"note":"按分核方案从 GM 切下本轮输出区间的初值，保存在 UB。"}],
+        "tile":[
+          {"load":"index","range":"indices"},
+          {"load":"src","range":"input"},
+          {"compute":"out","range":"input","use":["index","src","out"],"note":"只更新目标地址在本核区间里的项。当前输出区间在 UB 内累积。"}
+        ],
+        "leave":[{"write":"out","range":"partition","commit":true,"note":"本轮输入已遍历，写回本核的输出区间，再领取下一块。"}]
+      },
+      "buffers":[["输出累加","gold","chunk","value"],["命中状态","mint","chunk",4],["索引","violet","tile",8],["源数据","cyan","tile","value"],["筛选位置","mint","tile",4,3],["掩码","mint","tile",0.25]],
+      "summary":"输出块独占。每个输出块重新遍历全部输入，只更新目标地址落在本块内的项。",
+      "source":"optimized/op_kernel/scatter_reduce.cpp:18–185"
+    }
+  }
+}

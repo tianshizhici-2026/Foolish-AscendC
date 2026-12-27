@@ -1,0 +1,151 @@
+# Ascend 910B 算子数据流
+
+[打开桌面页面](https://butiandetang.cloud/foolish-ascendc/) · [查看原版](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=0&sample=2) · [查看 Add](https://butiandetang.cloud/foolish-ascendc/?op=add)
+
+一张白底硬件图串起 Host、Tiling、调度、GM、L2、各核的局部存储和计算单元。默认打开数据块模式。输入形状、版本约束、分派条件、缓冲声明和可复算样例位于 [web/data](web/data)。两种观察粒度共用 Host 图、播放控件和同一份调度结果。
+
+## 先看 Host 如何切分
+
+[三核示例](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&mode=blocks&case=9) 打开时显示完整方案。点底部 **↻ Tiling** 或图内 **重放切分**，从每核 UB 预算播放到下发参数，然后暂停。点切分图下沿的小刻度可停在某次试算、切分或分配结束处。按空格继续到 Kernel。
+
+1. 输出有 180,224 项。均摊给三核，再向上对齐到 8 项，候选分区有 60,080 项，需 530,304 B。每核 192 KiB UB 扣除 8 KiB 预留，只剩 188,416 B。固定缓冲占 49,664 B，剩余空间可装 17,344 项。
+2. 上面的切分带按实际长度显示 10 个整区和 1 个 6,784 项的尾区。色标对应右侧的核和下方的 AIV。点第 11 区或「尾区」可定位到 AIV 1 第 4 轮，访问 `[173440, 180224)`。
+3. 下面的带子单独显示这一轮的输入。即使输出区间变短，Owner 仍要读完 9,728 项输入，分为 4 × 2,048 + 1,536。点这条带子可检查当前核、当前轮的任意一个 Tile。GM 在规划阶段只显示地址划分，搬入和写回从核执行阶段开始计数。
+4. 悬停或聚焦 `TilingData` 核对实际字段、`blockDim`、`tilingKey` 和工作区。改动「输入与分核」里的参数，两条带子、下发参数和 Kernel 都会按新的计划重算。
+
+从头播放还会展示调用层和 Host 选路。源码包未提供 aclnn 实现。图中按[昇腾两段式接口说明](https://www.hiascend.com/doc_center/source/zh/CANNCommunityEdition/920beta1/API/aolapi/atlasascendc_api_07_1042.html)展示工作区查询、执行器与流提交。调用层和内部规划的相对顺序用于讲解，API 实际工作区大小由运行时返回。
+
+## 先重放一个核的一轮
+
+在 Tiling 下方点 **重放本轮**，观察所选 AIV 的首尾动作。点这一行的 T 定位到该块计算，点右侧的「写回」停在 UB 到 GM 的搬运途中。其他核仍按同一时间轴执行。上面的 Tiling 切分带按地址长度绘制，本轮示意按循环次序排列。
+
+- [逐点扫描](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&mode=blocks&case=6) 的 AIV 0 负责输出分区 P01，共 1,024 项。浅色连线把 P01 放大成 4 个 256 项的输出 T。UB 一次只存一个 T，算完就写回。GM 分行显示 P01 和 P02，各自从 T01 开始。
+- [连续搬运](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&mode=blocks&case=8) 的 AIV 0 先从 `self` 搬入 P01 的 17,344 项初值。上方输入槽先后换入 T01 的 2,048 项和 T02 的 1,024 项。结果槽保留同一个 P01。这个示例的 T02 没有命中 P01，整区仍要等到 T02 扫完才写回。第二轮 AIV 0 再领取 P04。
+- [尾区 P11](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&mode=blocks&case=9&core=1&round=3&block=2&out=175232) 只保留 6,784 项，仍需扫描全部 5 个输入块。点 T03 和 T05 可以对照同一个输出位置的两次贡献。
+
+图上的 P 标记核的分工，T 标记内层循环。Host 在 ScatterReduce 的 `TilingData` 中写入 `chunkLength` 和 `tileLength`，Kernel 根据核号和轮次算出实际区间。上方分区可能受核数、对齐和 UB 限制。下方 Tile 的源码常量或实验设定会直接显示在切分带下沿。
+
+每个 UB 从上至下显示容量、当前输入和结果。悬停容量格可看分配及有效字节数。虚线表示尚未填入或已释放，锁形表示数据跨 T 留存，蓝色强调正在计算的结果。悬停编号可以对照 GM 和本轮示意。按行策略用行数标出驻留大小。跨核合并先标「局部」，全核同步后再显示收尾 T。
+
+## 从第一块看到最后一块
+
+三核示例使用 76 × 128 个输入和 1,408 × 128 个输出。第一个 AIV 依据下发参数确定自己的输出区间，在 UB 留存初值，再从 GM 连续读入输入。第 0 行和第 38 行落到同一目标行，分属第 1 和第 3 块。每一块都会触发 Compute。处理完五块后，该核写回当前分区，继续下一轮。
+
+- 11 个输出分区由三个核轮流领取。各核分别执行 4、4、3 轮，最终写回计数依次达到 3、6、9、11。每个核下方的 Tile 条贯穿本核全部轮次。点击进度带可定位，按 End 直达最后一次写回，按 Home 回到 Host。
+- 图下方的「同量读写」取当前路径所有核已完成的 GM 读写量。竖线标出该额度占各自全程读写的比例，绿条显示在此额度内已经最终写回的输出项比例。点击另一条策略会用同一批逻辑数据重新执行 Host 选路。二维同行同值和一维行号表示相同的目标映射，索引存储量不同。
+- 以第二轮结束为例，累计 1,532,928 B 时，逐点扫描、Owner、Row Owner 分别完成约 1.3%、57.7%、100% 的输出。全程逻辑读写分别为 105.91、2.60、1.42 MiB。这些量只反映程序请求的有效载荷，不能推断真实加速比。
+- 播放速度最高 8×。打开「循环」会在所有输出提交后短暂停留，随后从 Host 再次开始。不开启时也会逐块执行整次任务。
+
+切到 [Add](https://butiandetang.cloud/foolish-ascendc/?op=add&mode=blocks&case=4) 可观察每块读取 X、Y 后直接写回 Z。切到 [跨核合并](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&mode=blocks&case=10) 可观察局部累积、原子提交、同步和收尾。切到 [单行热点](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&mode=blocks&case=11) 可观察各核命中行数不同带来的空闲。
+
+## 用同一个输出比较调度
+
+1. 打开 [Owner 的一个输出](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&mode=blocks&case=2&out=134738)。输入形状为 8192 × 512，输出为 1024 × 512，每行的 512 个索引相同。目标 `out[263,82]` 位于 AIV 8。该核通过第 66 个输入块看到第一次贡献。
+2. 点击 GM 下方的「等价 1D」。同一批行号改成每行存一次，Host 重新选择 [Row Owner](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&mode=blocks&case=3&out=134738)。AIV 8 在第一块行号中就能筛到这个位置。两种表示的目标映射相同，逻辑读写量分别为 1,540 MiB 和 22 MiB。此处只统计有效载荷，不能从比例推断耗时。
+3. 点击「追踪元素」查看 [该位置的数值投影](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&mode=detail&case=3&out=134738)。这里命中 8 次，合成输入的最大值为 13。点击「返回块图」恢复原播放位置。
+4. 在「输入与分核」调整形状、精度、索引、可用核数或 UB。Tile 默认由规则确定，改动 Tile 或 UB 会标为实验条件。切换「原版 / 优化版」保留相同输入与输出地址。原版只接受 FP32、二维索引和关闭 include_self 的组合。
+
+## 用图例追踪数据
+
+数据块模式下，右侧空间足够时图例常驻。视口较窄时点「追踪元素」旁的「图例」打开。图例独立于画布滚动，不改变硬件图的缩放比例。
+
+- 方形 `P` 标示分区，圆角 `T` 标示循环中的 Tile。左侧色条对应 AIV。回环符号表示核内轮次。格子的填充和动态边框表示执行状态。
+- 悬停主图的分区、Tile 或对应的 GM 格，图例会预览它的编号和地址。悬停图例可在主图中查看关联位置。点击图例锁定高亮，继续播放也可追踪该对象。按 Esc 或点「解锁」取消。悬停和锁定都不会移动进度条。
+- 在三核示例中，点主图的 `P11` 会定位到 AIV 1 第 4 轮。再点 `T05` 可查看 `[8192, 9728)` 这段输入如何更新 `[173440, 180224)` 这段输出。当前图例中点「计算中」可以同时查看所有正在计算的输出格。
+
+## 读懂 GM 网格
+
+输出格按 GM 地址排列。首页 11 个有效格各代表一个输出分区。第 1 轮计算时，P01、P02、P03 亮蓝，另外 8 格为灰色。写回时这 3 格先变橙，完成后再变绿，随后 P04、P05、P06 开始工作。输入重复搬入时，已完成的输出会保留。格内细线记录当前核已经处理的输入块或命中行。
+
+- 右侧常驻图例分别统计待处理、搬入或暂存、计算中、写回中和已写回的块数，GM 上方显示状态占比。收起图例时五项计数回到 GM。输出下方按元素项数计算完成率，因此短尾块的贡献更小。虚线空格不参与计数，角标指向当前追踪的输出。
+- 输入格单独标记已读、正在搬入和参与计算。需要重扫的数据标出当前核和轮次。三核 Add 的三个核分别从自己分区的 T01 起步，在全局地址顺序中对应第 1、12、23 块。图例会按分区区分这些同号 Tile。
+- 悬停格子查看范围和状态。点击输入格定位搬入动作，点击输出格定位任务，按 Shift 点击输出格直达最终写回。大张量按相邻块分组，一格内各状态的宽度表示块数占比，点击位置决定组内的目标块。
+
+核号与输出偏移从 0 开始，块号、轮次和 Tile 在控件中从 1 开始。可在核底部的进度带跳块，点「/ 总数」跳到最后一块或最后一轮，点核标题或负载条换核。轮次、块和输出偏移都可以直接输入。按上下键换核，Ctrl 加左右键跳阶段，Shift 加左右键逐条，长按左右键以 0.5× 前后移动。
+
+可继续观察 [跨核合并](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&mode=blocks&case=1)、[多轮和尾块](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&mode=blocks&case=4)、[单行热点](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&mode=blocks&case=5) 和 [十亿项的最后一个 Tile](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&mode=blocks&case=7&core=31&block=524287)。详细的模型范围、算法、接入方式见 [数据块工作流](BLOCKS.md)。
+
+## 元素模式的固定硬件图
+
+- 图上保留三个核位。播到下一步或切换路径时，部件、存储格和搬运端口保持原位。空闲核和未使用的单元灰显。计算区固定展示 Scalar 和 Vector，数值之间的连线随实际依赖变化。
+- UB 按每核的缓冲声明顺序连续放置投影值，格子没有预设变量名。悬停可查看变量、下标和槽位，点击可追踪来源。空格未填入数据，0 和 −∞ 都是有效数值。标量寄存器和 DCache 各有独立位置。
+- UB 右上角显示当前已填格数和展示总格数。整份记录先取各条路径、全部窗口中单个核的最大 UB 位置数，再至少预留 8 格和峰值的四分之一两者中的较大值，向上选用规则网格。内置样例每核均为 8 列 × 5 行。最大投影为 28 个值，剩余 12 个空格。这里的格数与真实 UB 的字节容量无关。
+- 数据框从高到低依次表示计算中（蓝底白字和流动亮边）、刚到达（绿色四角）、读写中（虚线框）、追踪目标（双框）、关联数据（细框）。重叠时只显示优先级最高的框。亮边跟随回放时间，暂停时静止，倒退时反向移动，开启系统的减少动态效果设置后使用静态亮边。
+- 计算框标出计算单元实际读入的操作数，底部公式同步标蓝。用于寻址的索引、掩码和存储区副本保留各自的读写标记。GM 合并在传入值进入图中 GM 区域时标亮，依据示意路径定位。
+
+## 在同一张图里看 Host 选路
+
+顶部依次展示 Host 输入、硬件资源、有序判断、TilingData 和下发。绿色表示命中，橙色表示检查未通过，灰色表示没有继续检查。悬停分支看实际判断值和源码位置，悬停资源或下发区看参数推导。点「换样例」会同时切换输入和对应的 Kernel 记录。按 Shift 加左右键可以停在单次比较上。
+
+在 [AtomicMax](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=1) 中，每核可分配 UB 为 192 KiB 减 8 KiB，即 188416 B。输出为 8192 B，满足 32 B 对齐，输入范围与 49152 B 缓冲需求也通过检查。切到 [Owner](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=3) 后输出改为 112 B，除以 32 余 16，二维索引也不满足整行条件。再切到 [Row Owner](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=4)，相同列宽配合一维索引即可走整行分支。
+
+页面根据 [Host 选路记录](skills/ascendc-replay/references/host.md) 比较预先推导的参数，核对首个命中项和所选 Kernel 记录。它不执行上传的 Host 源码。没有选路字段的旧数据会显示原来的输入、分块、启动摘要。
+
+## 先看一个输出
+
+在「元素」下切到「内置样例」可继续查看原有的人工记录。[第 2 列的示例](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=1&sample=2) 使用 `dim=0`、FP32、INT64 索引、非原地输出。`out[1,2]` 的元素偏移是 `1 × 512 + 2 = 514`。第 0、2、5、7 行有相同目标行 1，对应值 4、7、9、6。点选 `out[3,2]` 还能看到未命中时保留的 `self[3,2] = 4`。
+
+| 路径 | 示例前提 | 读图重点 |
+| --- | --- | --- |
+| [原版 · 逐点扫描](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=0&sample=2) | 8 × 512 输入，4 × 512 输出，Key 0 | 两核按输出分工。每个位置逐项检查索引，匹配后才读数值。首次命中覆盖 self，结果依次为 11 → 4 → 7 → 9 → 9。 |
+| [优化 · AtomicMax](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=1&sample=2) | 相同形状和输入，Key 1 | 每核处理 2048 个输入。核内得到 7 和 9，按同一 GM 地址原子合并得到 9。两次 SyncAll 分别位于全局初始化和原子合并后。 |
+| [优化 · 含 self](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=2&sample=2) | 仅改变 include_self | 合并后再与 11 比较，得到 11。这个属性改变了语义。 |
+| [优化 · Owner](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=3&sample=2) | 8 × 7 输入，4 × 7 输出，二维索引，Key 0 | 输出按 16 和 12 项切分。绿色掩码先筛行，随后按元素地址过滤。点选输出第 2 行并从列 0 切到列 2，可见偏移 14 归核 0，偏移 16 归核 1。 |
+| [优化 · Row Owner](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=4&sample=2) | 7 列，8 个行索引，Key 12 | 全部列共享一个行号。单核搬入候选整行，首次命中复制，再次命中用 Vector 逐通道比较与选择。 |
+
+原版和默认优化路径可在同一输入上核对结果。后两条路径通过改动列宽或索引布局触发，展示 Host 分派的差异。四列窗口保留对应列的全部贡献。示例假设有 2 个可用 AIV、每核 192 KiB UB，实际参与核数取决于分派结果。数值示例仅涉及有限输入。Atomic 主要展示数值通路，状态、零值编码与特殊值处理在源代码中另有缓冲和合并。
+
+[Add 内置样例](https://butiandetang.cloud/foolish-ascendc/?op=add&run=0) 保留 1、2、3 核的切分示例。切换核数时保留追踪下标。对 `N=8` 和 `B=3`，各核长度是 3、3、2，下标 2 经 Vector 得到 `7 + 5 = 12`。
+
+## 播放与定位
+
+- 同一条指令内，各个数按记录中的行顺序错开出发。数值经过 L2 时点亮对应缓存格，到达 UB、寄存器或 GM 时更新目标格和占用数。向量输入、运算结果、回传也逐项显示。底栏「已到」统计当前核这组数中已经到达目标的个数。多核仍可同时到达。
+- 回放先按原始指令边界解析读取和写入依赖，再在每组指令内部安排动画。后一个数在前一个数走完四分之一行程时出发，最后一个数在原定结束时刻落格。这个间距只用于讲解，不能据此推断硬件逐元素执行次序、吞吐或延迟。
+- 核标题上的短算式、图中的运算符和底部公式读取同一条读写记录。蓝色标记对应底栏正在解释的操作。并行时优先展示与所选输出有关的一条，其他核保留各自的短算式。右上角「全程」显示最终输出的完整表达式。
+- 例如默认样例的核 0 会先按 `index[2] = 1` 找到 `partial[1]`，再用旧值 4 和 `src[2]` 的 7 算出 `max(4, 7) = 7`。核 1 的 `max(9, 6) = 9` 标明「保留 9」。GM 合并结束后，底栏展示该地址最后一次合并 `max(7, 9) = 9`。寻址和条件读取单独列在算式前。
+- 点击核标题里的算式、图上的符号、汇聚线或底栏运算符，会暂停在对应操作完成时。悬停底栏数值可在图中查看地址，反向悬停格子也会标出公式中的对应项。旧值按读取时的记录展示，格子里的数随写入更新。点击「重放此条」会慢放这一段并自动暂停，同时发生的其他核活动仍可见。
+- 元素总览会保留各核主计算的结果，GM 显示最终输出，因此能同时看到写回前后的不同数值。回放期间局部缓冲按时间更新，重新使用同一位置会覆盖旧值。悬停数值可查看对应地址和计算，悬停底部指令可查看记录中的源码位置。
+- 点击倍速两侧的箭头逐档减速或加速，点击中间数字循环切换。用 Tab 聚焦倍速控件时也可以按 `←` 或 `→` 调速。默认 1×，可选 0.25×、0.5×、1×、1.5×、2×，数据块模式另有 4×、8×。数据块和元素模式分别记住本次打开页面时选用的倍速。
+- 焦点在画布或进度条时，按住 `←` 或 `→` 以 0.5× 倒退或前进，松开暂停。这个临时速度独立于播放倍速。按 `Ctrl + ← / →` 跳到上一个或下一个阶段分界点。每次按下只跳一次，连续轻按普通方向键仍按半速移动。
+- `Shift + ← / →` 可逐条检查判断、单个数的写入和跳过分支。暂停时，尚未到达的数停在途中。也可打开「逐条」后用页面上的前后按钮。空格播放或暂停，上下键切换追踪目标，Home 返回总览，End 定位到结束。下拉选择器获得焦点时使用其原生按键。
+- 拖动时间轴回看，点击阶段直接定位。「↻ Tiling」会重放切分。数据块模式下，若所选核无法完整显示，进入 Kernel 时视口下移一次。点「跟随」可开启持续跟随，播放中手动滚动可关闭跟随。动画时间与跨核交错次序只用于讲解。多次复用的缓冲可能按访问次序投影为一组逻辑位置，L2 显示访问值，不推断命中和真实驻留。
+
+## 接入新算子
+
+1. 依据 [ascendc-replay 技能](skills/ascendc-replay/SKILL.md) 阅读给定版本的 Host、Kernel 及相关头文件。选定可复算的输入和输出，遵循 [ascendc-flow/1 协议](skills/ascendc-replay/references/contract.md) 生成纯 JSON。可从 [双路径乘法记录](skills/ascendc-replay/references/example.json) 开始。
+2. 在算子下拉框选「导入本地 JSON…」。文件在浏览器内解析，限 1 MiB，不上传。选「保存元素记录…」可导出当前输出投影，或保存内置样例的整份记录。页面不执行用户代码，尚未接入服务器端源码分析。
+3. 要把记录内置到站点，将文件置入 `web/data/`，在 [catalog.json](web/data/catalog.json) 的 `records` 增加名称和文件名。首条是默认记录，按需加载。无需为算子增加路由、图形模板或脚本。分享链接使用 `?op=文件名去掉扩展名&run=路径序号&sample=样例序号`，序号从 0 开始。
+
+当前版本以 910B 的 AIV 计算为展示范围。一幅图最多 3 个逻辑核，每个缓冲最多 8 个观察位置，保留真实坐标和元素偏移。其他设备、Cube 主路径和更复杂的存储拓扑仍需补充通用硬件布局支持。
+
+## 数据与实现
+
+| 模块 | 职责 |
+| --- | --- |
+| `web/app/library.js`、`controls.js` | 目录、按需加载、文件导入、选择器和时间轨道 |
+| `web/app/explorer.js`、`blocks/session.js`、`blocks/settings.js` | 两种粒度、参数预览、链接与播放位置 |
+| `web/app/blocks/plan.js`、`regions.js`、`traffic.js` | 分核、容量、命中区间和逻辑读写 |
+| `web/app/blocks/tiling.js`、`host-clock.js` | 按调度方案生成分区、Tile、下发字段和可倒放的 Host 过程 |
+| `web/app/blocks/tiling-art.js`、`tiling-view.js` | 绘制容量、按真实长度切分、分核与局部刻度，关联 GM 和 Kernel 跳转 |
+| `web/app/blocks/loop.js`、`round.js` | 由最终写回所在的循环层推导读写关系，定位和重放单核的一轮 |
+| `web/app/blocks/storage.js`、`ub-art.js`、`ub-view.js` | 还原瞬时有效缓冲，绘制容量和在途、驻留、写回状态 |
+| `web/app/blocks/identities.js`、`legend-links.js`、`legend.js`、`legend-layout.js` | 从地址和循环范围推导图中身份，关联显示、锁定和排列右侧图例 |
+| `web/app/blocks/window.js`、`probe.js` | 按地址定位，生成当前块的元素投影 |
+| `web/app/blocks/program.js`、`schedule.js`、`playback.js` | 解释循环体，按各核播放位置计算当前动作，控制阶段与全程进度 |
+| `web/app/blocks/work-clock.js`、`comparison.js` | 按已完成的搬运累计字节，反查同等读写额度下各策略的输出进度 |
+| `web/app/blocks/gm-grid.js`、`gm-state.js`、`gm-view.js` | 将地址映射为块和格子，计算全核状态，显示读写与归约进度 |
+| `web/app/blocks/memory.js`、`diagram.js`、`animation.js`、`view.js` | 固定的组件和核位、GM 面板、移动块与操作说明 |
+| `web/app/dispatch.js`、`host.js` | 对照事实检查有序分支，绘制固定 Host 图，控制候选样例和逐项回放 |
+| `web/app/execution.js` | 验证记录，按指令确定读写依赖，为每个数分配独立的显示时刻 |
+| `web/app/provenance.js` | 反查输入、索引、掩码和核间写入，生成当前算式 |
+| `web/app/operations.js`、`operation-ui.js` | 选取同一次读写，生成带地址的操作数、计算符和写入效果，联动图形与底栏 |
+| `web/app/architecture.js`、`inactive.js` | 组件清单、使用状态和未参与组件图形 |
+| `web/app/grid.js`、`layout.js` | 计算容量余量、固定槽位和硬件端口，给搬运与点击追踪提供同一套位置 |
+| `web/app/diagram.js`、`svg.js` | 分别绘制空白网格与数值层，展示计算依赖和活动路径 |
+| `web/app/motion.js`、`view.js`、`main.js` | 动态数值、访问历史、回放、跟随与全屏 |
+
+源码位置相对 `data/scatter_reduce_a2/`。原版重点见 `original/op_kernel/scatter_reduce.cpp` 第 37–86 行。优化版分派见 `optimized/op_host/scatter_reduce_policy.h` 第 81–140 行，元素分块和跨核合并见 `optimized/op_kernel/scatter_reduce.cpp` 第 77–185、246–501 行，整行路径见 `optimized/op_kernel/scatter_reduce_row_owner.h` 第 48–168 行。标量读取的示意依据昇腾的 [GetValue 接口说明](https://www.hiascend.com/doc_center/source/zh/CANNCommunityEdition/82RC1alpha001/API/ascendcopapi/atlasascendc_api_07_00026.html)和[数据缓存说明](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/83RC1/opdevg/Ascendcopdevg/atlas_ascendc_10_00031.html)。
+
+## 发布
+
+现有 Nginx 直接提供 `web/`。`ops/release.py` 检查静态文件、目录和记录头，复制到新的版本目录，再原子切换 `/var/www/foolish-ascendc` 软链接。保留原版本，不用构建或重启服务。`archive/desktop-v1` 和 `archive/add-component-v2` 保存旧实现，不会随站点发布。

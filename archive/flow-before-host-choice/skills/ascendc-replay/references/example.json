@@ -1,0 +1,38 @@
+{
+  "schema": "ascendc-flow/1",
+  "name": "MulDemo",
+  "focus": 0,
+  "tensors": [
+    {"id":"a","values":[3,5],"detail":"FP32 · 8 项中取 2 项","color":"cyan"},
+    {"id":"b","values":[4,-1],"detail":"FP32 · 8 项中取 2 项","color":"violet"},
+    {"id":"z","size":2,"detail":"FP32 · 8 项中取 2 项","color":"gold","output":true}
+  ],
+  "runs": [{
+    "label": "单核",
+    "meta": "FP32 · 示例数据",
+    "expression": "z[i] = a[i] × b[i]",
+    "hint": "投影 8 个元素中的前两项，点选输出可追踪两路输入。",
+    "host": [["Host","N = 8"],["Tiling","单块处理 8 项"],["SetBlockDim(1)","每路 32 B"]],
+    "cores": [{
+      "note": "offset 0 · len 8",
+      "banks": [
+        {"id":"pa","size":2,"color":"cyan"},
+        {"id":"pb","size":2,"color":"violet"},
+        {"id":"pc","size":2,"color":"gold"}
+      ]
+    }],
+    "steps": [
+      {"name":"切分","ms":1800,"code":"SetBlockDim(1)","note":"单核处理一块。"},
+      {"name":"搬入","ms":2600,"code":"DataCopy","note":"将两路输入依次搬入 UB。","events":[
+        {"core":0,"time":[0,50],"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"pa:0","read":["a:0"]},{"to":"pa:1","read":["a:1"]}]},
+        {"core":0,"time":[50,100],"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"pb:0","read":["b:0"]},{"to":"pb:1","read":["b:1"]}]}
+      ]},
+      {"name":"乘法","ms":2400,"code":"Mul","note":"同一位置的两个数相乘。","events":[
+        {"core":0,"via":["ub","vector","ub"],"op":"×","rows":[{"to":"pc:0","read":["pa:0","pb:0"]},{"to":"pc:1","read":["pa:1","pb:1"]}]}
+      ]},
+      {"name":"写回","ms":2100,"code":"DataCopy","note":"输出前两项应为 12、−5。","events":[
+        {"core":0,"via":["ub","mte3","l2","gm"],"op":"copy","rows":[{"to":"z:0","read":["pc:0"]},{"to":"z:1","read":["pc:1"]}]}
+      ]}
+    ]
+  }]
+}

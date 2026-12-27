@@ -1,0 +1,72 @@
+/* Desktop only. A stable tensor grid takes precedence over compressing cells. */
+@media (max-width:1390px) {
+  :root{--gutter:26px}
+  .workspace{grid-template-columns:minmax(0,1fr) 330px}
+  #inspector{padding:17px}
+  .inspect-body h2{font-size:19px}
+  .explanation{font-size:13.5px}
+  .canvas{padding:4px 8px}
+  .side-actions,.actions{gap:6px}
+  .topin{gap:43px}
+  nav{gap:25px}
+  #toolbar{gap:12px}
+  .switches{gap:16px}
+  .paths button{padding:12px 11px 14px}
+  .paths>span{margin-left:6px;padding-left:16px}
+  .hero{padding:21px 0 18px}
+  .cost-grid{gap:16px}
+  .plan-pair{padding:17px}
+  .plan:first-child{padding-right:14px}
+  .plan+.plan{padding-left:14px}
+  .plan .facts dd{font-size:12px}
+  .mask-legend{gap:12px}
+}
+@media (max-width:1200px) {
+  :root{--gutter:20px}
+  .topin{gap:30px}
+  nav{gap:19px}
+  .side-actions .ghost{padding-left:7px;padding-right:7px}
+  .workspace{grid-template-columns:minmax(0,1fr) 314px;gap:12px}
+  .hero h1{font-size:30px}
+  .paths button{padding:10px 9px 12px;font-size:13px}
+  .paths{gap:3px}
+  .paths>span{padding-left:12px}
+  .switches{gap:13px;font-size:12.5px}
+  #inspector{padding:15px}
+  .brief .codetop{padding:9px;font-size:11px}
+  .canvas{padding:3px}
+  .panel-top{padding:0 16px}
+  .facts dd,.facts dt{font-size:12px}
+  .plan .text-btn .icon{display:none}
+  .plan .text-btn{font-size:11px}
+  .plan h2{font-size:14px;gap:4px}
+  .plan .tag{padding:3px 5px}
+  .check-item{font-size:12px;gap:7px}
+  .check-item b{font-size:12px}
+  .plan .facts div{flex-wrap:wrap;gap:3px}
+  .mask-legend{flex-wrap:wrap}
+  .compare-row{gap:12px}
+  .cost-grid{grid-template-columns:1fr 1fr;gap:16px 30px}
+  #planner{gap:9px}
+  .minis{flex-wrap:wrap}
+  .pipeline{gap:5px}
+  .pipeline button b{font-size:12px}
+}
+@media (max-height:820px) {
+  .topin{height:56px}
+  .hero{padding:14px 0 12px}
+  h1{font-size:29px}
+  .hero p{margin-top:4px}
+  #toolbar{margin-bottom:12px}
+  .panel-top{min-height:49px}
+  .step-no{margin-bottom:9px}
+  .brief pre{height:104px}
+  #inspector{padding-top:14px;padding-bottom:14px;gap:9px}
+  .inspect-body .facts{margin-top:8px}
+  .inspect-body .facts div{padding:6px 0}
+  .legend{padding-bottom:9px}
+  .chapters{margin-bottom:9px}
+  #transport{padding-top:10px;padding-bottom:10px}
+  .network{max-height:calc(100vh - 430px);min-height:272px}
+  .wide .network{max-height:none}
+}

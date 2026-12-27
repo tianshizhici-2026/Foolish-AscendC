@@ -1,0 +1,93 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Ascend C Replay 1",
+  "description": "单个输入场景下的多版本逻辑回放。运行时另外校验引用、唯一性、矩阵形状和拓扑顺序。",
+  "type": "object",
+  "required": ["schema", "name", "target", "tag", "summary", "sources", "versions"],
+  "properties": {
+    "schema": {"const": "ascendc.replay/1"},
+    "name": {"allOf": [{"$ref": "#/definitions/nonempty"}], "maxLength": 60},
+    "target": {"allOf": [{"$ref": "#/definitions/nonempty"}], "maxLength": 48},
+    "tag": {"allOf": [{"$ref": "#/definitions/nonempty"}], "maxLength": 36},
+    "summary": {"allOf": [{"$ref": "#/definitions/nonempty"}], "maxLength": 300},
+    "sources": {
+      "type": "object", "maxProperties": 256,
+      "propertyNames": {"$ref": "#/definitions/id"},
+      "additionalProperties": {"$ref": "#/definitions/source"}
+    },
+    "versions": {
+      "type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/definitions/version"}
+    }
+  },
+  "definitions": {
+    "nonempty": {"type": "string", "minLength": 1, "pattern": "\\S"},
+    "id": {"type": "string", "pattern": "^[a-zA-Z0-9_.:-]{1,96}$"},
+    "source": {
+      "type": "object", "required": ["file", "start", "lines"],
+      "properties": {
+        "file": {"allOf": [{"$ref": "#/definitions/nonempty"}], "maxLength": 180},
+        "start": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "lines": {
+          "type": "array", "minItems": 1, "maxItems": 60,
+          "items": {"type": "string", "maxLength": 800, "pattern": "^[^\\r\\n]*$"}
+        }
+      }
+    },
+    "version": {
+      "type": "object", "required": ["id", "name", "description", "events"],
+      "properties": {
+        "id": {"$ref": "#/definitions/id"},
+        "name": {"allOf": [{"$ref": "#/definitions/nonempty"}], "maxLength": 72},
+        "description": {"allOf": [{"$ref": "#/definitions/nonempty"}], "maxLength": 500},
+        "events": {
+          "type": "array", "minItems": 1, "maxItems": 192, "items": {"$ref": "#/definitions/event"}
+        }
+      }
+    },
+    "snapshot": {
+      "type": "object", "required": ["label", "space", "values"],
+      "properties": {
+        "valueId": {"$ref": "#/definitions/id", "description": "可选。命名一个唯一生产的逻辑值，用于跨步骤追踪。"},
+        "label": {"allOf": [{"$ref": "#/definitions/nonempty"}], "maxLength": 60},
+        "space": {"allOf": [{"$ref": "#/definitions/nonempty"}], "maxLength": 60},
+        "values": {
+          "type": "array", "minItems": 1, "maxItems": 8,
+          "items": {
+            "type": "array", "minItems": 1, "maxItems": 12,
+            "items": {"type": ["string", "number"], "maxLength": 20}
+          }
+        }
+      }
+    },
+    "snapshots": {
+      "type": "array", "maxItems": 4, "items": {"$ref": "#/definitions/snapshot"}
+    },
+    "event": {
+      "type": "object",
+      "required": ["id","phase","layer","unit","title","body","facts","refs","deps","reads","writes"],
+      "properties": {
+        "id": {"$ref": "#/definitions/id"},
+        "anchor": {"allOf": [{"$ref": "#/definitions/nonempty"}], "maxLength": 120},
+        "core": {"type": ["integer","null"], "minimum": 0, "maximum": 65535},
+        "phase": {"allOf": [{"$ref": "#/definitions/nonempty"}], "maxLength": 48},
+        "layer": {"allOf": [{"$ref": "#/definitions/nonempty"}], "maxLength": 48},
+        "unit": {"allOf": [{"$ref": "#/definitions/nonempty"}], "maxLength": 48},
+        "title": {"allOf": [{"$ref": "#/definitions/nonempty"}], "maxLength": 100},
+        "body": {"allOf": [{"$ref": "#/definitions/nonempty"}], "maxLength": 800},
+        "facts": {
+          "type": "array", "maxItems": 8, "items": {
+            "type":"array", "minItems": 2, "maxItems": 2,
+            "items": [
+              {"allOf":[{"$ref":"#/definitions/nonempty"}], "maxLength":50},
+              {"type":["number","string"], "maxLength":200}
+            ]
+          }
+        },
+        "deps": {"type":"array", "maxItems":64, "items":{"$ref":"#/definitions/id"}},
+        "refs": {"type":"array", "maxItems":8, "items":{"$ref":"#/definitions/id"}},
+        "reads": {"$ref":"#/definitions/snapshots"},
+        "writes": {"$ref":"#/definitions/snapshots"}
+      }
+    }
+  }
+}

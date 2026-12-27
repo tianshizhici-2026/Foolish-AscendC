@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f5f7fb">
+  <meta name="description" content="查看 Ascend C 算子的 Host 选路、核内执行、数据流与版本变化。支持导入可回放的算子数据。">
+  <title>算子工作台 | Foolish AscendC</title>
+  <link rel="icon" href="./mark.svg">
+  <link rel="stylesheet" href="./styles/base.css">
+  <link rel="stylesheet" href="./styles/trace.css">
+  <link rel="stylesheet" href="./styles/analysis.css">
+  <link rel="stylesheet" href="./styles/responsive.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap topin">
+    <a class="brand" href="./" title="返回默认示例"><img src="./mark.svg" width="31" height="31" alt="">Foolish <b>AscendC</b></a>
+    <nav aria-label="主视图">
+      <button data-page="trace"><i data-icon="nodes"></i>执行推演</button>
+      <button data-page="compare"><i data-icon="compare"></i>版本对比</button>
+      <button data-page="routes"><i data-icon="tree"></i><span id="route-name">执行层级</span></button>
+    </nav>
+    <div class="side-actions">
+      <button class="ghost" data-action="library"><i data-icon="layers"></i>算子库</button>
+      <button class="ghost" data-action="export" title="导出标准回放文件"><i data-icon="export"></i>导出回放</button>
+      <button class="ghost" data-action="help" title="使用指南" aria-label="使用指南"><i data-icon="help"></i><span>使用指南</span></button>
+      <button class="bordered" data-action="share" title="复制当前视图链接" aria-label="复制当前视图链接"><i data-icon="link"></i><span>复制链接</span></button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <div class="hero-title"><h1 id="op-name">算子工作台</h1><span class="chip"><i data-icon="chip"></i><span id="op-target"></span></span><span id="op-tag" class="mono tag"></span></div>
+      <p id="summary">载入算子数据…</p>
+    </div>
+    <div class="actions">
+      <div class="inline" id="op-actions"></div>
+      <button class="bordered icon-only" data-action="reset" title="重置视图和输入" aria-label="重置视图和输入"><i data-icon="reset"></i></button>
+    </div>
+  </section>
+  <section id="toolbar" aria-label="执行路径和参数"></section>
+  <section id="trace" class="view" aria-label="执行推演" hidden>
+    <div class="workspace">
+      <article class="panel projection">
+        <div class="panel-top">
+          <div class="inline"><div id="view-tabs"></div><span class="tag" id="focus"></span></div>
+          <div class="inline" id="mode"></div>
+        </div>
+        <div class="canvas" id="canvas"></div>
+        <div class="legend" id="legend"></div>
+        <div id="transport"></div>
+      </article>
+      <aside class="panel" id="inspector" aria-label="当前步骤"></aside>
+    </div>
+    <article id="detail" class="panel below"></article>
+  </section>
+  <section id="compare" class="view" aria-label="版本对比" hidden></section>
+  <section id="routes" class="view" aria-labelledby="route-name" hidden></section>
+  <noscript>本页需要 JavaScript 在浏览器中计算交互结果。请启用后重新加载。</noscript>
+  <p id="problem" role="alert" hidden></p>
+  <footer><span><i data-icon="info"></i>逻辑执行推演 · 步骤顺序与播放间隔不代表实测时序。</span><span class="mono">ASCEND C &nbsp; / &nbsp; REPLAY 1</span></footer>
+</main>
+<dialog id="modal" aria-labelledby="modal-title"></dialog>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<script type="module" src="./app/main.js"></script>
+</body>
+</html>

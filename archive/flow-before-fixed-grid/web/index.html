@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>Ascend 910B · 算子数据流</title>
+  <link rel="icon" href="./mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles/base.css">
+  <link rel="stylesheet" href="./styles/diagram.css">
+  <script type="module" src="./app/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="identity">
+      <img src="./mark.svg" width="32" height="32" alt="">
+      <h1>Ascend 910B</h1>
+      <span class="slash">/</span>
+      <select id="operator" aria-label="切换算子或导入数据" title="切换算子或导入 JSON 记录" disabled></select>
+      <input type="file" id="local-file" accept=".json,application/json" hidden>
+      <span class="metadata" id="metadata"></span>
+    </div>
+    <div class="core-picker" id="paths"></div>
+    <div class="core-picker" id="samples" hidden></div>
+    <div class="trace">
+      <span class="trace-hint" id="trace-owner"></span>
+      <output id="formula" aria-label="当前元素的计算"></output>
+    </div>
+    <button id="fullscreen" class="icon expand" type="button" aria-label="全屏" title="全屏">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path class="enter" d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>
+        <path class="exit" d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5"/>
+      </svg>
+    </button>
+  </header>
+
+  <main id="viewport" aria-label="从 Host 分核到写回 GM 的连续数据流">
+    <div id="notice" role="alert" hidden></div>
+    <div class="stage">
+      <svg id="flow" role="img" aria-labelledby="flow-title flow-description"
+           xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet">
+        <title id="flow-title">Ascend 910B 硬件数据流</title>
+        <desc id="flow-description"></desc>
+        <g id="drawing"></g>
+      </svg>
+      <noscript>请开启 JavaScript 以查看算子数据流。</noscript>
+    </div>
+  </main>
+
+  <footer>
+    <div class="transport">
+      <div class="buttons">
+        <button class="icon" id="reset" type="button" aria-label="回到全流程总览" title="全流程总览 · Home">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 10a8.5 8.5 0 1 1 1.8 7.4M3.5 4.5V10H9"/></svg>
+        </button>
+        <button class="icon" id="prev" type="button" title="上一步 · ←" aria-label="上一步">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14"/><path class="solid" d="M19 5 8 12l11 7z"/></svg>
+        </button>
+        <button class="icon play" id="toggle" type="button" title="播放全程 · 空格" aria-label="播放全程">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path class="solid start" d="M7 4.5v15L20 12z"/>
+            <path class="solid stop" d="M6 5h4v14H6zM14 5h4v14h-4z"/>
+          </svg>
+        </button>
+        <button class="icon" id="next" type="button" title="下一步 · →" aria-label="下一步">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v14"/><path class="solid" d="M5 5v14l11-7z"/></svg>
+        </button>
+      </div>
+
+      <div class="sequence">
+        <div id="steps" aria-label="跳至步骤完成时"></div>
+        <div class="rail">
+          <div id="progress"></div>
+          <input id="seek" type="range" min="0" step="1" value="0" aria-label="拖动查看过程">
+        </div>
+      </div>
+      <div class="preferences">
+        <button id="fine" type="button" aria-pressed="false" title="前后跳转按单次读写定位 · Shift + ← / →">逐条</button>
+        <button id="follow" type="button" aria-pressed="true" title="自动跟随数据滚动">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v5m10 5h-5m-5 10v-5M2 12h5"/><circle cx="12" cy="12" r="1"/></svg>
+          跟随
+        </button>
+        <button id="speed" class="speed" type="button" title="切换播放速度">1×</button>
+      </div>
+    </div>
+    <div class="status">
+      <svg class="code-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 7-5 5 5 5M18 7l5 5-5 5M14 4l-4 16"/></svg>
+      <code id="instruction"></code>
+      <span id="barrier" hidden></span>
+      <span id="caption" aria-live="polite"></span>
+      <span class="note">逻辑回放 · L2 仅示意访问，不推断命中</span>
+    </div>
+  </footer>
+</body>
+</html>

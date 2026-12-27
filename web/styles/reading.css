@@ -1,0 +1,184 @@
+/* The block player has one live explanation and one transport row. */
+#target-toggle,#trace-toggle,#inspect-step { display:none; }
+body[data-mode=blocks] {
+  --controls-height:clamp(112px,13.4vh,140px);
+  --bottom-size:calc(var(--controls-height) + var(--compare-size,0px));
+}
+body[data-mode=blocks] footer {grid-template-rows:clamp(48px,5.5vh,60px) 1fr}
+body[data-mode=blocks].comparing footer {grid-template-rows:var(--compare-size) clamp(48px,5.5vh,60px) 1fr}
+body[data-mode=blocks] :is(footer .status,#block-shape,.compare-total,.budget-amount,#op-effect) {display:none}
+body[data-mode=blocks] #op-expression {flex:1;min-width:0;color:#314d6f;font-weight:530}
+body[data-mode=blocks] #op-phase {margin-left:0}
+body[data-mode=blocks] :is(#target-toggle,#trace-toggle,#inspect-step) {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:5px;
+  height:31px;
+  padding:0 9px;
+  border:1px solid #d4deeb;
+  border-radius:7px;
+  background:white;
+  color:#3b587c;
+  font-size:14px;
+  font-weight:560;
+  flex:none;
+}
+body[data-mode=blocks] #target-toggle {margin-left:auto}
+body[data-mode=blocks] #target-fields {margin-left:0}
+body[data-mode=blocks] #target-toggle[aria-expanded=false]+#target-fields {display:none}
+body[data-mode=blocks] #trace-toggle svg {width:17px;height:17px}
+body[data-mode=blocks] :is(#target-toggle,#trace-toggle,#inspect-step):is([aria-pressed=true],[aria-expanded=true],:hover) {
+  color:#1d56af;
+  border-color:#bdd3f2;
+  background:#edf4ff;
+}
+body[data-mode=blocks] #block-tools {gap:clamp(8px,1.05vw,19px)}
+body[data-mode=blocks] #target-fields label {display:none}
+body[data-mode=blocks] .budget-label {cursor:pointer;border-radius:5px;padding:2px 6px 2px 0}
+body[data-mode=blocks] .budget-label:hover {color:#144eae;background:#eef4fc}
+@media (max-width:1390px) {
+  body[data-mode=blocks] #block-tools {gap:8px;padding-inline:15px}
+  body[data-mode=blocks] #block-tools .tool {gap:5px}
+  body[data-mode=blocks] #block-path {min-width:0;padding-right:7px}
+  body[data-mode=blocks] :is(#target-toggle,#trace-toggle,#inspect-step) {padding-inline:7px;font-size:13px}
+}
+@media (max-width:1200px) {
+  body[data-mode=blocks] #block-tools:has(#target-toggle[aria-expanded=true]) #block-path {display:none}
+}
+
+/* The legend is anchored. A preview sits below it, a pinned inspector
+   has the full height of the same rail, without moving the SVG. */
+#block-legend {--row:31px;--section:11px;--pad:13px}
+.reading-switch {display:flex;gap:3px;background:#edf2f8;border-radius:8px;padding:3px}
+.reading-switch button {color:#59708d;font-size:14px;font-weight:580;border-radius:6px;height:27px;padding:0 13px}
+.reading-switch button[aria-pressed=true] {background:#fff;color:#164ea6;box-shadow:0 1px 3px #2a487422}
+#block-legend .legend-heading {padding-bottom:5px}
+#block-legend .legend-hint {margin:0 0 5px}
+#block-legend .legend-range {display:none}
+#block-legend .legend-ref {padding-block:4px;column-gap:7px}
+#block-legend .legend-round {min-height:27px}
+#block-legend .legend-code {font-size:13px}
+#block-legend .legend-caption {font-size:13px}
+#legend-states {display:grid;grid-template-columns:1fr 1fr;gap:1px}
+#block-legend .legend-state {gap:6px;font-size:12.5px;white-space:nowrap;padding-inline:3px;min-height:28px}
+#block-legend .legend-icon {width:20px;height:18px;border-radius:4px}
+#block-legend .legend-amount {display:none}
+#block-legend .legend-icon svg {width:13px;height:13px}
+#block-legend .legend-state:disabled {color:#5e728b}
+#block-legend .legend-state:disabled .legend-icon {opacity:.9}
+#workbench {--trace-plan:#344fff;--trace-read:#00969e;--trace-write:#f35408}
+.trace-key {display:flex;align-items:center;justify-content:space-between;gap:3px;font-size:12px;color:#476484;white-space:nowrap}
+.trace-key[hidden] {display:none}
+.trace-key span {display:flex;align-items:center;gap:4px}
+.trace-key i {display:inline-block;width:16px;border-top:2.5px solid currentColor;color:var(--trace-read);position:relative}
+.trace-key i:after {content:'';position:absolute;right:-1px;top:-5px;border:4px solid transparent;border-left:6px solid currentColor;border-right:none}
+.trace-key .plan-key {border-top-style:dashed;color:var(--trace-plan)}
+.trace-key .write-key {color:var(--trace-write)}
+#inspector {overflow-wrap:anywhere}
+#inspector[hidden],#legend-body[hidden] {display:none}
+#block-legend:not(.inspecting) #inspector {margin-top:10px;border-top:1px solid #dce5f1;padding-top:9px}
+#block-legend:not(.inspecting) .inspect-select {display:none}
+.inspect-select {display:flex;align-items:center;gap:5px;padding:4px 0 10px}
+#inspect-kind {min-width:0;flex:1;font-size:13px;padding:5px 24px 5px 8px;color:#205295}
+#inspect-clear {flex:none;font-size:12.5px;color:#335a8d;padding:3px 2px}
+#inspect-clear:hover {color:#1548a3}
+.inspect-title {font-size:15px;font-weight:660;color:#203f65;margin:2px 0 6px}
+.inspect-note {margin:5px 0;color:#4c6687;font-size:13px;line-height:1.58}
+.inspect-metrics {margin:7px 0 0;font-size:13px}
+.inspect-row {display:flex;gap:4px 10px;flex-wrap:wrap;justify-content:space-between;align-items:baseline;padding:6px 0;border-bottom:1px solid #edf1f7}
+.inspect-row dt {color:#627894;max-width:100%}
+.inspect-row dd {color:#224972;margin:0;max-width:100%;font-variant-numeric:tabular-nums;font-weight:570;user-select:text}
+.inspect-row.wide {display:block}
+.inspect-row.wide dd {margin-top:2px}
+.inspect-source {margin:9px 0 0;padding:8px;background:#f5f8fc;border-radius:6px;color:#506784;font:12px/1.5 var(--mono);user-select:text}
+.inspect-source+.inspect-source {margin-top:4px}
+#block-legend:not(.inspecting) .inspect-note {font-size:12.5px}
+#block-legend:not(.inspecting) .inspect-row {padding:3px 0}
+@container workbench (max-height:630px) {
+  #block-legend {--row:28px;--section:7px;--pad:11px}
+  #block-legend .legend-ref {padding-block:2px}
+  #block-legend .legend-hint {margin-bottom:1px}
+  #block-legend .legend-state {min-height:25px}
+  #block-legend #legend-rule {font-size:12px;margin-bottom:0}
+  #block-legend .legend-line {margin-bottom:3px}
+}
+
+/* Direct links sit over the hardware while paused. White borders separate
+   crossings. The moving strokes are independent of the simulation clock. */
+#flow .pause-links {pointer-events:none;fill:none;stroke-linecap:round;stroke-linejoin:round}
+#flow .pause-relation {--route:var(--trace-plan)}
+#flow .pause-read {--route:var(--trace-read)}
+#flow .pause-write {--route:var(--trace-write)}
+#flow .pause-halo {stroke:#fff;stroke-opacity:.94;stroke-width:7.6}
+#flow .pause-line {stroke:var(--route);stroke-width:3.6}
+#flow .pause-relation .pause-line {stroke-dasharray:10 7}
+#flow .pause-pulses {stroke:var(--route)}
+#flow .pulse-aura {stroke-width:16;stroke-opacity:.23}
+#flow .pulse-ring {stroke-width:9}
+#flow .pulse-light {stroke:#fff;stroke-width:3.8}
+#flow :is(.pause-start,.pause-tip) {stroke:#fff;stroke-width:3.5;paint-order:stroke fill;fill:var(--route)}
+#flow .tracing .b-trail {visibility:hidden}
+#flow [data-traced] :is(.gm-face,.round-span-bg,.round-tile-bg,.tl-bin-face,.tl-piece-bg) {stroke:#3266b3;stroke-width:2.1}
+#flow .tl-bin[data-traced] {opacity:1}
+#flow .tl-piece[data-traced] .tl-piece-no,#flow .gm-cell[data-traced] .gm-number {visibility:visible!important}
+#flow .gm-cell.done[data-traced]:has(.gm-number) .gm-check {display:none}
+#flow .gm-cell.writing[data-traced] .gm-face {stroke:#ba5c16}
+#flow .gm-cell.compute[data-traced] .gm-face {stroke:#143fb3;stroke-width:2.7}
+@media(prefers-reduced-motion:no-preference) {
+  #flow .pause-relation .pause-line {--shift:-17px;animation:reading-flow .56s linear infinite}
+  #flow .pause-pulses {animation:reading-flow var(--period) linear -.27s infinite}
+}
+@media(prefers-reduced-motion:reduce) {
+  #flow .pause-pulses {display:none}
+}
+@keyframes reading-flow {from{stroke-dashoffset:0} to{stroke-dashoffset:var(--shift)}}
+
+/* Keep the architecture present. Contrast follows the command, while all
+   concurrently executing lanes and all committed GM cells stay readable. */
+#flow .host-pixel {fill:var(--tone);fill-opacity:.66}
+#flow .host-tensor .host-port {fill:var(--tone);font:650 16.5px var(--mono)}
+#flow .host-resource {fill:#f1f6fc;stroke:#c5d6eb;stroke-width:1.5}
+#flow .host-resource-name {fill:#435e80;font-size:16.5px;font-weight:565}
+#flow .host-p {fill:#d8e8ff;stroke:#8aafea}
+#flow .host-t {fill:#d6f1ef;stroke:#75bdba}
+#flow .host-code {fill:#284f81;font:700 20px var(--mono)}
+#flow .host-wait {display:none;fill:#647993;font-size:17px}
+#flow .stage-launch.waiting :is(.host-p,.host-t,.host-code,.host-resource-name) {display:none}
+#flow .stage-launch.waiting .host-wait {display:inline}
+#flow .block-map:is([data-stage=api],[data-stage=host]) :is(.tl-board,.round-flow,.b-device):not(:hover,:focus-within),
+#flow .block-map[data-stage=tiling] :is(.api-flow,.round-flow,.b-device):not(:hover,:focus-within) {opacity:.58}
+#flow .block-map[data-stage=api] .host-flow:not(:hover,:focus-within),
+#flow .block-map:is([data-stage=tiling],[data-stage=launch]) .host-flow:not(:hover,:focus-within) .stage-resources {opacity:.72}
+#flow .block-map:is([data-stage=load],[data-stage=compute],[data-stage=write],[data-stage=sync]) :is(.api-flow,.host-flow):not(:hover,:focus-within) {opacity:.67}
+#flow .block-map:is([data-stage=load],[data-stage=compute],[data-stage=write],[data-stage=sync]) .tl-limit:not(:hover,:focus-within) {opacity:.72}
+#flow .block-map[data-stage=tiling] .tl-deck {stroke:#7aa5e4;stroke-width:2}
+#flow .block-map[data-stage=launch] .stage-launch .control-body {stroke:#359e85;stroke-width:2.5}
+#flow .block-map[data-stage=compute] .b-gate:not(.b-active,.muted,:hover,:focus-visible) {opacity:.67}
+#flow .block-map:is([data-stage=load],[data-stage=write]) .b-engine:not(.b-active,.b-sync,:hover,:focus-visible) .b-circuit {stroke:#cfdaea}
+#flow .block-map .b-gate.b-active[data-unit=mte2] .engine {fill:#e5f7f8;stroke:#168693}
+#flow .block-map .b-gate.b-active[data-unit=mte3] .engine {fill:#fff1df;stroke:#ca681f}
+#flow .block-map .b-loading .b-in .b-wire {stroke:#0c8491}
+#flow .block-map .b-loading .b-in .b-tip {fill:#0c8491}
+#flow .block-map .b-writing .b-out .b-wire {stroke:#c86419}
+#flow .block-map .b-writing .b-out .b-tip {fill:#c86419}
+#flow .block-map.complete .gm-complete {fill:#087452;font-weight:730}
+#flow .gm-mini {fill:#12684f;font:600 15px var(--mono)}
+.legend-docked #flow .gm-mini,#flow .unplanned :is(.gm-mini,.gm-progress) {display:none}
+#flow .trace-surface {fill:transparent}
+#flow .block-map [data-inspect]:not(.muted,.vacant,.b-core) {cursor:pointer}
+#flow .block-map [data-inspect]:focus-visible {outline:2px solid #2c66c5;outline-offset:2px}
+#flow .block-map .host-box:is(:hover,:focus-visible) .control-body,
+#flow .block-map .gm-bank:hover .b-bank-bg,
+#flow .block-map .b-ub:is(:hover,:focus-visible)>.body,
+#flow .block-map .b-ledger:hover>.body,
+#flow .block-map .b-port:is(:hover,:focus-visible)>.b-cache {stroke:#6a96d0;stroke-width:2}
+#flow .block-map .tl-limit:hover .tl-result {fill:#144cab;text-decoration:underline}
+#flow .b-core-label[data-traced] .b-core-hit {stroke:#749bd2;stroke-width:1.6}
+#flow .gm-parent[data-traced] .gm-parent-bg {stroke:#5276ab;stroke-width:1.9}
+#flow .ub-result[data-traced] .ub-result-bg,#flow .ub-feed[data-traced] .ub-feed-bg {stroke:#147f92;stroke-width:2}
+#flow .tracing .b-leg {opacity:.35}
+#flow .block-map.tracing .b-engine.b-active .b-chip {stroke:#144ebc;stroke-width:2}
+@media(prefers-reduced-motion:no-preference) {
+  #flow .block-map :is(.api-flow,.host-flow,.tl-board,.tl-limit,.round-flow,.b-device) {transition:opacity .14s ease}
+}

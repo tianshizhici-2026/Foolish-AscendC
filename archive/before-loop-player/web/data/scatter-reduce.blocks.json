@@ -1,0 +1,62 @@
+{
+  "schema": "ascendc-blocks/1",
+  "axis": "indexed",
+  "op": "max",
+  "types": {"FP32":4, "FP16":2, "BF16":2},
+  "indexBytes": 8,
+  "alignment": 32,
+  "ports": [
+    ["self", "self", "output", "slate"],
+    ["index", "index", "indices", "violet"],
+    ["src", "src", "input", "cyan"],
+    ["out", "out", "output", "gold"]
+  ],
+  "legend":{"gold":"结果","mint":"状态","cyan":"数据","violet":"索引"},
+  "equivalent":[
+    {"name":"1D","fields":{"rank":1,"broadcast":false}},
+    {"name":"2D","fields":{"rank":2,"broadcast":true}}
+  ],
+  "defaults": {"e":4096, "n":16, "c":512, "type":"FP32", "rank":2, "broadcast":false, "cores":32, "ub":192, "pattern":"uniform", "self":false, "tile":0, "version":"optimized"},
+  "presets": [
+    {"name":"输入分核 · 209 万项", "route":"atomic"},
+    {"name":"输出分块 · 2D 同行同值", "route":"elements", "e":8192, "n":1024, "broadcast":true},
+    {"name":"整行分组 · 1D 等价索引", "route":"rows", "e":8192, "n":1024, "rank":1},
+    {"name":"尾块与多轮分工", "route":"elements", "e":4103, "n":2061, "c":255, "cores":8, "pattern":"cluster"},
+    {"name":"单行热点 · 行筛选", "route":"rows", "e":32768, "n":1024, "rank":1, "pattern":"single"},
+    {"name":"小规模 · 逐点扫描", "route":"point", "e":8, "n":4, "c":512, "cores":2, "version":"original"},
+    {"name":"十亿项 · 索引范围回退", "route":"elements", "e":2097152}
+  ],
+  "versions": [
+    {"id":"original", "name":"原版", "rank":2, "type":"FP32", "allowSelf":false, "reserve":0},
+    {"id":"optimized", "name":"优化版", "allowSelf":true, "reserve":8192}
+  ],
+  "strategies": {
+    "point": {
+      "split":"scan", "keys":[0], "tile":256, "multiple":8, "owner":"输出", "unit":"项",
+      "buffers":[["输出暂存","gold","tile","value"]],
+      "summary":"输出独占。逐位置扫描同列的全部索引，命中时才读 src。",
+      "source":"original/op_kernel/scatter_reduce.cpp:37–86"
+    },
+    "atomic": {
+      "split":"partial", "keys":[1,4,5], "tile":2048, "multiple":64, "owner":"输入", "unit":"项",
+      "fact":"atomicBytes", "auxBytes":8,
+      "buffers":[["局部结果","gold","output","value"],["状态与零值","mint","output",4,2],["索引","violet","tile",8],["源数据","cyan","tile","value"]],
+      "summary":"输入独占。每核保留完整输出的局部副本，整片合并后按输出分工收尾。",
+      "source":"optimized/op_kernel/scatter_reduce.cpp:214–501"
+    },
+    "rows": {
+      "split":"rows", "keys":[12,13,14], "tile":1024, "multiple":64, "owner":"输出行", "unit":"行",
+      "fact":"rowBytes", "vectorWidth":64,
+      "buffers":[["整行累加","gold","matrix","value"],["行状态","mint","chunk",4],["源行","cyan","stride","value"],["格式转换","cyan","stride",4,2,"half"],["比较掩码","mint","stride",0.125,3],["行索引","violet","tile",8],["索引筛选","violet","tile",4,3],["筛选掩码","mint","tile",0.125,2]],
+      "summary":"输出行独占。先筛选行号，命中后才搬入源行。UB 中每行按 64 项补齐。",
+      "source":"optimized/op_kernel/scatter_reduce_row_owner.h:21–113"
+    },
+    "elements": {
+      "split":"sweep", "keys":[0,2,3], "tile":2048, "multiple":64, "owner":"输出", "unit":"项",
+      "fact":"elementBytes",
+      "buffers":[["输出累加","gold","chunk","value"],["命中状态","mint","chunk",4],["索引","violet","tile",8],["源数据","cyan","tile","value"],["筛选位置","mint","tile",4,3],["掩码","mint","tile",0.25]],
+      "summary":"输出块独占。每个输出块重新遍历全部输入，只更新目标地址落在本块内的项。",
+      "source":"optimized/op_kernel/scatter_reduce.cpp:18–185"
+    }
+  }
+}

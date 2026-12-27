@@ -1,0 +1,36 @@
+// Component types on the operator path. AIV instances are allocated by tiling.
+const inventory = [
+  ['host',   'Host',    'launch'],
+  ['pcie',   'PCIe',    'launch'],
+  ['ts',     'STARS',   'launch'],
+  ['aiv',    'AIV',     'core'],
+  ['icache', 'ICache',  'dispatch'],
+  ['scalar', 'Scalar',  'dispatch'],
+  ['queue',  '指令队列', 'dispatch'],
+  ['gm',     'GM',      'memory'],
+  ['l2',     'L2',      'cache'],
+  ['mte2',   'MTE2',    'transfer'],
+  ['mte3',   'MTE3',    'transfer'],
+  ['ub',     'UB',      'memory'],
+  ['vector', 'Vector',  'compute'],
+  ['aic',    'AIC',     'core'],
+  ['cube',   'CUBE',    'compute'],
+  ['l1',     'L1',      'memory'],
+  ['l0a',    'L0A',     'memory'],
+  ['l0b',    'L0B',     'memory'],
+  ['l0c',    'L0C',     'memory'],
+  ['bt',     'BT',      'memory'],
+  ['fp',     'FP',      'memory'],
+  ['mte1',   'MTE1',    'transfer'],
+  ['fix',    'FIXPIPE', 'transfer'],
+  ['dcache', 'DCACHE',  'cache'],
+  ['aicpu',  'AI CPU',  'processor'],
+  ['ctrl',   'CTRL CPU','processor'],
+  ['sdma',   'SDMA',    'transfer'],
+  ['dvpp',   'DVPP',    'media'],
+  ['hccs',   'HCCS',    'link'],
+  ['roce',   'RoCE',    'link'],
+].map(([id, label, role]) => ({ id, label, role }))
+
+export const hardware = new Map(inventory.map(unit => [unit.id, unit]))
+export const inactive = plan => inventory.filter(unit => !plan.active.has(unit.id))

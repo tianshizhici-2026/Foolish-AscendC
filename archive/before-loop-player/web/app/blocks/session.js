@@ -1,0 +1,79 @@
+import {preset} from './plan.js'
+import {compareVersions} from './settings.js'
+import {inspect,locate} from './window.js'
+
+const pointKeys=['core','round','tile','out']
+const numeric=/^\d+$/
+const positionKey=k=>k==='tile'?'block':k
+const reserved=new Set(['op','mode','run','sample','case','e','n','c','type','rank','cores','ub',
+  'pattern','self','broadcast','tile','version','core','round','block','out'])
+
+export function readLink(model,params) {
+  if (!model) return {mode:'examples'}
+  const legacy=params?.has('run') || params?.has('sample')
+  const mode=['examples','detail','blocks'].includes(params?.get('mode')) ?
+    params.get('mode') : legacy?'examples':'blocks'
+  const id=params?.get('case')
+  const config=preset(model,numeric.test(id)?Number(id)-1:0)
+  for (const [k,v] of Object.entries(model.defaults)) {
+    if (!params?.has(k)) continue
+    const raw=params.get(k)
+    if (typeof v==='number' && numeric.test(raw)) config[k]=Number(raw)
+    else if (typeof v==='boolean' && ['0','1'].includes(raw)) config[k]=raw==='1'
+    else if (typeof v==='string') config[k]=raw
+    else throw Error('链接包含无效参数 '+k)
+  }
+  const point={}
+  for (const k of pointKeys) {
+    const raw=params?.get(positionKey(k))
+    if (numeric.test(raw)) point[k]=Number(raw)
+  }
+  return {config,mode,point}
+}
+export function matchPreset(model,config) {
+  return model.presets.findIndex((_,i)=>{
+    const example=preset(model,i)
+    return Object.keys(model.defaults).every(k=>example[k]===config[k])
+  })
+}
+export function writeLink(href,session) {
+  const {mode,config,model,id,doc,run,sample,context}=session
+  const url=new URL(href)
+  const q=url.searchParams
+  for (const key of reserved) q.delete(key)
+  if (id.startsWith('local:')) return url
+  q.set('op',id)
+  if (mode==='examples') {
+    q.set('run',String(run))
+    if (doc.samples) q.set('sample',String(sample))
+  } else {
+    q.set('mode',mode)
+    const example=matchPreset(model,config)
+    if (example>=0) q.set('case',String(example+1))
+    else for (const [k,def] of Object.entries(model.defaults)) {
+      if (config[k]!==def) q.set(k,typeof def==='boolean'?String(+config[k]):String(config[k]))
+    }
+    for (const k of pointKeys) {
+      const v=context.selection.point[k]
+      if (v || k==='out') q.set(positionKey(k),String(v))
+    }
+  }
+  return url
+}
+
+export function prepare(doc,model,config,point) {
+  const comparison=compareVersions(doc,model,config)
+  const {plan}=comparison
+  // A link carrying only an address seeks its owner, including a tail tile.
+  const requested=point?.out!=null && point?.core==null && point?.tile==null && point?.round==null ?
+    locate(plan,point.out) : point
+  return {...comparison,selection:inspect(plan,requested)}
+}
+export function reconfigure(session,patch) {
+  const {config,context,doc,model}=session
+  const next={...config,...patch}
+  const comparison=compareVersions(doc,model,next)
+  const {selection:{point,local}}=context
+  const spot=locate(comparison.plan,point.out,local.count?local.first:undefined)
+  return {config:next,context:{...comparison,selection:inspect(comparison.plan,spot)}}
+}

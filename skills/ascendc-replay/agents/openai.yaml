@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ascend C 通用执行回放"
+  short_description: "根据多版 Host 和 Kernel 源码生成可导入单页硬件图的执行记录"
+  default_prompt: "使用 $ascendc-replay 把这些 Host 与 Kernel 源码转换成可切换路径的 ascendc-flow/1 JSON，保留输出来源和源码依据。"

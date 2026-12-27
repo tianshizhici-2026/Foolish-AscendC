@@ -1,0 +1,185 @@
+{
+  "schema": "ascendc-flow/1",
+  "name": "MulDemo",
+  "focus": 0,
+  "selector": "输入样例",
+  "hostPolicies": {
+    "copyPlan": [
+      {
+        "id": "aligned",
+        "name": "整块搬运",
+        "method": "直接搬入和写回",
+        "checks": [{"label":"每路字节","left":"$bytes","op":"divisible","right":32}]
+      },
+      {"id":"padded","name":"处理尾块","method":"仅写回有效元素","checks":[]}
+    ]
+  },
+  "runs": [
+    {
+      "label": "8 项",
+      "meta": "FP32 · 示例数据",
+      "expression": "z[i] = a[i] × b[i]",
+      "hint": "教学示例只观察前两项。每路有 32 字节，按 32 字节做搬运选择。",
+      "cores": [
+        {
+          "note": "offset 0 · len 8",
+          "banks": [
+            {"id":"pa","size":2,"color":"cyan"},
+            {"id":"pb","size":2,"color":"violet"},
+            {"id":"pc","size":2,"color":"gold"}
+          ]
+        }
+      ],
+      "steps": [
+        {"name":"切分","ms":3600,"code":"SetBlockDim(1)","note":"单核处理 8 个元素。"},
+        {
+          "name": "搬入",
+          "ms": 2600,
+          "code": "DataCopy",
+          "note": "将两路输入依次搬入 UB。",
+          "events": [
+            {
+              "core": 0,
+              "time": [0,50],
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "rows": [{"to":"pa:0","read":["a:0"]},{"to":"pa:1","read":["a:1"]}]
+            },
+            {
+              "core": 0,
+              "time": [50,100],
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "rows": [{"to":"pb:0","read":["b:0"]},{"to":"pb:1","read":["b:1"]}]
+            }
+          ]
+        },
+        {
+          "name": "乘法",
+          "ms": 2400,
+          "code": "Mul",
+          "note": "同一位置的两个数相乘。",
+          "events": [
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "×",
+              "rows": [{"to":"pc:0","read":["pa:0","pb:0"]},{"to":"pc:1","read":["pa:1","pb:1"]}]
+            }
+          ]
+        },
+        {
+          "name": "写回",
+          "ms": 2100,
+          "code": "DataCopy",
+          "note": "输出前两项应为 12、−5。",
+          "events": [
+            {
+              "core": 0,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "rows": [{"to":"z:0","read":["pc:0"]},{"to":"z:1","read":["pc:1"]}]
+            }
+          ]
+        }
+      ],
+      "tensors": [
+        {"id":"a","values":[3,5],"detail":"FP32 · 8 项中取 2 项","color":"cyan"},
+        {"id":"b","values":[4,-1],"detail":"FP32 · 8 项中取 2 项","color":"violet"},
+        {"id":"z","size":2,"detail":"FP32 · 8 项中取 2 项","color":"gold","output":true}
+      ],
+      "dispatch": {
+        "policy": "copyPlan",
+        "selected": "aligned",
+        "facts": {"n":8,"bytes":32},
+        "inputs": [["元素数","$n"],["类型","FP32"],["每路字节","$bytes"]],
+        "resources": [["可用 AIV",1],["对齐量","32 B"]],
+        "emit": {"blocks":1,"fields":[["有效项","$n"],["每路字节","$bytes"]]},
+        "note": "示例策略按每路长度选择搬运方式，8 项共 32 字节。"
+      }
+    },
+    {
+      "label": "7 项",
+      "meta": "FP32 · 示例数据",
+      "expression": "z[i] = a[i] × b[i]",
+      "hint": "教学示例只观察前两项。每路有 28 字节，按 32 字节做搬运选择。",
+      "cores": [
+        {
+          "note": "offset 0 · len 7",
+          "banks": [
+            {"id":"pa","size":2,"color":"cyan"},
+            {"id":"pb","size":2,"color":"violet"},
+            {"id":"pc","size":2,"color":"gold"}
+          ]
+        }
+      ],
+      "steps": [
+        {"name":"切分","ms":3600,"code":"SetBlockDim(1)","note":"单核处理 7 个元素。"},
+        {
+          "name": "搬入",
+          "ms": 2600,
+          "code": "DataCopyPad",
+          "note": "将两路输入依次搬入 UB。",
+          "events": [
+            {
+              "core": 0,
+              "time": [0,50],
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "rows": [{"to":"pa:0","read":["a:0"]},{"to":"pa:1","read":["a:1"]}]
+            },
+            {
+              "core": 0,
+              "time": [50,100],
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "rows": [{"to":"pb:0","read":["b:0"]},{"to":"pb:1","read":["b:1"]}]
+            }
+          ]
+        },
+        {
+          "name": "乘法",
+          "ms": 2400,
+          "code": "Mul",
+          "note": "同一位置的两个数相乘。",
+          "events": [
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "×",
+              "rows": [{"to":"pc:0","read":["pa:0","pb:0"]},{"to":"pc:1","read":["pa:1","pb:1"]}]
+            }
+          ]
+        },
+        {
+          "name": "写回",
+          "ms": 2100,
+          "code": "DataCopyPad",
+          "note": "只写回 7 个有效元素。前两项应为 12、−5。",
+          "events": [
+            {
+              "core": 0,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "rows": [{"to":"z:0","read":["pc:0"]},{"to":"z:1","read":["pc:1"]}]
+            }
+          ]
+        }
+      ],
+      "tensors": [
+        {"id":"a","values":[3,5],"detail":"FP32 · 7 项中取 2 项","color":"cyan"},
+        {"id":"b","values":[4,-1],"detail":"FP32 · 7 项中取 2 项","color":"violet"},
+        {"id":"z","size":2,"detail":"FP32 · 7 项中取 2 项","color":"gold","output":true}
+      ],
+      "dispatch": {
+        "policy": "copyPlan",
+        "selected": "padded",
+        "facts": {"n":7,"bytes":28},
+        "inputs": [["元素数","$n"],["类型","FP32"],["每路字节","$bytes"]],
+        "resources": [["可用 AIV",1],["对齐量","32 B"]],
+        "emit": {"blocks":1,"fields":[["有效项","$n"],["每路字节","$bytes"]]},
+        "note": "示例策略按每路长度选择搬运方式，7 项共 28 字节。"
+      }
+    }
+  ]
+}

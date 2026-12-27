@@ -1,0 +1,87 @@
+/* Fixed Host graph. Transport and data use the same device drawing. */
+#flow .host-flow {
+  --pass: #087556;
+  --pass-line: #3da886;
+  --miss: #a35a16;
+  --muted-line: #d2dcea;
+}
+#flow .host-box .host-title { font-size: 19px; }
+#flow .host-flow .fact-key { font-size: 15px; fill: #536c87; }
+#flow .host-flow .fact-value { font: 560 16px var(--mono); fill: #253d59; }
+#flow .host-flow .stage-launch .control-body { fill: #f6fbfa; stroke: #b2d7ca; }
+#flow .stage-launch .key-body { fill: #dff3ea; }
+#flow .stage-launch .key-value { fill: var(--pass); font: 650 15px var(--mono); }
+#flow .stage-launch.waiting .key-body,
+#flow .stage-launch.waiting .key-value,
+#flow .stage-launch.waiting .fact-value { visibility: hidden; }
+#flow .stage-launch.waiting .control-body { fill: #fafbfd; stroke: #ccd8e7; }
+#flow .relay-title { font-size: 16px; fill: #304c72; font-weight: 620; }
+#flow .host-flow .branch { --ink-line: #7a95b9; pointer-events: none; }
+#flow .host-flow .branch.hit { --ink-line: var(--pass-line); }
+#flow .host-flow .branch.miss { --ink-line: #cf9156; }
+#flow .host-flow .branch.skip,
+#flow .host-flow .branch.empty,
+#flow .host-flow .branch.future { --ink-line: var(--muted-line); }
+#flow .host-flow .route-line {
+  stroke: var(--ink-line);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  fill: none;
+}
+#flow .host-flow .route-tip { fill: var(--ink-line); }
+#flow .host-flow .branch.hit .route-line { stroke-width: 2.6; }
+#flow .host-flow .branch.empty .route-line { stroke-width: 1.5; stroke-dasharray: 3 3; }
+#flow .host-flow .branch.arriving { --ink-line: #2865bf; }
+#flow .host-flow .branch.arriving .route-line { stroke-width: 3.5; }
+#flow .candidate, #flow .proof-item {
+  --state: #73849b;
+  --surface: #f8fafc;
+  --border: #d7e1ee;
+}
+#flow .candidate.hit, #flow .proof-item.hit {
+  --state: var(--pass);
+  --surface: #ecf9f3;
+  --border: #68b69c;
+}
+#flow .candidate.miss, #flow .proof-item.miss {
+  --state: var(--miss);
+  --surface: #fffbf4;
+  --border: #e9c597;
+}
+#flow .candidate.waiting {
+  --state: #73849b;
+  --surface: #f8fafc;
+  --border: #d7e1ee;
+}
+#flow .candidate.waiting .choice-method { visibility: hidden; }
+#flow .candidate.vacant { opacity: .52; }
+#flow .candidate.vacant .option-body { stroke-dasharray: 5 4; }
+#flow .candidate .option-body,#flow .candidate .fork {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 1.4;
+}
+#flow .candidate .fork-number { fill: var(--state); font: 630 15px var(--mono); }
+#flow .candidate.hit:not(.waiting) .fork { fill: var(--pass); stroke: var(--pass); }
+#flow .candidate.hit:not(.waiting) .fork-number { fill: white; }
+#flow .candidate .choice-name { font-size: 17px; font-weight: 650; fill: var(--state); }
+#flow .candidate .choice-method { font-size: 15px; fill: #516782; }
+#flow .candidate.skip .choice-method { fill: #728297; }
+#flow .candidate .choice-state { font-size: 14px; font-weight: 640; fill: var(--state); }
+#flow .candidate .case-chip { fill: white; stroke: #c8d7ed; stroke-width: 1; }
+#flow .candidate .case-link { fill: #3d6297; font-size: 14px; font-weight: 540; }
+#flow .candidate.available { cursor: pointer; }
+#flow .candidate:focus { outline: none; }
+#flow .candidate.checking .option-body,
+#flow .candidate:focus-visible .option-body,
+#flow .candidate.available:hover .option-body { stroke: #3d72c9; stroke-width: 2; }
+#flow .candidate.available:hover .case-chip { fill: var(--accent); stroke: var(--accent); }
+#flow .candidate.available:hover .case-link { fill: white; }
+#flow .proof-band { fill: #f4f7fb; stroke: #e0e8f2; stroke-width: 1; }
+#flow .proof-label { font-weight: 620; font-size: 16px; fill: #385576; }
+#flow .proof-rule { stroke: #cbd7e6; }
+#flow .proof-item circle { fill: var(--surface); stroke: var(--border); stroke-width: 1.4; }
+#flow .proof-item .proof-symbol { fill: var(--state); font-weight: 680; font-size: 16px; }
+#flow .proof-item .proof-value { fill: var(--state); font: 530 16px var(--mono); }
+#flow .proof-item.current .proof-value { font-weight: 700; }
+#flow .proof-note { font-size: 16px; fill: #455e7b; }

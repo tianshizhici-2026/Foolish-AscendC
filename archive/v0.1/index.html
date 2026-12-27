@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>算子放映室 · Ascend C</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#142e2a;--muted:#526963;--line:#dbe3dd;--green:#006955;--mint:#dcf6dd}
+body{margin:0;color:var(--ink);background:#f4f6f1;font:15px/1.65 system-ui,"PingFang SC",sans-serif}
+header,main{max-width:1190px;margin:auto;padding:0 26px}
+header,.row,nav,.controls,form{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{min-height:79px;justify-content:space-between;border-bottom:1px solid var(--line)}
+.brand{font-size:19px;font-weight:800;letter-spacing:1px}
+.logo{font-size:18px;background:var(--green);color:#cafa84;border-radius:10px;padding:6px 10px;margin-right:9px}
+small,.muted{color:var(--muted);font-size:13px}
+button,input,select,textarea,.btn{font:inherit;color:inherit;border:1px solid var(--line);background:white;padding:8px 13px;border-radius:10px;min-width:0}
+button,.btn,summary,select{cursor:pointer}
+button:hover,.btn:hover,button[aria-pressed=true]{background:var(--mint);border-color:#459275}
+button:disabled{opacity:.43;cursor:default}
+button.primary,.primary:hover{background:var(--green);color:white;border-color:var(--green)}
+header button,header .btn,aside button{font-size:13px}
+main{padding-bottom:45px}
+h1,h2,h3,p{margin:0;overflow-wrap:anywhere}
+h1{font-size:clamp(26px,4vw,38px);letter-spacing:-1px;line-height:1.24;margin:6px 0}
+h2{font-size:23px;line-height:1.45}h3{font-size:16px}
+.intro{padding:28px 0 22px}
+.kicker{font:700 12px/1.5 ui-monospace,monospace;letter-spacing:1.5px;color:var(--green)}
+nav{gap:8px;margin:0 0 16px}
+nav button{display:flex;align-items:center;gap:14px;font-weight:650}
+nav small{font:12px monospace}
+.grid{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(300px,1fr);gap:17px;align-items:start}
+.panel,dialog{background:white;border-radius:18px;border:1px solid var(--line);padding:21px;min-width:0}
+.panel+.panel{margin-top:16px}
+.between{justify-content:space-between}
+.tag{display:inline-block;background:#e7f4ea;color:#14624a;border-radius:6px;padding:3px 9px;font-size:13px;font-weight:600}
+#stage{padding:20px 0 10px;overflow-wrap:anywhere}
+#say{margin-top:6px}
+.board{background:#143a34;color:#edfff4;border-radius:14px;margin:17px 0 5px;padding:20px;overflow:auto}
+.route{display:flex;align-items:center;justify-content:center;gap:15px;font:600 14px/1.6 ui-monospace,monospace;color:#a1edd8}
+.route span{color:#d6f787}
+.numbers{display:grid;gap:7px;width:max-content;min-width:100%;justify-content:center;padding:22px 0 8px}
+.cell{display:grid;place-items:center;border-radius:9px;font:600 clamp(17px,2.4vw,25px)/1.2 ui-monospace,monospace;min-width:48px;padding:12px 6px;background:#31564f}
+.label{font-size:13px;align-self:center;color:#d1e5db;padding-right:5px}
+.result{background:#c2f886;color:#11342b}
+.neg{color:#ffbe99}
+.controls{margin-top:8px;gap:7px}
+.controls input{flex:1;min-width:64px;padding:0;accent-color:var(--green)}
+.controls button{font-size:14px}
+details{margin-top:15px;border-top:1px solid var(--line);padding-top:12px}
+summary{font-size:14px;font-weight:600}
+details p{font-size:14px;margin-top:7px;color:var(--muted)}
+#timeline{display:grid;overflow-x:auto;gap:5px;padding:12px 0;align-items:stretch}
+#timeline button{padding:9px 5px;font-size:13px;border-radius:7px;border-color:transparent;white-space:nowrap;overflow:hidden}
+#timeline .active{outline:2px solid #153b34;outline-offset:-2px;font-weight:700}
+#timeline .same{border:1px dashed var(--ink)}
+#timeline .label{color:var(--muted);white-space:nowrap;position:sticky;left:0;background:white;max-width:125px;overflow:hidden;text-overflow:ellipsis}
+.read{background:#dbeefa}.compute{background:#d6f2df}.write{background:#ffe4c9}.sync,.plan,.unknown{background:#ededf4}
+#compare{background:#fcfcf1}
+#compare p{margin:9px 0;font-size:14px}
+#links button{display:flex;justify-content:space-between;gap:8px;align-items:center;width:100%;margin-top:5px;text-align:left;padding:7px 10px;overflow-wrap:anywhere}
+#links small{text-align:right}
+#messages{max-height:300px;overflow:auto;margin:12px 0;font-size:14px}
+#messages p{background:#f0f5f2;border-radius:10px;padding:10px;margin:6px 0}
+#messages .question{margin-left:18px;background:#deefef}
+form{margin-top:13px;gap:6px}
+form input{flex:1;font-size:14px;width:110px}
+#quick{gap:6px}
+#quick button{padding:5px 9px}
+dialog{width:min(92vw,580px);color:inherit}
+dialog::backdrop{background:#09282388}
+dialog label{display:block;margin:14px 0}
+dialog input,textarea{display:block;width:100%;margin-top:6px}
+#status,#error{color:#993b14;overflow-wrap:anywhere}
+#status:empty{display:none}
+pre{overflow:auto;max-height:210px;background:#f0f5f2;padding:10px}
+@media(max-width:800px){.grid{grid-template-columns:1fr}header,main{padding:12px}.panel{padding:15px}.board{padding:14px}.cell{min-width:40px}nav button{font-size:14px;gap:6px;padding:7px 9px}}
+</style></head>
+<body><header><div class="brand"><span class="logo">▦</span>算子放映室</div>
+<div class="row"><button id="reset">教学示例</button><button id="importBtn">导入 JSON</button><input id="import" type="file" accept=".json" hidden><button id="save">导出 JSON</button><button class="primary" id="upload">分析源码</button></div></header>
+<main><div class="intro"><div class="kicker" id="op"></div><h1 id="goal"></h1><p class="muted" id="sample"></p></div>
+<p role="alert" id="status"></p><nav id="versions"></nav>
+<div class="grid"><div>
+<section class="panel"><div class="row between"><div class="row"><span class="tag" id="tile"></span><small id="path"></small></div><small id="count"></small></div>
+<div id="stage"></div>
+<div class="controls"><button id="prev" aria-label="上一步">←</button><button class="primary" id="play">▶ 播放</button><button id="next" aria-label="下一步">→</button><input type="range" min="0" value="0" id="seek" aria-label="跳到步骤"><small id="step"></small></div>
+<details id="technical"><summary>工程细节与依据</summary><p id="detail"></p><p id="ref"></p><pre id="snippet" hidden></pre><p id="scope"></p></details>
+</section>
+<section class="panel"><div class="row between"><h3>跟着数据块走</h3><small>横轴是教学帧 · 无耗时含义</small></div><div id="timeline"></div><small>点格子查看动作。同一列可以一起讲解，虚线框标出同帧的其他动作。</small></section>
+</div><aside>
+<section class="panel" id="compare"><h3>这一版改了什么？</h3><p id="change"></p><div id="alignment" class="muted"></div><div id="links"></div></section>
+<section class="panel"><div class="row between"><h3>边看边问</h3><small id="mode">本地问答</small></div><div id="messages" aria-live="polite"></div>
+<div id="quick" class="row"></div><form id="ask"><input id="question" placeholder="这一步怎么算？" aria-label="提问" maxlength="400" required><button class="primary">发送</button></form></section>
+</aside></div></main>
+<dialog id="dialog"><div class="row between"><h2>分析 Ascend C 源码</h2><button id="close">关闭</button></div>
+<p class="muted" id="notice"></p><div id="files"></div>
+<button id="more">＋ 加一个版本</button>
+<label>输入形状、数据类型、CANN 版本或其他条件<textarea id="context" rows="2" maxlength="1200"></textarea></label>
+<p role="alert" id="error"></p><button class="primary" id="submit">发送给模型并生成回放</button>
+</dialog>
+<script src="replay.js"></script>
+<script src="example.js"></script>
+<script src="player.js"></script>
+</body></html>
