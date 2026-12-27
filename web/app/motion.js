@@ -86,8 +86,8 @@ export function positions(scene, frame, trace) {
   return moves.sort((a,b) => Number(b.primary)-Number(a.primary) || Number(b.focus)-Number(a.focus))
 }
 
-// Keep the focused value on its exact path. When several labels share a
-// port, place the others beside it and leave a pointer to their true point.
+// Offset a chip that would cover a caption or another chip. Its pointer
+// stays on the original route, including the final segment into the UB.
 function labelPoint(point,w,h,shown,bounds) {
   const [x,y]=point
   const overlaps=(cx,cy)=>shown.find(p=>Math.abs(p.x-cx)<(p.w+w)/2+1 &&
@@ -108,6 +108,12 @@ function labelPoint(point,w,h,shown,bounds) {
 // and component outlines are updated separately at discrete event boundaries.
 export function packetLayer(parent,bounds) {
   const pool = []
+  // Captions and packets share device coordinates. Measure once per scene,
+  // independent of the viewport scale or the current playback position.
+  const captions=Array.from(parent.ownerSVGElement.querySelectorAll('.bank-caption'),el=>{
+    const {x,y,width:w,height:h}=el.getBBox()
+    return {x:x+w/2,y:y+h/2,w,h}
+  })
   function make(tag, root, attrs) {
     const node = document.createElementNS('http://www.w3.org/2000/svg',tag)
     for (const [key,val] of Object.entries(attrs)) node.setAttribute(key,val)
@@ -125,14 +131,14 @@ export function packetLayer(parent,bounds) {
     pool.push({group,body,text,anchor,pointer})
   }
   return moves => {
-    const shown = []
-    for (const {point,color,value,focus,computing} of moves) {
+    const shown = [...captions]
+    for (const [i,{point,color,value,focus,computing}] of moves.entries()) {
       const msg = format(value)
       const w = value==null ? 11 : Math.max(29,msg.length*10+10)
       const h = value==null ? 11 : 25
       const [x,y]=value==null ? point : labelPoint(point,w,h,shown,bounds)
-      if (pool.length<=shown.length) allocate()
-      const {group,body,text,anchor,pointer} = pool[shown.length]
+      if (pool.length<=i) allocate()
+      const {group,body,text,anchor,pointer} = pool[i]
       if (Math.abs(x-point[0])>w/2 || Math.abs(y-point[1])>h/2) {
         anchor.removeAttribute('display')
         anchor.setAttribute('class',color)
@@ -147,7 +153,7 @@ export function packetLayer(parent,bounds) {
       text.textContent = value==null ? '' : msg
       shown.push({x,y,w,h})
     }
-    for (let i=shown.length;i<pool.length;i++) {
+    for (let i=moves.length;i<pool.length;i++) {
       pool[i].group.setAttribute('display','none')
       pool[i].anchor.setAttribute('display','none')
     }

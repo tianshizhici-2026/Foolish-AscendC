@@ -93,16 +93,49 @@ function cache(scene) {
   return unit('l2',body)
 }
 
+// Display aliases only. Keep the recorded names for addresses and formulas.
+const bufferNames=new Map([
+  ['mask','辅助缓冲'],['seen','辅助缓冲'],['acc','输出累加'],
+  ['partial','局部累加'],['局部累加结果','局部累加'],
+  ['xLocal','X'],['yLocal','Y'],['zLocal','Z 输出'],
+  ['x','X'],['y','Y'],['z','Z 输出'],
+  ['base','self'],['merged','合并结果'],['write','输出暂存'],['output','输出暂存'],
+])
+
+function bufferCaptions(ub) {
+  let art=''
+  const side=ub.gutter>0
+  const width=side ? ub.gutter-10 : ub.dx*ub.cols-4
+  const wrapped=ub.rows>ub.groups.size
+  for (const [bank,{start,span}] of ub.groups) {
+    const [cx,cy]=ub.pos(start)
+    const x=side ? ub.x-10 : cx-ub.w/2
+    const y=side ? cy+(span-1)*ub.dy/2 : cy-ub.h/2-10
+    const name=bufferNames.get(bank.name) ?? bank.name
+    const full=name==='局部累加' ? '局部累加结果' : name
+    const tip=bank.name==='mask' ? 'mask · 筛选掩码' : bank.name
+    const title=full===tip ? full : full+' · '+tip
+    let text=side ? name : full
+    if (side) {
+      const chars=[...text]
+      const limit=chars.some(ch=>ch.codePointAt(0)>255) ? 4 : 7
+      if (chars.length>limit) text=chars.slice(0,limit-1).join('')+'…'
+    }
+    if (wrapped && start) art+=path(`M${ub.x-ub.gutter} ${cy-ub.dy/2}h${ub.gutter+ub.dx*ub.cols}`,'hairline')
+    const size=Math.min(18,ub.dy*.8)
+    art+=`<g class="${bank.color}" data-ub-bank="${escape(bank.key)}" style="--caption-size:${size}px">`+
+      '<title>'+escape(title)+'</title>'+
+      fitted(x,side?y+size*.34:y,text,'bank-caption',width,11,side?'end':'start')+'</g>'
+  }
+  return art
+}
+
 function localStore(c) {
   const {x,right}=c.local, {ub,scalar}=c.grids
   const counter=`<g data-occupancy="${c.id}"><title>已填格数 / 展示总格数，仅表示当前投影</title>`+
     label(right-12,c.top+26,'','b-num occupancy','end')+'</g>'
-  const captions=(ub.labels??[]).map((bank,i)=>{
-    const [cx,cy]=ub.pos(i*ub.cols)
-    return `<g class="${bank.color}">`+label(cx-ub.w/2,cy-ub.h/2-10,bank.name==='局部累加'?'局部累加结果':bank.name,'bank-caption')+'</g>'
-  }).join('')
   const art=rect(x,c.top,right-x,c.ubBottom-c.top,'body buffer',10)+
-    bufferTitle(c.top)+counter+captions+storage(ub,'ub')
+    bufferTitle(c.top)+counter+bufferCaptions(ub)+storage(ub,'ub')
   const reg=scalar?unit('scalar',rect(x,c.bottom-33,right-x,33,'body register-file',7)+
     label(x+11,c.bottom-11,'寄存器','small-label')+storage(scalar,'scalar')):''
   return unit('ub',art,'b-ub')+reg

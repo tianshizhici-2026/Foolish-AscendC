@@ -1,5 +1,5 @@
 import { hardware } from './architecture.js'
-import { grid, pack, storageClass } from './grid.js'
+import { bufferShape, grid, pack, storageClass } from './grid.js'
 import {device,gm as memory,l2 as cache,gate,ub,alu} from './chip.js'
 
 const linear = (a, b, t) => a + (b - a) * t
@@ -113,21 +113,20 @@ const routing = (a,b) => ({wire:connection(a,b,a[1]!==b[1]),refs:[]})
 const waypoints = (points,angle=0) => ({
   wire:{d:'M'+points.join('L'),points,a:points[0],b:points.at(-1),angle},refs:[],
 })
-// A tall single core has room for bank captions. In a short three-core
-// lane, use the occupied bank rows to keep the digits readable.
-function bufferGrid(core,profile,top,bottom,lanes) {
-  const banks=core.banks.filter(b=>storageClass(b.space)==='ub')
-  const byBank=lanes!==2 && banks.length>0 && banks.length<=5
-  const cols=byBank?Math.max(4,...banks.map(b=>b.size)):profile.cols
-  const rows=byBank?Math.max(3,banks.length):profile.rows
-  const shape=byBank?{cols,rows,capacity:rows*cols,byBank}:profile
-  const captions=byBank && lanes===1?30:0
-  const surface=grid(shape,ub.x+11,top+40+captions/2,ub.end-ub.x-22,bottom-top-50,4)
-  surface.h-=captions
-  if (captions) surface.labels=banks
+// Reserve space inside the UB shell before resolving any transfer endpoints.
+function bufferGrid(core,top,bottom) {
+  const shape=bufferShape(core.banks)
+  const height=bottom-top-50
+  const pitch=height/Math.max(1,shape.rows)
+  const heading=pitch>=78 && height>300 ? 30 : 0
+  const gutter=heading ? 0 : 90
+  const surface=grid(shape,ub.x+11+gutter,top+40+heading/2,
+    ub.end-ub.x-22-gutter,height,pitch<26?3:4)
+  surface.h-=heading
+  surface.gutter=gutter
   return surface
 }
-function coreGeometry(core, profile, slots, y, h, lanes) {
+function coreGeometry(core, profile, slots, y, h) {
   const {channels,calc,panels,copies}=graph(core)
   const dense=h<230
   const top=y+(dense?40:ub.top), bottom=y+h-(dense?8:13)
@@ -153,7 +152,7 @@ function coreGeometry(core, profile, slots, y, h, lanes) {
   const resultTop=bottom-indexH-dy
   const gridX=alu.x+10,gridW=alu.w-20
   const grids={
-    ub:bufferGrid(core,profile.ub,top,ubBottom,lanes),
+    ub:bufferGrid(core,top,ubBottom),
     inputs:grid({cols,rows,capacity:cols*rows},gridX,inputTop,gridW,dy*rows),
     results:grid({cols,rows:1,capacity:cols},gridX,resultTop,gridW,dy),
   }
@@ -306,7 +305,7 @@ export function layout(plan) {
   const host={center:85+extra/2,row:i=>35+50*i,detail:188+extra,height:219+extra,extra:memory.extra}
   const lanes=plan.cores.length
   const gap=12,h=(device.bottom-device.top+gap)/Math.max(1,lanes)-gap
-  const cores=plan.cores.map((core,i)=>coreGeometry(core,plan.grid,slots,device.top+i*(h+gap),h,lanes))
+  const cores=plan.cores.map((core,i)=>coreGeometry(core,plan.grid,slots,device.top+i*(h+gap),h))
   const gm={...memory,right:memory.x+memory.w}
   const l2={x:cache.x,right:cache.end,y:device.top,h:device.bottom-device.top}
   gm.rows=memoryRows(plan,gm,l2,slots)
