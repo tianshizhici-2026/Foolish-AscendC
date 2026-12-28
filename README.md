@@ -87,7 +87,7 @@ UB 中的色块标出缓冲用途和分配的字节数，锁形表示数据跨 T
 
 点击「① 分核与切分」或播放到 Host 阶段，顶部展开选路图，依次展示 Host 输入、硬件资源、有序判断、TilingData 和下发。绿色表示命中，橙色表示检查未通过，灰色表示没有继续检查。悬停分支看实际判断值和源码位置，悬停资源或下发区看参数推导。点「换样例」会同时切换输入和对应的 Kernel 记录。按 Shift 加左右键可以停在单次比较上。
 
-在 [AtomicMax](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=1) 中，每核可分配 UB 为 192 KiB 减 8 KiB，即 188416 B。输出为 8192 B，满足 32 B 对齐，输入范围与 49152 B 缓冲需求也通过检查。切到 [Owner](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=3) 后输出改为 112 B，除以 32 余 16，二维索引也不满足整行条件。再切到 [Row Owner](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=4)，相同列宽配合一维索引即可走整行分支。
+在 [AtomicMax](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=1) 中，每核可分配 UB 为 192 KiB 减 8 KiB，即 188416 B。输出为 8192 B，满足 32 B 对齐，输入范围与 49152 B 缓冲需求也通过检查。切到 [Owner](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=3) 或 [Row Owner](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=4) 时，每行扩为 4096 列。65536 B 的输出满足对齐要求，但原子合并所需缓冲共 221184 B，超过每核可用的 188416 B。二维索引走 Owner，一维行号走 Row Owner。两核分别写回输出行 0–1 和 2–3，分界在元素偏移 8192。
 
 页面根据 [Host 选路记录](skills/ascendc-replay/references/host.md) 比较预先推导的参数，核对首个命中项和所选 Kernel 记录。它不执行上传的 Host 源码。没有选路字段的旧数据会显示原来的输入、分块、启动摘要。
 
@@ -100,8 +100,8 @@ UB 中的色块标出缓冲用途和分配的字节数，锁形表示数据跨 T
 | [原版 · 逐点扫描](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=0&sample=2) | 8 × 512 输入，4 × 512 输出，Key 0 | 两核按输出分工。每个位置逐项检查索引，匹配后才读数值。首次命中覆盖 self，结果依次为 11 → 4 → 7 → 9 → 9。 |
 | [优化 · AtomicMax](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=1&sample=2) | 相同形状和输入，Key 1 | 每核处理 2048 个输入。核内得到 7 和 9，按同一 GM 地址原子合并得到 9。两次 SyncAll 分别位于全局初始化和原子合并后。 |
 | [优化 · 含 self](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=2&sample=2) | 仅改变 include_self | 合并后再与 11 比较，得到 11。这个属性改变了语义。 |
-| [优化 · Owner](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=3&sample=2) | 8 × 7 输入，4 × 7 输出，二维索引，Key 0 | 输出按 16 和 12 项切分。绿色掩码先筛行，随后按元素地址过滤。点选输出第 2 行并从列 0 切到列 2，可见偏移 14 归核 0，偏移 16 归核 1。 |
-| [优化 · Row Owner](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=4&sample=2) | 7 列，8 个行索引，Key 12 | 全部列共享一个行号。单核搬入候选整行，首次命中复制，再次命中用 Vector 逐通道比较与选择。 |
+| [优化 · Owner](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=3&sample=2) | 8 × 4096 输入，4 × 4096 输出，二维索引，Key 0 | 每核都搬入全部 index 和 src，按绿色掩码筛选，再检查目标偏移。每核写回 8192 项。选中第 2 列时，out[2,2] 的偏移是 8194，归 AIV 1。 |
+| [优化 · Row Owner](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=4&sample=2) | 8 × 4096 输入，4 × 4096 输出，一维索引，Key 12 | 两核先读 8 个行号。AIV 0 只搬 6 行 src，AIV 1 只搬第 3、4 行。选中第 2 列时，AIV 1 用 Vector 从 3 和 12 中取 12，未命中的 out[3,2] 保留底值 4。 |
 
 原版和默认优化路径可在同一输入上核对结果。后两条路径通过改动列宽或索引布局触发，展示 Host 分派的差异。四列窗口保留对应列的全部贡献。示例假设有 2 个可用 AIV、每核 192 KiB UB，实际参与核数取决于分派结果。数值示例仅涉及有限输入。Atomic 主要展示数值通路，状态、零值编码与特殊值处理在源代码中另有缓冲和合并。
 

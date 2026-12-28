@@ -173,6 +173,9 @@ body[data-mode=blocks] .operation[data-phase=load] #action-label {background:#01
 body[data-mode=blocks] .operation[data-phase=write] #action-label {background:#c5550f;color:white}
 @media(max-width:1530px) {
   body[data-axis=segmented] #example-hint {display:none}
+  /* Leave room for the column picker and the full reduction formula. */
+  body[data-axis=indexed][data-mode=examples] :is(#overview-bar,#element-tools) {gap:9px}
+  body[data-axis=indexed][data-mode=examples] .route {gap:5px;padding-inline:7px}
 }
 @media(max-width:1370px) {
   #definition {display:none}

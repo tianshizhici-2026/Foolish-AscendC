@@ -50,7 +50,10 @@ function decision(item,i,y,brief=false) {
   let art=`<g class="candidate ${item.state}${enabled?' available':''}" data-choice="${i}" tabindex="0" ${attrs}>`+
     `<title>${escape(hint)}</title>` + shape + centerText(470,y+5,i+1,'fork-number')+
     rect(505,y-20,400,40,'option-body',9)+fitted(518,y+6,routeLabel(item.name).split('·')[0],'choice-name',113,17)
-  art+=fitted(635,y+5,summary,'choice-method',enabled?142:183,15)
+  const space=enabled?142:183
+  // Keep both sides of the comparison visible beside the sample switch.
+  const compact=failed && !brief && widths(summary)*15>space && widths(failed.expression)*15<=space
+  art+=fitted(635,y+5,compact?failed.expression:summary,'choice-method',space,15)
   art+=centerText(enabled?808:862,y+5,states[item.state],'choice-state')
   if (enabled) art+=rect(842,y-13,53,26,'case-chip',6)+centerText(868,y+5,'换样例','case-link')
   return art+'</g>'

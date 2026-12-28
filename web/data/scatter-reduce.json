@@ -979,64 +979,48 @@
         "resourceNote": "示例有 2 个可用 AIV。每核 UB 为 192 KiB，扣除 8 KiB 运行时预留后，可分配 184 KiB（188416 B）。",
         "selected": "elements",
         "inputs": [
-          [
-            "src",
-            "8 × 7 FP32"
-          ],
-          [
-            "self",
-            "4 × 7"
-          ],
-          [
-            "index",
-            "2 维 INT64"
-          ]
+          ["src","8 × 4096 FP32"],
+          ["self","4 × 4096"],
+          ["index","2 维 INT64"]
         ],
         "resources": [
-          [
-            "可用 AIV",
-            2
-          ],
-          [
-            "UB / 核",
-            "192 KiB"
-          ],
-          [
-            "预留",
-            "8 KiB"
-          ]
+          ["可用 AIV",2],
+          ["UB / 核","192 KiB"],
+          ["预留","8 KiB"]
         ],
         "facts": {
+          "input": 32768,
+          "rows": 4,
+          "output": 16384,
+          "outputBytes": 65536,
           "rank": 2,
-          "outputBytes": 112,
           "usable": 188416,
           "includeSelf": false,
+          "n": 32768,
+          "blocks": 2,
+          "r": 0,
+          "atomicBytes": 221184,
+          "rowBytes": 71456,
+          "elementBytes": 115200,
           "fixed": 49664,
-          "capacity": 17344,
-          "elementBytes": 49792
+          "capacity": 17344
         },
         "emit": {
           "key": 0,
           "blocks": 2,
           "fields": [
-            [
-              "chunk",
-              "16 项"
-            ],
-            [
-              "tile",
-              2048
-            ]
+            ["chunk","8192 项"],
+            ["tile",2048]
           ]
         },
-        "note": "112 B 未对齐，二维索引跳过整行方案。28 个输出分为 16 和 12 项。"
+        "note": "原子合并需要 221184 B，超过每核可用的 188416 B。二维索引不能按整行筛选，每核负责 8192 项，占用 115200 B。"
       },
       "meta": "FP32 · 二维索引",
-      "expression": "offset = index[i,c] × 7 + c  ·  [start, end)",
-      "hint": "第 2 行横跨两核。切换列 0 和 2，观察同一目标行的写入核如何改变。绿色 mask 表示候选项。",
+      "expression": "offset = index[i,c] × 4096 + c  ·  start ≤ offset < end",
+      "hint": "两核都搬入全部 index 和 src。绿色的 1 表示由本核更新。AIV 0 写输出行 0–1，AIV 1 写输出行 2–3。",
       "host": [
-        ["Host","8 × 7"],
-        ["Tiling · 按输出块切分","28 个输出 · 分配 16 / 12"],
+        ["Host","8 × 4096"],
+        ["Tiling · 按输出块切分","16384 个输出 · 每核 8192 项"],
         ["SetBlockDim(2)","Key 0 · tile 2048 · FP32"]
       ],
       "sources": ["optimized/op_host/scatter_reduce_policy.h:81-140","optimized/op_kernel/scatter_reduce.cpp:77-185"],
@@ -1048,168 +1032,37 @@
               "name": "index",
               "color": "violet",
               "values": [1,0,1,2,2,1,0,1],
-              "detail": "8 × 7 · INT64",
+              "detail": "8 × 4096 · INT64",
               "indices": ["0,0","1,0","2,0","3,0","4,0","5,0","6,0","7,0"],
-              "offsets": [0,7,14,21,28,35,42,49]
+              "offsets": [0,4096,8192,12288,16384,20480,24576,28672]
             },
             {
               "id": "src",
               "name": "src",
               "color": "cyan",
               "values": [5,1,8,-4,7,3,2,6],
-              "detail": "8 × 7 · FP32",
+              "detail": "8 × 4096 · FP32",
               "indices": ["0,0","1,0","2,0","3,0","4,0","5,0","6,0","7,0"],
-              "offsets": [0,7,14,21,28,35,42,49]
+              "offsets": [0,4096,8192,12288,16384,20480,24576,28672]
             },
             {
               "id": "base",
               "name": "self",
               "color": "slate",
               "values": [4,0,3,6],
-              "detail": "4 × 7 · FP32",
+              "detail": "4 × 4096 · FP32",
               "indices": ["0,0","1,0","2,0","3,0"],
-              "offsets": [0,7,14,21]
+              "offsets": [0,4096,8192,12288]
             },
             {
               "id": "out",
               "name": "out",
               "color": "gold",
               "size": 4,
-              "detail": "4 × 7 · FP32",
+              "detail": "4 × 4096 · FP32",
               "output": true,
               "indices": ["0,0","1,0","2,0","3,0"],
-              "offsets": [0,7,14,21]
-            }
-          ],
-          "cores": [
-            {
-              "note": "输出偏移 [0, 16)",
-              "banks": [
-                {
-                  "id": "k",
-                  "name": "index",
-                  "color": "violet",
-                  "size": 8
-                },
-                {
-                  "id": "s",
-                  "name": "src",
-                  "color": "cyan",
-                  "size": 8
-                },
-                {
-                  "id": "mask",
-                  "name": "mask",
-                  "color": "mint",
-                  "size": 8
-                },
-                {
-                  "id": "acc",
-                  "name": "acc",
-                  "color": "gold",
-                  "size": 3,
-                  "indices": [0,1,2]
-                }
-              ]
-            },
-            {
-              "note": "输出偏移 [16, 28)",
-              "banks": [
-                {
-                  "id": "k",
-                  "name": "index",
-                  "color": "violet",
-                  "size": 8
-                },
-                {
-                  "id": "s",
-                  "name": "src",
-                  "color": "cyan",
-                  "size": 8
-                },
-                {
-                  "id": "mask",
-                  "name": "mask",
-                  "color": "mint",
-                  "size": 8
-                },
-                {
-                  "id": "acc",
-                  "name": "acc",
-                  "color": "gold",
-                  "size": 1,
-                  "indices": [3]
-                }
-              ]
-            }
-          ],
-          "steps": [
-            {
-              "name": "输出分块",
-              "ms": 6000,
-              "code": "Select · Key 0 · chunk = 16",
-              "note": "28 个 FP32 输出没有对齐到 32 B。二维索引走元素分块，每核最多 16 项。",
-              "events": []
-            },
-            {
-              "name": "预装底值",
-              "ms": 2600,
-              "code": "DataCopyPad · seen = 0",
-              "note": "第 2 行跨过偏移 16。第 0、1 列属于核 0，后 5 列属于核 1。",
-              "events": [
-                {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"acc:0","read":["base:0"]},{"to":"acc:1","read":["base:1"]},{"to":"acc:2","read":["base:2"]}],"time":[0,82],"note":"预装本核的 self，seen 初始化为 0"},
-                {"core":1,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"acc:0","read":["base:3"]}],"time":[0,82],"note":"预装本核的 self，seen 初始化为 0"}
-              ]
-            },
-            {
-              "name": "搬入输入",
-              "ms": 3000,
-              "code": "DataCopyPad · MTE2_S",
-              "note": "本例每核 49,792 B 缓冲，两核各自读 56 个 index 和 src。",
-              "events": [
-                {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"k:0","read":["idx:0"]},{"to":"k:1","read":["idx:1"]},{"to":"k:2","read":["idx:2"]},{"to":"k:3","read":["idx:3"]},{"to":"k:4","read":["idx:4"]},{"to":"k:5","read":["idx:5"]},{"to":"k:6","read":["idx:6"]},{"to":"k:7","read":["idx:7"]}],"time":[0,48],"note":"两核读取相同的索引区间"},
-                {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:0","read":["src:0"]},{"to":"s:1","read":["src:1"]},{"to":"s:2","read":["src:2"]},{"to":"s:3","read":["src:3"]},{"to":"s:4","read":["src:4"]},{"to":"s:5","read":["src:5"]},{"to":"s:6","read":["src:6"]},{"to":"s:7","read":["src:7"]}],"time":[48,100],"note":"各核都搬入完整输入块，图中投影一列"},
-                {"core":1,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"k:0","read":["idx:0"]},{"to":"k:1","read":["idx:1"]},{"to":"k:2","read":["idx:2"]},{"to":"k:3","read":["idx:3"]},{"to":"k:4","read":["idx:4"]},{"to":"k:5","read":["idx:5"]},{"to":"k:6","read":["idx:6"]},{"to":"k:7","read":["idx:7"]}],"time":[0,48],"note":"两核读取相同的索引区间"},
-                {"core":1,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:0","read":["src:0"]},{"to":"s:1","read":["src:1"]},{"to":"s:2","read":["src:2"]},{"to":"s:3","read":["src:3"]},{"to":"s:4","read":["src:4"]},{"to":"s:5","read":["src:5"]},{"to":"s:6","read":["src:6"]},{"to":"s:7","read":["src:7"]}],"time":[48,100],"note":"各核都搬入完整输入块，图中投影一列"}
-              ]
-            },
-            {
-              "name": "向量筛选",
-              "ms": 3100,
-              "code": "SelectOwned(valid, count)",
-              "note": "两核的整行范围都包含第 2 行。绿色 mask 标记通过初筛的位置。",
-              "events": [
-                {"core":0,"via":["ub","vector","ub"],"op":"mask","rows":[{"to":"mask:0","read":["k:0"],"value":1},{"to":"mask:1","read":["k:1"],"value":1},{"to":"mask:2","read":["k:2"],"value":1},{"to":"mask:3","read":["k:3"],"value":1},{"to":"mask:4","read":["k:4"],"value":1},{"to":"mask:5","read":["k:5"],"value":1},{"to":"mask:6","read":["k:6"],"value":1},{"to":"mask:7","read":["k:7"],"value":1}],"time":[0,100],"note":"目标行在 [0, 3) 内时置 1。GatherMask 留下候选位置。","code":"CompareScalar → And → GatherMask"},
-                {"core":1,"via":["ub","vector","ub"],"op":"mask","rows":[{"to":"mask:0","read":["k:0"],"value":0},{"to":"mask:1","read":["k:1"],"value":0},{"to":"mask:2","read":["k:2"],"value":0},{"to":"mask:3","read":["k:3"],"value":1},{"to":"mask:4","read":["k:4"],"value":1},{"to":"mask:5","read":["k:5"],"value":0},{"to":"mask:6","read":["k:6"],"value":0},{"to":"mask:7","read":["k:7"],"value":0}],"time":[0,100],"note":"目标行在 [2, 4) 内时置 1。GatherMask 留下候选位置。","code":"CompareScalar → And → GatherMask"}
-              ]
-            },
-            {
-              "name": "地址检查",
-              "ms": 6800,
-              "code": "target = row × 7 + c",
-              "note": "确认目标在线性区间内，再用 seen 区分首次写入和后续比较。",
-              "events": [
-                {"core":0,"via":["ub","scalar","ub"],"op":"copy","rows":[{"to":"acc:1","read":["s:0"],"key":"k:0","controls":["mask:0"]}],"time":[0,12.5],"note":"输入行 0 → 行 1，首次命中，覆盖原值","code":"seen[pos] = 1"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"copy","rows":[{"to":"acc:0","read":["s:1"],"key":"k:1","controls":["mask:1"]}],"time":[12.5,25],"note":"输入行 1 → 行 0，首次命中，覆盖原值","code":"seen[pos] = 1"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:1","read":["acc:1","s:2"],"key":"k:2","controls":["mask:2"]}],"time":[25,37.5],"note":"输入行 2 → 行 1，比较后保留较大值","code":"value > output[pos]"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"copy","rows":[{"to":"acc:2","read":["s:3"],"key":"k:3","controls":["mask:3"]}],"time":[37.5,50],"note":"输入行 3 → 行 2，首次命中，覆盖原值","code":"seen[pos] = 1"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:2","read":["acc:2","s:4"],"key":"k:4","controls":["mask:4"]}],"time":[50,62.5],"note":"输入行 4 → 行 2，比较后保留较大值","code":"value > output[pos]"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:1","read":["acc:1","s:5"],"key":"k:5","controls":["mask:5"]}],"time":[62.5,75],"note":"输入行 5 → 行 1，比较后保留较大值","code":"value > output[pos]"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:0","read":["acc:0","s:6"],"key":"k:6","controls":["mask:6"]}],"time":[75,87.5],"note":"输入行 6 → 行 0，比较后保留较大值","code":"value > output[pos]"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:1","read":["acc:1","s:7"],"key":"k:7","controls":["mask:7"]}],"time":[87.5,100],"note":"输入行 7 → 行 1，比较后保留较大值","code":"value > output[pos]"},
-                {"core":1,"via":["ub","scalar"],"op":"check","rows":[{"key":"k:3","controls":["mask:3"]}],"time":[37.5,50],"note":"行筛选通过，但地址 14 不在 [16, 28)，跳过","code":"target = row × 7 + c"},
-                {"core":1,"via":["ub","scalar"],"op":"check","rows":[{"key":"k:4","controls":["mask:4"]}],"time":[50,62.5],"note":"行筛选通过，但地址 14 不在 [16, 28)，跳过","code":"target = row × 7 + c"}
-              ]
-            },
-            {
-              "name": "分块写回",
-              "ms": 2700,
-              "code": "DataCopyPad · S_MTE3",
-              "note": "各地址只有一个写入者，无需跨核合并。未命中的位置保留 self。",
-              "events": [
-                {"core":0,"via":["ub","mte3","l2","gm"],"op":"copy","rows":[{"to":"out:0","read":["acc:0"]},{"to":"out:1","read":["acc:1"]},{"to":"out:2","read":["acc:2"]}],"time":[0,100],"note":"写回 [0, 16)，只写本核持有的地址"},
-                {"core":1,"via":["ub","mte3","l2","gm"],"op":"copy","rows":[{"to":"out:3","read":["acc:0"]}],"time":[0,100],"note":"写回 [16, 28)，只写本核持有的地址"}
-              ]
+              "offsets": [0,4096,8192,12288]
             }
           ]
         },
@@ -1220,168 +1073,37 @@
               "name": "index",
               "color": "violet",
               "values": [1,0,1,2,2,1,0,1],
-              "detail": "8 × 7 · INT64",
+              "detail": "8 × 4096 · INT64",
               "indices": ["0,1","1,1","2,1","3,1","4,1","5,1","6,1","7,1"],
-              "offsets": [1,8,15,22,29,36,43,50]
+              "offsets": [1,4097,8193,12289,16385,20481,24577,28673]
             },
             {
               "id": "src",
               "name": "src",
               "color": "cyan",
               "values": [3,8,-3,2,4,6,5,1],
-              "detail": "8 × 7 · FP32",
+              "detail": "8 × 4096 · FP32",
               "indices": ["0,1","1,1","2,1","3,1","4,1","5,1","6,1","7,1"],
-              "offsets": [1,8,15,22,29,36,43,50]
+              "offsets": [1,4097,8193,12289,16385,20481,24577,28673]
             },
             {
               "id": "base",
               "name": "self",
               "color": "slate",
               "values": [1,8,0,-1],
-              "detail": "4 × 7 · FP32",
+              "detail": "4 × 4096 · FP32",
               "indices": ["0,1","1,1","2,1","3,1"],
-              "offsets": [1,8,15,22]
+              "offsets": [1,4097,8193,12289]
             },
             {
               "id": "out",
               "name": "out",
               "color": "gold",
               "size": 4,
-              "detail": "4 × 7 · FP32",
+              "detail": "4 × 4096 · FP32",
               "output": true,
               "indices": ["0,1","1,1","2,1","3,1"],
-              "offsets": [1,8,15,22]
-            }
-          ],
-          "cores": [
-            {
-              "note": "输出偏移 [0, 16)",
-              "banks": [
-                {
-                  "id": "k",
-                  "name": "index",
-                  "color": "violet",
-                  "size": 8
-                },
-                {
-                  "id": "s",
-                  "name": "src",
-                  "color": "cyan",
-                  "size": 8
-                },
-                {
-                  "id": "mask",
-                  "name": "mask",
-                  "color": "mint",
-                  "size": 8
-                },
-                {
-                  "id": "acc",
-                  "name": "acc",
-                  "color": "gold",
-                  "size": 3,
-                  "indices": [0,1,2]
-                }
-              ]
-            },
-            {
-              "note": "输出偏移 [16, 28)",
-              "banks": [
-                {
-                  "id": "k",
-                  "name": "index",
-                  "color": "violet",
-                  "size": 8
-                },
-                {
-                  "id": "s",
-                  "name": "src",
-                  "color": "cyan",
-                  "size": 8
-                },
-                {
-                  "id": "mask",
-                  "name": "mask",
-                  "color": "mint",
-                  "size": 8
-                },
-                {
-                  "id": "acc",
-                  "name": "acc",
-                  "color": "gold",
-                  "size": 1,
-                  "indices": [3]
-                }
-              ]
-            }
-          ],
-          "steps": [
-            {
-              "name": "输出分块",
-              "ms": 6000,
-              "code": "Select · Key 0 · chunk = 16",
-              "note": "28 个 FP32 输出没有对齐到 32 B。二维索引走元素分块，每核最多 16 项。",
-              "events": []
-            },
-            {
-              "name": "预装底值",
-              "ms": 2600,
-              "code": "DataCopyPad · seen = 0",
-              "note": "第 2 行跨过偏移 16。第 0、1 列属于核 0，后 5 列属于核 1。",
-              "events": [
-                {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"acc:0","read":["base:0"]},{"to":"acc:1","read":["base:1"]},{"to":"acc:2","read":["base:2"]}],"time":[0,82],"note":"预装本核的 self，seen 初始化为 0"},
-                {"core":1,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"acc:0","read":["base:3"]}],"time":[0,82],"note":"预装本核的 self，seen 初始化为 0"}
-              ]
-            },
-            {
-              "name": "搬入输入",
-              "ms": 3000,
-              "code": "DataCopyPad · MTE2_S",
-              "note": "本例每核 49,792 B 缓冲，两核各自读 56 个 index 和 src。",
-              "events": [
-                {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"k:0","read":["idx:0"]},{"to":"k:1","read":["idx:1"]},{"to":"k:2","read":["idx:2"]},{"to":"k:3","read":["idx:3"]},{"to":"k:4","read":["idx:4"]},{"to":"k:5","read":["idx:5"]},{"to":"k:6","read":["idx:6"]},{"to":"k:7","read":["idx:7"]}],"time":[0,48],"note":"两核读取相同的索引区间"},
-                {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:0","read":["src:0"]},{"to":"s:1","read":["src:1"]},{"to":"s:2","read":["src:2"]},{"to":"s:3","read":["src:3"]},{"to":"s:4","read":["src:4"]},{"to":"s:5","read":["src:5"]},{"to":"s:6","read":["src:6"]},{"to":"s:7","read":["src:7"]}],"time":[48,100],"note":"各核都搬入完整输入块，图中投影一列"},
-                {"core":1,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"k:0","read":["idx:0"]},{"to":"k:1","read":["idx:1"]},{"to":"k:2","read":["idx:2"]},{"to":"k:3","read":["idx:3"]},{"to":"k:4","read":["idx:4"]},{"to":"k:5","read":["idx:5"]},{"to":"k:6","read":["idx:6"]},{"to":"k:7","read":["idx:7"]}],"time":[0,48],"note":"两核读取相同的索引区间"},
-                {"core":1,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:0","read":["src:0"]},{"to":"s:1","read":["src:1"]},{"to":"s:2","read":["src:2"]},{"to":"s:3","read":["src:3"]},{"to":"s:4","read":["src:4"]},{"to":"s:5","read":["src:5"]},{"to":"s:6","read":["src:6"]},{"to":"s:7","read":["src:7"]}],"time":[48,100],"note":"各核都搬入完整输入块，图中投影一列"}
-              ]
-            },
-            {
-              "name": "向量筛选",
-              "ms": 3100,
-              "code": "SelectOwned(valid, count)",
-              "note": "两核的整行范围都包含第 2 行。绿色 mask 标记通过初筛的位置。",
-              "events": [
-                {"core":0,"via":["ub","vector","ub"],"op":"mask","rows":[{"to":"mask:0","read":["k:0"],"value":1},{"to":"mask:1","read":["k:1"],"value":1},{"to":"mask:2","read":["k:2"],"value":1},{"to":"mask:3","read":["k:3"],"value":1},{"to":"mask:4","read":["k:4"],"value":1},{"to":"mask:5","read":["k:5"],"value":1},{"to":"mask:6","read":["k:6"],"value":1},{"to":"mask:7","read":["k:7"],"value":1}],"time":[0,100],"note":"目标行在 [0, 3) 内时置 1。GatherMask 留下候选位置。","code":"CompareScalar → And → GatherMask"},
-                {"core":1,"via":["ub","vector","ub"],"op":"mask","rows":[{"to":"mask:0","read":["k:0"],"value":0},{"to":"mask:1","read":["k:1"],"value":0},{"to":"mask:2","read":["k:2"],"value":0},{"to":"mask:3","read":["k:3"],"value":1},{"to":"mask:4","read":["k:4"],"value":1},{"to":"mask:5","read":["k:5"],"value":0},{"to":"mask:6","read":["k:6"],"value":0},{"to":"mask:7","read":["k:7"],"value":0}],"time":[0,100],"note":"目标行在 [2, 4) 内时置 1。GatherMask 留下候选位置。","code":"CompareScalar → And → GatherMask"}
-              ]
-            },
-            {
-              "name": "地址检查",
-              "ms": 6800,
-              "code": "target = row × 7 + c",
-              "note": "确认目标在线性区间内，再用 seen 区分首次写入和后续比较。",
-              "events": [
-                {"core":0,"via":["ub","scalar","ub"],"op":"copy","rows":[{"to":"acc:1","read":["s:0"],"key":"k:0","controls":["mask:0"]}],"time":[0,12.5],"note":"输入行 0 → 行 1，首次命中，覆盖原值","code":"seen[pos] = 1"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"copy","rows":[{"to":"acc:0","read":["s:1"],"key":"k:1","controls":["mask:1"]}],"time":[12.5,25],"note":"输入行 1 → 行 0，首次命中，覆盖原值","code":"seen[pos] = 1"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:1","read":["acc:1","s:2"],"key":"k:2","controls":["mask:2"]}],"time":[25,37.5],"note":"输入行 2 → 行 1，比较后保留较大值","code":"value > output[pos]"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"copy","rows":[{"to":"acc:2","read":["s:3"],"key":"k:3","controls":["mask:3"]}],"time":[37.5,50],"note":"输入行 3 → 行 2，首次命中，覆盖原值","code":"seen[pos] = 1"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:2","read":["acc:2","s:4"],"key":"k:4","controls":["mask:4"]}],"time":[50,62.5],"note":"输入行 4 → 行 2，比较后保留较大值","code":"value > output[pos]"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:1","read":["acc:1","s:5"],"key":"k:5","controls":["mask:5"]}],"time":[62.5,75],"note":"输入行 5 → 行 1，比较后保留较大值","code":"value > output[pos]"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:0","read":["acc:0","s:6"],"key":"k:6","controls":["mask:6"]}],"time":[75,87.5],"note":"输入行 6 → 行 0，比较后保留较大值","code":"value > output[pos]"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:1","read":["acc:1","s:7"],"key":"k:7","controls":["mask:7"]}],"time":[87.5,100],"note":"输入行 7 → 行 1，比较后保留较大值","code":"value > output[pos]"},
-                {"core":1,"via":["ub","scalar"],"op":"check","rows":[{"key":"k:3","controls":["mask:3"]}],"time":[37.5,50],"note":"行筛选通过，但地址 15 不在 [16, 28)，跳过","code":"target = row × 7 + c"},
-                {"core":1,"via":["ub","scalar"],"op":"check","rows":[{"key":"k:4","controls":["mask:4"]}],"time":[50,62.5],"note":"行筛选通过，但地址 15 不在 [16, 28)，跳过","code":"target = row × 7 + c"}
-              ]
-            },
-            {
-              "name": "分块写回",
-              "ms": 2700,
-              "code": "DataCopyPad · S_MTE3",
-              "note": "各地址只有一个写入者，无需跨核合并。未命中的位置保留 self。",
-              "events": [
-                {"core":0,"via":["ub","mte3","l2","gm"],"op":"copy","rows":[{"to":"out:0","read":["acc:0"]},{"to":"out:1","read":["acc:1"]},{"to":"out:2","read":["acc:2"]}],"time":[0,100],"note":"写回 [0, 16)，只写本核持有的地址"},
-                {"core":1,"via":["ub","mte3","l2","gm"],"op":"copy","rows":[{"to":"out:3","read":["acc:0"]}],"time":[0,100],"note":"写回 [16, 28)，只写本核持有的地址"}
-              ]
+              "offsets": [1,4097,8193,12289]
             }
           ]
         },
@@ -1392,168 +1114,37 @@
               "name": "index",
               "color": "violet",
               "values": [1,0,1,2,2,1,0,1],
-              "detail": "8 × 7 · INT64",
+              "detail": "8 × 4096 · INT64",
               "indices": ["0,2","1,2","2,2","3,2","4,2","5,2","6,2","7,2"],
-              "offsets": [2,9,16,23,30,37,44,51]
+              "offsets": [2,4098,8194,12290,16386,20482,24578,28674]
             },
             {
               "id": "src",
               "name": "src",
               "color": "cyan",
               "values": [4,-2,7,3,12,9,5,6],
-              "detail": "8 × 7 · FP32",
+              "detail": "8 × 4096 · FP32",
               "indices": ["0,2","1,2","2,2","3,2","4,2","5,2","6,2","7,2"],
-              "offsets": [2,9,16,23,30,37,44,51]
+              "offsets": [2,4098,8194,12290,16386,20482,24578,28674]
             },
             {
               "id": "base",
               "name": "self",
               "color": "slate",
               "values": [7,11,2,4],
-              "detail": "4 × 7 · FP32",
+              "detail": "4 × 4096 · FP32",
               "indices": ["0,2","1,2","2,2","3,2"],
-              "offsets": [2,9,16,23]
+              "offsets": [2,4098,8194,12290]
             },
             {
               "id": "out",
               "name": "out",
               "color": "gold",
               "size": 4,
-              "detail": "4 × 7 · FP32",
+              "detail": "4 × 4096 · FP32",
               "output": true,
               "indices": ["0,2","1,2","2,2","3,2"],
-              "offsets": [2,9,16,23]
-            }
-          ],
-          "cores": [
-            {
-              "note": "输出偏移 [0, 16)",
-              "banks": [
-                {
-                  "id": "k",
-                  "name": "index",
-                  "color": "violet",
-                  "size": 8
-                },
-                {
-                  "id": "s",
-                  "name": "src",
-                  "color": "cyan",
-                  "size": 8
-                },
-                {
-                  "id": "mask",
-                  "name": "mask",
-                  "color": "mint",
-                  "size": 8
-                },
-                {
-                  "id": "acc",
-                  "name": "acc",
-                  "color": "gold",
-                  "size": 2,
-                  "indices": [0,1]
-                }
-              ]
-            },
-            {
-              "note": "输出偏移 [16, 28)",
-              "banks": [
-                {
-                  "id": "k",
-                  "name": "index",
-                  "color": "violet",
-                  "size": 8
-                },
-                {
-                  "id": "s",
-                  "name": "src",
-                  "color": "cyan",
-                  "size": 8
-                },
-                {
-                  "id": "mask",
-                  "name": "mask",
-                  "color": "mint",
-                  "size": 8
-                },
-                {
-                  "id": "acc",
-                  "name": "acc",
-                  "color": "gold",
-                  "size": 2,
-                  "indices": [2,3]
-                }
-              ]
-            }
-          ],
-          "steps": [
-            {
-              "name": "输出分块",
-              "ms": 6000,
-              "code": "Select · Key 0 · chunk = 16",
-              "note": "28 个 FP32 输出没有对齐到 32 B。二维索引走元素分块，每核最多 16 项。",
-              "events": []
-            },
-            {
-              "name": "预装底值",
-              "ms": 2600,
-              "code": "DataCopyPad · seen = 0",
-              "note": "第 2 行跨过偏移 16。第 0、1 列属于核 0，后 5 列属于核 1。",
-              "events": [
-                {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"acc:0","read":["base:0"]},{"to":"acc:1","read":["base:1"]}],"time":[0,82],"note":"预装本核的 self，seen 初始化为 0"},
-                {"core":1,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"acc:0","read":["base:2"]},{"to":"acc:1","read":["base:3"]}],"time":[0,82],"note":"预装本核的 self，seen 初始化为 0"}
-              ]
-            },
-            {
-              "name": "搬入输入",
-              "ms": 3000,
-              "code": "DataCopyPad · MTE2_S",
-              "note": "本例每核 49,792 B 缓冲，两核各自读 56 个 index 和 src。",
-              "events": [
-                {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"k:0","read":["idx:0"]},{"to":"k:1","read":["idx:1"]},{"to":"k:2","read":["idx:2"]},{"to":"k:3","read":["idx:3"]},{"to":"k:4","read":["idx:4"]},{"to":"k:5","read":["idx:5"]},{"to":"k:6","read":["idx:6"]},{"to":"k:7","read":["idx:7"]}],"time":[0,48],"note":"两核读取相同的索引区间"},
-                {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:0","read":["src:0"]},{"to":"s:1","read":["src:1"]},{"to":"s:2","read":["src:2"]},{"to":"s:3","read":["src:3"]},{"to":"s:4","read":["src:4"]},{"to":"s:5","read":["src:5"]},{"to":"s:6","read":["src:6"]},{"to":"s:7","read":["src:7"]}],"time":[48,100],"note":"各核都搬入完整输入块，图中投影一列"},
-                {"core":1,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"k:0","read":["idx:0"]},{"to":"k:1","read":["idx:1"]},{"to":"k:2","read":["idx:2"]},{"to":"k:3","read":["idx:3"]},{"to":"k:4","read":["idx:4"]},{"to":"k:5","read":["idx:5"]},{"to":"k:6","read":["idx:6"]},{"to":"k:7","read":["idx:7"]}],"time":[0,48],"note":"两核读取相同的索引区间"},
-                {"core":1,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:0","read":["src:0"]},{"to":"s:1","read":["src:1"]},{"to":"s:2","read":["src:2"]},{"to":"s:3","read":["src:3"]},{"to":"s:4","read":["src:4"]},{"to":"s:5","read":["src:5"]},{"to":"s:6","read":["src:6"]},{"to":"s:7","read":["src:7"]}],"time":[48,100],"note":"各核都搬入完整输入块，图中投影一列"}
-              ]
-            },
-            {
-              "name": "向量筛选",
-              "ms": 3100,
-              "code": "SelectOwned(valid, count)",
-              "note": "两核的整行范围都包含第 2 行。绿色 mask 标记通过初筛的位置。",
-              "events": [
-                {"core":0,"via":["ub","vector","ub"],"op":"mask","rows":[{"to":"mask:0","read":["k:0"],"value":1},{"to":"mask:1","read":["k:1"],"value":1},{"to":"mask:2","read":["k:2"],"value":1},{"to":"mask:3","read":["k:3"],"value":1},{"to":"mask:4","read":["k:4"],"value":1},{"to":"mask:5","read":["k:5"],"value":1},{"to":"mask:6","read":["k:6"],"value":1},{"to":"mask:7","read":["k:7"],"value":1}],"time":[0,100],"note":"目标行在 [0, 3) 内时置 1。GatherMask 留下候选位置。","code":"CompareScalar → And → GatherMask"},
-                {"core":1,"via":["ub","vector","ub"],"op":"mask","rows":[{"to":"mask:0","read":["k:0"],"value":0},{"to":"mask:1","read":["k:1"],"value":0},{"to":"mask:2","read":["k:2"],"value":0},{"to":"mask:3","read":["k:3"],"value":1},{"to":"mask:4","read":["k:4"],"value":1},{"to":"mask:5","read":["k:5"],"value":0},{"to":"mask:6","read":["k:6"],"value":0},{"to":"mask:7","read":["k:7"],"value":0}],"time":[0,100],"note":"目标行在 [2, 4) 内时置 1。GatherMask 留下候选位置。","code":"CompareScalar → And → GatherMask"}
-              ]
-            },
-            {
-              "name": "地址检查",
-              "ms": 6800,
-              "code": "target = row × 7 + c",
-              "note": "确认目标在线性区间内，再用 seen 区分首次写入和后续比较。",
-              "events": [
-                {"core":0,"via":["ub","scalar","ub"],"op":"copy","rows":[{"to":"acc:1","read":["s:0"],"key":"k:0","controls":["mask:0"]}],"time":[0,12.5],"note":"输入行 0 → 行 1，首次命中，覆盖原值","code":"seen[pos] = 1"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"copy","rows":[{"to":"acc:0","read":["s:1"],"key":"k:1","controls":["mask:1"]}],"time":[12.5,25],"note":"输入行 1 → 行 0，首次命中，覆盖原值","code":"seen[pos] = 1"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:1","read":["acc:1","s:2"],"key":"k:2","controls":["mask:2"]}],"time":[25,37.5],"note":"输入行 2 → 行 1，比较后保留较大值","code":"value > output[pos]"},
-                {"core":0,"via":["ub","scalar"],"op":"check","rows":[{"key":"k:3","controls":["mask:3"]}],"time":[37.5,50],"note":"行筛选通过，但地址 16 不在 [0, 16)，跳过","code":"target = row × 7 + c"},
-                {"core":0,"via":["ub","scalar"],"op":"check","rows":[{"key":"k:4","controls":["mask:4"]}],"time":[50,62.5],"note":"行筛选通过，但地址 16 不在 [0, 16)，跳过","code":"target = row × 7 + c"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:1","read":["acc:1","s:5"],"key":"k:5","controls":["mask:5"]}],"time":[62.5,75],"note":"输入行 5 → 行 1，比较后保留较大值","code":"value > output[pos]"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:0","read":["acc:0","s:6"],"key":"k:6","controls":["mask:6"]}],"time":[75,87.5],"note":"输入行 6 → 行 0，比较后保留较大值","code":"value > output[pos]"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:1","read":["acc:1","s:7"],"key":"k:7","controls":["mask:7"]}],"time":[87.5,100],"note":"输入行 7 → 行 1，比较后保留较大值","code":"value > output[pos]"},
-                {"core":1,"via":["ub","scalar","ub"],"op":"copy","rows":[{"to":"acc:0","read":["s:3"],"key":"k:3","controls":["mask:3"]}],"time":[37.5,50],"note":"输入行 3 → 行 2，首次命中，覆盖原值","code":"seen[pos] = 1"},
-                {"core":1,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:0","read":["acc:0","s:4"],"key":"k:4","controls":["mask:4"]}],"time":[50,62.5],"note":"输入行 4 → 行 2，比较后保留较大值","code":"value > output[pos]"}
-              ]
-            },
-            {
-              "name": "分块写回",
-              "ms": 2700,
-              "code": "DataCopyPad · S_MTE3",
-              "note": "各地址只有一个写入者，无需跨核合并。未命中的位置保留 self。",
-              "events": [
-                {"core":0,"via":["ub","mte3","l2","gm"],"op":"copy","rows":[{"to":"out:0","read":["acc:0"]},{"to":"out:1","read":["acc:1"]}],"time":[0,100],"note":"写回 [0, 16)，只写本核持有的地址"},
-                {"core":1,"via":["ub","mte3","l2","gm"],"op":"copy","rows":[{"to":"out:2","read":["acc:0"]},{"to":"out:3","read":["acc:1"]}],"time":[0,100],"note":"写回 [16, 28)，只写本核持有的地址"}
-              ]
+              "offsets": [2,4098,8194,12290]
             }
           ]
         },
@@ -1564,169 +1155,125 @@
               "name": "index",
               "color": "violet",
               "values": [1,0,1,2,2,1,0,1],
-              "detail": "8 × 7 · INT64",
+              "detail": "8 × 4096 · INT64",
               "indices": ["0,3","1,3","2,3","3,3","4,3","5,3","6,3","7,3"],
-              "offsets": [3,10,17,24,31,38,45,52]
+              "offsets": [3,4099,8195,12291,16387,20483,24579,28675]
             },
             {
               "id": "src",
               "name": "src",
               "color": "cyan",
               "values": [8,3,2,6,1,-2,9,5],
-              "detail": "8 × 7 · FP32",
+              "detail": "8 × 4096 · FP32",
               "indices": ["0,3","1,3","2,3","3,3","4,3","5,3","6,3","7,3"],
-              "offsets": [3,10,17,24,31,38,45,52]
+              "offsets": [3,4099,8195,12291,16387,20483,24579,28675]
             },
             {
               "id": "base",
               "name": "self",
               "color": "slate",
               "values": [0,1,9,2],
-              "detail": "4 × 7 · FP32",
+              "detail": "4 × 4096 · FP32",
               "indices": ["0,3","1,3","2,3","3,3"],
-              "offsets": [3,10,17,24]
+              "offsets": [3,4099,8195,12291]
             },
             {
               "id": "out",
               "name": "out",
               "color": "gold",
               "size": 4,
-              "detail": "4 × 7 · FP32",
+              "detail": "4 × 4096 · FP32",
               "output": true,
               "indices": ["0,3","1,3","2,3","3,3"],
-              "offsets": [3,10,17,24]
+              "offsets": [3,4099,8195,12291]
             }
-          ],
-          "cores": [
-            {
-              "note": "输出偏移 [0, 16)",
-              "banks": [
-                {
-                  "id": "k",
-                  "name": "index",
-                  "color": "violet",
-                  "size": 8
-                },
-                {
-                  "id": "s",
-                  "name": "src",
-                  "color": "cyan",
-                  "size": 8
-                },
-                {
-                  "id": "mask",
-                  "name": "mask",
-                  "color": "mint",
-                  "size": 8
-                },
-                {
-                  "id": "acc",
-                  "name": "acc",
-                  "color": "gold",
-                  "size": 2,
-                  "indices": [0,1]
-                }
-              ]
-            },
-            {
-              "note": "输出偏移 [16, 28)",
-              "banks": [
-                {
-                  "id": "k",
-                  "name": "index",
-                  "color": "violet",
-                  "size": 8
-                },
-                {
-                  "id": "s",
-                  "name": "src",
-                  "color": "cyan",
-                  "size": 8
-                },
-                {
-                  "id": "mask",
-                  "name": "mask",
-                  "color": "mint",
-                  "size": 8
-                },
-                {
-                  "id": "acc",
-                  "name": "acc",
-                  "color": "gold",
-                  "size": 2,
-                  "indices": [2,3]
-                }
-              ]
-            }
-          ],
-          "steps": [
-            {
-              "name": "输出分块",
-              "ms": 6000,
-              "code": "Select · Key 0 · chunk = 16",
-              "note": "28 个 FP32 输出没有对齐到 32 B。二维索引走元素分块，每核最多 16 项。",
-              "events": []
-            },
-            {
-              "name": "预装底值",
-              "ms": 2600,
-              "code": "DataCopyPad · seen = 0",
-              "note": "第 2 行跨过偏移 16。第 0、1 列属于核 0，后 5 列属于核 1。",
-              "events": [
-                {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"acc:0","read":["base:0"]},{"to":"acc:1","read":["base:1"]}],"time":[0,82],"note":"预装本核的 self，seen 初始化为 0"},
-                {"core":1,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"acc:0","read":["base:2"]},{"to":"acc:1","read":["base:3"]}],"time":[0,82],"note":"预装本核的 self，seen 初始化为 0"}
-              ]
-            },
-            {
-              "name": "搬入输入",
-              "ms": 3000,
-              "code": "DataCopyPad · MTE2_S",
-              "note": "本例每核 49,792 B 缓冲，两核各自读 56 个 index 和 src。",
-              "events": [
-                {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"k:0","read":["idx:0"]},{"to":"k:1","read":["idx:1"]},{"to":"k:2","read":["idx:2"]},{"to":"k:3","read":["idx:3"]},{"to":"k:4","read":["idx:4"]},{"to":"k:5","read":["idx:5"]},{"to":"k:6","read":["idx:6"]},{"to":"k:7","read":["idx:7"]}],"time":[0,48],"note":"两核读取相同的索引区间"},
-                {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:0","read":["src:0"]},{"to":"s:1","read":["src:1"]},{"to":"s:2","read":["src:2"]},{"to":"s:3","read":["src:3"]},{"to":"s:4","read":["src:4"]},{"to":"s:5","read":["src:5"]},{"to":"s:6","read":["src:6"]},{"to":"s:7","read":["src:7"]}],"time":[48,100],"note":"各核都搬入完整输入块，图中投影一列"},
-                {"core":1,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"k:0","read":["idx:0"]},{"to":"k:1","read":["idx:1"]},{"to":"k:2","read":["idx:2"]},{"to":"k:3","read":["idx:3"]},{"to":"k:4","read":["idx:4"]},{"to":"k:5","read":["idx:5"]},{"to":"k:6","read":["idx:6"]},{"to":"k:7","read":["idx:7"]}],"time":[0,48],"note":"两核读取相同的索引区间"},
-                {"core":1,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:0","read":["src:0"]},{"to":"s:1","read":["src:1"]},{"to":"s:2","read":["src:2"]},{"to":"s:3","read":["src:3"]},{"to":"s:4","read":["src:4"]},{"to":"s:5","read":["src:5"]},{"to":"s:6","read":["src:6"]},{"to":"s:7","read":["src:7"]}],"time":[48,100],"note":"各核都搬入完整输入块，图中投影一列"}
-              ]
-            },
-            {
-              "name": "向量筛选",
-              "ms": 3100,
-              "code": "SelectOwned(valid, count)",
-              "note": "两核的整行范围都包含第 2 行。绿色 mask 标记通过初筛的位置。",
-              "events": [
-                {"core":0,"via":["ub","vector","ub"],"op":"mask","rows":[{"to":"mask:0","read":["k:0"],"value":1},{"to":"mask:1","read":["k:1"],"value":1},{"to":"mask:2","read":["k:2"],"value":1},{"to":"mask:3","read":["k:3"],"value":1},{"to":"mask:4","read":["k:4"],"value":1},{"to":"mask:5","read":["k:5"],"value":1},{"to":"mask:6","read":["k:6"],"value":1},{"to":"mask:7","read":["k:7"],"value":1}],"time":[0,100],"note":"目标行在 [0, 3) 内时置 1。GatherMask 留下候选位置。","code":"CompareScalar → And → GatherMask"},
-                {"core":1,"via":["ub","vector","ub"],"op":"mask","rows":[{"to":"mask:0","read":["k:0"],"value":0},{"to":"mask:1","read":["k:1"],"value":0},{"to":"mask:2","read":["k:2"],"value":0},{"to":"mask:3","read":["k:3"],"value":1},{"to":"mask:4","read":["k:4"],"value":1},{"to":"mask:5","read":["k:5"],"value":0},{"to":"mask:6","read":["k:6"],"value":0},{"to":"mask:7","read":["k:7"],"value":0}],"time":[0,100],"note":"目标行在 [2, 4) 内时置 1。GatherMask 留下候选位置。","code":"CompareScalar → And → GatherMask"}
-              ]
-            },
-            {
-              "name": "地址检查",
-              "ms": 6800,
-              "code": "target = row × 7 + c",
-              "note": "确认目标在线性区间内，再用 seen 区分首次写入和后续比较。",
-              "events": [
-                {"core":0,"via":["ub","scalar","ub"],"op":"copy","rows":[{"to":"acc:1","read":["s:0"],"key":"k:0","controls":["mask:0"]}],"time":[0,12.5],"note":"输入行 0 → 行 1，首次命中，覆盖原值","code":"seen[pos] = 1"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"copy","rows":[{"to":"acc:0","read":["s:1"],"key":"k:1","controls":["mask:1"]}],"time":[12.5,25],"note":"输入行 1 → 行 0，首次命中，覆盖原值","code":"seen[pos] = 1"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:1","read":["acc:1","s:2"],"key":"k:2","controls":["mask:2"]}],"time":[25,37.5],"note":"输入行 2 → 行 1，比较后保留较大值","code":"value > output[pos]"},
-                {"core":0,"via":["ub","scalar"],"op":"check","rows":[{"key":"k:3","controls":["mask:3"]}],"time":[37.5,50],"note":"行筛选通过，但地址 17 不在 [0, 16)，跳过","code":"target = row × 7 + c"},
-                {"core":0,"via":["ub","scalar"],"op":"check","rows":[{"key":"k:4","controls":["mask:4"]}],"time":[50,62.5],"note":"行筛选通过，但地址 17 不在 [0, 16)，跳过","code":"target = row × 7 + c"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:1","read":["acc:1","s:5"],"key":"k:5","controls":["mask:5"]}],"time":[62.5,75],"note":"输入行 5 → 行 1，比较后保留较大值","code":"value > output[pos]"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:0","read":["acc:0","s:6"],"key":"k:6","controls":["mask:6"]}],"time":[75,87.5],"note":"输入行 6 → 行 0，比较后保留较大值","code":"value > output[pos]"},
-                {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:1","read":["acc:1","s:7"],"key":"k:7","controls":["mask:7"]}],"time":[87.5,100],"note":"输入行 7 → 行 1，比较后保留较大值","code":"value > output[pos]"},
-                {"core":1,"via":["ub","scalar","ub"],"op":"copy","rows":[{"to":"acc:0","read":["s:3"],"key":"k:3","controls":["mask:3"]}],"time":[37.5,50],"note":"输入行 3 → 行 2，首次命中，覆盖原值","code":"seen[pos] = 1"},
-                {"core":1,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:0","read":["acc:0","s:4"],"key":"k:4","controls":["mask:4"]}],"time":[50,62.5],"note":"输入行 4 → 行 2，比较后保留较大值","code":"value > output[pos]"}
-              ]
-            },
-            {
-              "name": "分块写回",
-              "ms": 2700,
-              "code": "DataCopyPad · S_MTE3",
-              "note": "各地址只有一个写入者，无需跨核合并。未命中的位置保留 self。",
-              "events": [
-                {"core":0,"via":["ub","mte3","l2","gm"],"op":"copy","rows":[{"to":"out:0","read":["acc:0"]},{"to":"out:1","read":["acc:1"]}],"time":[0,100],"note":"写回 [0, 16)，只写本核持有的地址"},
-                {"core":1,"via":["ub","mte3","l2","gm"],"op":"copy","rows":[{"to":"out:2","read":["acc:0"]},{"to":"out:3","read":["acc:1"]}],"time":[0,100],"note":"写回 [16, 28)，只写本核持有的地址"}
-              ]
-            }
+          ]
+        }
+      ],
+      "cores": [
+        {
+          "note": "输出行 0–1 · 偏移 [0, 8192)",
+          "banks": [
+            {"id":"k","name":"index","color":"violet","size":8},
+            {"id":"s","name":"src","color":"cyan","size":8},
+            {"id":"mask","name":"mask","color":"mint","size":8},
+            {"id":"acc","name":"acc","color":"gold","size":2,"indices":[0,1]}
+          ]
+        },
+        {
+          "note": "输出行 2–3 · 偏移 [8192, 16384)",
+          "banks": [
+            {"id":"k","name":"index","color":"violet","size":8},
+            {"id":"s","name":"src","color":"cyan","size":8},
+            {"id":"mask","name":"mask","color":"mint","size":8},
+            {"id":"acc","name":"acc","color":"gold","size":2,"indices":[2,3]}
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "name": "输出分块",
+          "ms": 6000,
+          "code": "Select · Key 0 · chunk = 8192",
+          "note": "原子合并需要 221184 B，超过每核可用的 188416 B。二维索引不能按整行筛选，每核负责 8192 项，占用 115200 B。",
+          "events": []
+        },
+        {
+          "name": "预装底值",
+          "ms": 2400,
+          "code": "DataCopyPad · seen = 0",
+          "note": "每核先读自己负责的两行 self。首次命中时替换底值，未命中时保留底值。",
+          "events": [
+            {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"acc:0","read":["base:0"]},{"to":"acc:1","read":["base:1"]}],"time":[0,100],"note":"读取 self 的第 0–1 行"},
+            {"core":1,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"acc:0","read":["base:2"]},{"to":"acc:1","read":["base:3"]}],"time":[0,100],"note":"读取 self 的第 2–3 行"}
+          ]
+        },
+        {
+          "name": "搬入输入",
+          "ms": 3000,
+          "code": "DataCopyPad · MTE2_S",
+          "note": "两核各读 32768 个索引和 32768 个输入值，每次 2048 项。图中只显示选中列的 8 对数。",
+          "events": [
+            {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"k:0","read":["idx:0"]},{"to":"k:1","read":["idx:1"]},{"to":"k:2","read":["idx:2"]},{"to":"k:3","read":["idx:3"]},{"to":"k:4","read":["idx:4"]},{"to":"k:5","read":["idx:5"]},{"to":"k:6","read":["idx:6"]},{"to":"k:7","read":["idx:7"]}],"time":[0,48],"note":"两核都读完整的二维索引"},
+            {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:0","read":["src:0"]},{"to":"s:1","read":["src:1"]},{"to":"s:2","read":["src:2"]},{"to":"s:3","read":["src:3"]},{"to":"s:4","read":["src:4"]},{"to":"s:5","read":["src:5"]},{"to":"s:6","read":["src:6"]},{"to":"s:7","read":["src:7"]}],"time":[48,100],"note":"两核都读完整的 src"},
+            {"core":1,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"k:0","read":["idx:0"]},{"to":"k:1","read":["idx:1"]},{"to":"k:2","read":["idx:2"]},{"to":"k:3","read":["idx:3"]},{"to":"k:4","read":["idx:4"]},{"to":"k:5","read":["idx:5"]},{"to":"k:6","read":["idx:6"]},{"to":"k:7","read":["idx:7"]}],"time":[0,48],"note":"两核都读完整的二维索引"},
+            {"core":1,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:0","read":["src:0"]},{"to":"s:1","read":["src:1"]},{"to":"s:2","read":["src:2"]},{"to":"s:3","read":["src:3"]},{"to":"s:4","read":["src:4"]},{"to":"s:5","read":["src:5"]},{"to":"s:6","read":["src:6"]},{"to":"s:7","read":["src:7"]}],"time":[48,100],"note":"两核都读完整的 src"}
+          ]
+        },
+        {
+          "name": "向量筛选",
+          "ms": 3100,
+          "code": "CompareScalar → And → GatherMask",
+          "note": "输出分界正好在第 2 行开头。目标行属于本核时标 1，其余标 0。",
+          "events": [
+            {"core":0,"via":["ub","vector","ub"],"op":"mask","rows":[{"to":"mask:0","read":["k:0"],"value":1},{"to":"mask:1","read":["k:1"],"value":1},{"to":"mask:2","read":["k:2"],"value":1},{"to":"mask:3","read":["k:3"],"value":0},{"to":"mask:4","read":["k:4"],"value":0},{"to":"mask:5","read":["k:5"],"value":1},{"to":"mask:6","read":["k:6"],"value":1},{"to":"mask:7","read":["k:7"],"value":1}],"time":[0,100],"note":"目标行在 0–1 内时标 1"},
+            {"core":1,"via":["ub","vector","ub"],"op":"mask","rows":[{"to":"mask:0","read":["k:0"],"value":0},{"to":"mask:1","read":["k:1"],"value":0},{"to":"mask:2","read":["k:2"],"value":0},{"to":"mask:3","read":["k:3"],"value":1},{"to":"mask:4","read":["k:4"],"value":1},{"to":"mask:5","read":["k:5"],"value":0},{"to":"mask:6","read":["k:6"],"value":0},{"to":"mask:7","read":["k:7"],"value":0}],"time":[0,100],"note":"目标行在 2–3 内时标 1"}
+          ]
+        },
+        {
+          "name": "按地址更新",
+          "ms": 6600,
+          "code": "target = row × 4096 + c",
+          "note": "按元素偏移确认归属。第一次命中直接复制，之后比较并保留较大的值。",
+          "events": [
+            {"core":0,"via":["ub","scalar","ub"],"op":"copy","rows":[{"to":"acc:1","read":["s:0"],"key":"k:0","controls":["mask:0"]}],"time":[0,16.7],"note":"输入行 0 → 输出行 1，首次命中，覆盖底值","code":"seen[pos] = 1"},
+            {"core":0,"via":["ub","scalar","ub"],"op":"copy","rows":[{"to":"acc:0","read":["s:1"],"key":"k:1","controls":["mask:1"]}],"time":[16.7,33.3],"note":"输入行 1 → 输出行 0，首次命中，覆盖底值","code":"seen[pos] = 1"},
+            {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:1","read":["acc:1","s:2"],"key":"k:2","controls":["mask:2"]}],"time":[33.3,50],"note":"输入行 2 → 输出行 1，保留较大值","code":"value > output[pos]"},
+            {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:1","read":["acc:1","s:5"],"key":"k:5","controls":["mask:5"]}],"time":[50,66.7],"note":"输入行 5 → 输出行 1，保留较大值","code":"value > output[pos]"},
+            {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:0","read":["acc:0","s:6"],"key":"k:6","controls":["mask:6"]}],"time":[66.7,83.3],"note":"输入行 6 → 输出行 0，保留较大值","code":"value > output[pos]"},
+            {"core":0,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:1","read":["acc:1","s:7"],"key":"k:7","controls":["mask:7"]}],"time":[83.3,100],"note":"输入行 7 → 输出行 1，保留较大值","code":"value > output[pos]"},
+            {"core":1,"via":["ub","scalar","ub"],"op":"copy","rows":[{"to":"acc:0","read":["s:3"],"key":"k:3","controls":["mask:3"]}],"time":[0,50],"note":"输入行 3 → 输出行 2，首次命中，覆盖底值","code":"seen[pos] = 1"},
+            {"core":1,"via":["ub","scalar","ub"],"op":"max","rows":[{"to":"acc:0","read":["acc:0","s:4"],"key":"k:4","controls":["mask:4"]}],"time":[50,100],"note":"输入行 4 → 输出行 2，保留较大值","code":"value > output[pos]"}
+          ]
+        },
+        {
+          "name": "分块写回",
+          "ms": 2800,
+          "code": "S_MTE3 → DataCopyPad",
+          "note": "两核各写回 8192 项。输出第 3 行没有命中，保留 self。",
+          "events": [
+            {"core":0,"via":["ub","mte3","l2","gm"],"op":"copy","rows":[{"to":"out:0","read":["acc:0"]},{"to":"out:1","read":["acc:1"]}],"time":[0,100],"note":"写回输出行 0–1，元素偏移 [0, 8192)"},
+            {"core":1,"via":["ub","mte3","l2","gm"],"op":"copy","rows":[{"to":"out:2","read":["acc:0"]},{"to":"out:3","read":["acc:1"]}],"time":[0,100],"note":"写回输出行 2–3，元素偏移 [8192, 16384)"}
           ]
         }
       ]
@@ -1738,64 +1285,49 @@
         "resourceNote": "示例有 2 个可用 AIV。每核 UB 为 192 KiB，扣除 8 KiB 运行时预留后，可分配 184 KiB（188416 B）。",
         "selected": "rows",
         "inputs": [
-          [
-            "src",
-            "8 × 7 FP32"
-          ],
-          [
-            "self",
-            "4 × 7"
-          ],
-          [
-            "index",
-            "1 维 INT64"
-          ]
+          ["src","8 × 4096 FP32"],
+          ["self","4 × 4096"],
+          ["index","1 维 INT64"]
         ],
         "resources": [
-          [
-            "可用 AIV",
-            2
-          ],
-          [
-            "UB / 核",
-            "192 KiB"
-          ],
-          [
-            "预留",
-            "8 KiB"
-          ]
+          ["可用 AIV",2],
+          ["UB / 核","192 KiB"],
+          ["预留","8 KiB"]
         ],
         "facts": {
+          "input": 32768,
+          "rows": 4,
+          "output": 16384,
+          "outputBytes": 65536,
           "rank": 1,
-          "outputBytes": 112,
           "usable": 188416,
           "includeSelf": false,
-          "rows": 4,
-          "rowBytes": 22144
+          "n": 32768,
+          "blocks": 2,
+          "r": 0,
+          "atomicBytes": 221184,
+          "rowBytes": 71456,
+          "elementBytes": 115200,
+          "fixed": 49664,
+          "capacity": 17344
         },
         "emit": {
           "key": 12,
-          "blocks": 1,
+          "blocks": 2,
           "fields": [
-            [
-              "chunk",
-              "4 行"
-            ],
-            [
-              "tile",
-              1024
-            ]
+            ["chunk","2 行"],
+            ["tile",1024]
           ]
         },
-        "note": "112 B 未对齐，一维索引可按整行筛选。4 行组成一个任务，启动 1 核。"
+        "note": "原子合并需要 221184 B，超过每核可用的 188416 B。一维索引可整行筛选，每核负责 2 行，占用 71456 B。"
       },
       "meta": "FP32 · 一维索引",
-      "expression": "row ← index[i]  ·  acc[row, :] ← update(src[i, :])",
-      "hint": "每个输入行共享一个索引。首次命中复制整行，之后用 Vector 逐列比较。图中保留每次读入的选中列。",
+      "expression": "r = index[i]  ·  out[r,c] ← max(src[i,c] | index[i] = r)",
+      "hint": "两核先读相同的 8 个行号。绿色的 1 表示要搬的行。AIV 0 搬 6 行，AIV 1 只搬第 3、4 行。图中每行显示选中列的值。",
       "host": [
-        ["Host","8 × 7"],
-        ["Tiling · 整行分组","一维 index · 每组 4 行"],
-        ["SetBlockDim(1)","Key 12 · 索引 tile 1024"]
+        ["Host","8 × 4096"],
+        ["Tiling · 整行分组","4 行输出 · 每核 2 行"],
+        ["SetBlockDim(2)","Key 12 · tile 1024 · FP32"]
       ],
       "sources": ["optimized/op_host/scatter_reduce_policy.h:81-126","optimized/op_kernel/scatter_reduce_row_owner.h:48-107,123-168"],
       "windows": [
@@ -1815,28 +1347,28 @@
               "name": "src",
               "color": "cyan",
               "values": [5,1,8,-4,7,3,2,6],
-              "detail": "8 × 7 · FP32",
+              "detail": "8 × 4096 · FP32",
               "indices": ["0,0","1,0","2,0","3,0","4,0","5,0","6,0","7,0"],
-              "offsets": [0,7,14,21,28,35,42,49]
+              "offsets": [0,4096,8192,12288,16384,20480,24576,28672]
             },
             {
               "id": "base",
               "name": "self",
               "color": "slate",
               "values": [4,0,3,6],
-              "detail": "4 × 7 · FP32",
+              "detail": "4 × 4096 · FP32",
               "indices": ["0,0","1,0","2,0","3,0"],
-              "offsets": [0,7,14,21]
+              "offsets": [0,4096,8192,12288]
             },
             {
               "id": "out",
               "name": "out",
               "color": "gold",
               "size": 4,
-              "detail": "4 × 7 · FP32",
+              "detail": "4 × 4096 · FP32",
               "output": true,
               "indices": ["0,0","1,0","2,0","3,0"],
-              "offsets": [0,7,14,21]
+              "offsets": [0,4096,8192,12288]
             }
           ]
         },
@@ -1856,28 +1388,28 @@
               "name": "src",
               "color": "cyan",
               "values": [3,8,-3,2,4,6,5,1],
-              "detail": "8 × 7 · FP32",
+              "detail": "8 × 4096 · FP32",
               "indices": ["0,1","1,1","2,1","3,1","4,1","5,1","6,1","7,1"],
-              "offsets": [1,8,15,22,29,36,43,50]
+              "offsets": [1,4097,8193,12289,16385,20481,24577,28673]
             },
             {
               "id": "base",
               "name": "self",
               "color": "slate",
               "values": [1,8,0,-1],
-              "detail": "4 × 7 · FP32",
+              "detail": "4 × 4096 · FP32",
               "indices": ["0,1","1,1","2,1","3,1"],
-              "offsets": [1,8,15,22]
+              "offsets": [1,4097,8193,12289]
             },
             {
               "id": "out",
               "name": "out",
               "color": "gold",
               "size": 4,
-              "detail": "4 × 7 · FP32",
+              "detail": "4 × 4096 · FP32",
               "output": true,
               "indices": ["0,1","1,1","2,1","3,1"],
-              "offsets": [1,8,15,22]
+              "offsets": [1,4097,8193,12289]
             }
           ]
         },
@@ -1897,28 +1429,28 @@
               "name": "src",
               "color": "cyan",
               "values": [4,-2,7,3,12,9,5,6],
-              "detail": "8 × 7 · FP32",
+              "detail": "8 × 4096 · FP32",
               "indices": ["0,2","1,2","2,2","3,2","4,2","5,2","6,2","7,2"],
-              "offsets": [2,9,16,23,30,37,44,51]
+              "offsets": [2,4098,8194,12290,16386,20482,24578,28674]
             },
             {
               "id": "base",
               "name": "self",
               "color": "slate",
               "values": [7,11,2,4],
-              "detail": "4 × 7 · FP32",
+              "detail": "4 × 4096 · FP32",
               "indices": ["0,2","1,2","2,2","3,2"],
-              "offsets": [2,9,16,23]
+              "offsets": [2,4098,8194,12290]
             },
             {
               "id": "out",
               "name": "out",
               "color": "gold",
               "size": 4,
-              "detail": "4 × 7 · FP32",
+              "detail": "4 × 4096 · FP32",
               "output": true,
               "indices": ["0,2","1,2","2,2","3,2"],
-              "offsets": [2,9,16,23]
+              "offsets": [2,4098,8194,12290]
             }
           ]
         },
@@ -1938,122 +1470,122 @@
               "name": "src",
               "color": "cyan",
               "values": [8,3,2,6,1,-2,9,5],
-              "detail": "8 × 7 · FP32",
+              "detail": "8 × 4096 · FP32",
               "indices": ["0,3","1,3","2,3","3,3","4,3","5,3","6,3","7,3"],
-              "offsets": [3,10,17,24,31,38,45,52]
+              "offsets": [3,4099,8195,12291,16387,20483,24579,28675]
             },
             {
               "id": "base",
               "name": "self",
               "color": "slate",
               "values": [0,1,9,2],
-              "detail": "4 × 7 · FP32",
+              "detail": "4 × 4096 · FP32",
               "indices": ["0,3","1,3","2,3","3,3"],
-              "offsets": [3,10,17,24]
+              "offsets": [3,4099,8195,12291]
             },
             {
               "id": "out",
               "name": "out",
               "color": "gold",
               "size": 4,
-              "detail": "4 × 7 · FP32",
+              "detail": "4 × 4096 · FP32",
               "output": true,
               "indices": ["0,3","1,3","2,3","3,3"],
-              "offsets": [3,10,17,24]
+              "offsets": [3,4099,8195,12291]
             }
           ]
         }
       ],
       "cores": [
         {
-          "note": "输出行 0–3 · stride 64",
+          "note": "输出行 0–1 · 只搬 6 行 src",
           "banks": [
-            {
-              "id": "k",
-              "name": "index",
-              "color": "violet",
-              "size": 8
-            },
-            {
-              "id": "s",
-              "name": "src",
-              "color": "cyan",
-              "size": 8
-            },
-            {
-              "id": "mask",
-              "name": "mask",
-              "color": "mint",
-              "size": 8
-            },
-            {
-              "id": "acc",
-              "name": "acc",
-              "color": "gold",
-              "size": 4,
-              "indices": [0,1,2,3]
-            }
+            {"id":"k","name":"index","color":"violet","size":8},
+            {"id":"s","name":"src","color":"cyan","size":6,"indices":[0,1,2,5,6,7]},
+            {"id":"mask","name":"mask","color":"mint","size":8},
+            {"id":"acc","name":"acc","color":"gold","size":2,"indices":[0,1]}
+          ]
+        },
+        {
+          "note": "输出行 2–3 · 只搬 2 行 src",
+          "banks": [
+            {"id":"k","name":"index","color":"violet","size":8},
+            {"id":"s","name":"src","color":"cyan","size":2,"indices":[3,4]},
+            {"id":"mask","name":"mask","color":"mint","size":8},
+            {"id":"acc","name":"acc","color":"gold","size":2,"indices":[2,3]}
           ]
         }
       ],
       "steps": [
         {
           "name": "整行分组",
-          "ms": 5300,
-          "code": "Select · Key 12 · rows = 4",
-          "note": "4 × 7 输出未对齐。紧凑索引使 Host 选择整行任务，1 个核负责所有行。",
+          "ms": 6000,
+          "code": "Select · Key 12 · chunk = 2",
+          "note": "原子合并需要 221184 B，超过每核可用的 188416 B。一维索引可整行筛选，每核负责 2 行，占用 71456 B。",
           "events": []
         },
         {
-          "name": "装入整行",
-          "ms": 3000,
-          "code": "DataCopyPad · Duplicate(seen, 0)",
-          "note": "每行 7 个有效元素，UB 中每行步长 64 个元素。图中选中相同的一列。",
+          "name": "预装底值",
+          "ms": 2400,
+          "code": "DataCopyPad · seen = 0",
+          "note": "每核先读自己负责的两行 self。首次命中时替换底值，未命中时保留底值。",
           "events": [
-            {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"acc:0","read":["base:0"]},{"to":"acc:1","read":["base:1"]},{"to":"acc:2","read":["base:2"]},{"to":"acc:3","read":["base:3"]}],"time":[0,65],"note":"将 self 搬入本核的 4 行累加区"},
-            {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"k:0","read":["idx:0"]},{"to":"k:1","read":["idx:1"]},{"to":"k:2","read":["idx:2"]},{"to":"k:3","read":["idx:3"]},{"to":"k:4","read":["idx:4"]},{"to":"k:5","read":["idx:5"]},{"to":"k:6","read":["idx:6"]},{"to":"k:7","read":["idx:7"]}],"time":[65,100],"note":"输入行内所有列共用一个索引，只读取 8 个行号"}
+            {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"acc:0","read":["base:0"]},{"to":"acc:1","read":["base:1"]}],"time":[0,100],"note":"读取 self 的第 0–1 行"},
+            {"core":1,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"acc:0","read":["base:2"]},{"to":"acc:1","read":["base:3"]}],"time":[0,100],"note":"读取 self 的第 2–3 行"}
+          ]
+        },
+        {
+          "name": "搬入行号",
+          "ms": 3000,
+          "code": "DataCopyPad · MTE2_S",
+          "note": "每行的 4096 列共用一个目标行号。两核各读 8 个行号，暂不搬 src。",
+          "events": [
+            {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"k:0","read":["idx:0"]},{"to":"k:1","read":["idx:1"]},{"to":"k:2","read":["idx:2"]},{"to":"k:3","read":["idx:3"]},{"to":"k:4","read":["idx:4"]},{"to":"k:5","read":["idx:5"]},{"to":"k:6","read":["idx:6"]},{"to":"k:7","read":["idx:7"]}],"time":[0,100],"note":"每行只读一个行号"},
+            {"core":1,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"k:0","read":["idx:0"]},{"to":"k:1","read":["idx:1"]},{"to":"k:2","read":["idx:2"]},{"to":"k:3","read":["idx:3"]},{"to":"k:4","read":["idx:4"]},{"to":"k:5","read":["idx:5"]},{"to":"k:6","read":["idx:6"]},{"to":"k:7","read":["idx:7"]}],"time":[0,100],"note":"每行只读一个行号"}
           ]
         },
         {
           "name": "筛选行号",
-          "ms": 2700,
-          "code": "Cast → CompareScalar → GatherMask",
-          "note": "选出目标在 [0,4) 的输入行，此例 8 行都满足。",
+          "ms": 3100,
+          "code": "CompareScalar → And → GatherMask",
+          "note": "掩码为 1 才搬这一行。AIV 0 命中 6 行，AIV 1 只命中第 3、4 行。",
           "events": [
-            {"core":0,"via":["ub","vector","ub"],"op":"mask","rows":[{"to":"mask:0","read":["k:0"],"value":1},{"to":"mask:1","read":["k:1"],"value":1},{"to":"mask:2","read":["k:2"],"value":1},{"to":"mask:3","read":["k:3"],"value":1},{"to":"mask:4","read":["k:4"],"value":1},{"to":"mask:5","read":["k:5"],"value":1},{"to":"mask:6","read":["k:6"],"value":1},{"to":"mask:7","read":["k:7"],"value":1}],"time":[0,100],"note":"目标行在 [0, 4) 内时置 1。GatherMask 留下候选位置。","code":"CompareScalar → And → GatherMask"}
+            {"core":0,"via":["ub","vector","ub"],"op":"mask","rows":[{"to":"mask:0","read":["k:0"],"value":1},{"to":"mask:1","read":["k:1"],"value":1},{"to":"mask:2","read":["k:2"],"value":1},{"to":"mask:3","read":["k:3"],"value":0},{"to":"mask:4","read":["k:4"],"value":0},{"to":"mask:5","read":["k:5"],"value":1},{"to":"mask:6","read":["k:6"],"value":1},{"to":"mask:7","read":["k:7"],"value":1}],"time":[0,100],"note":"目标行在 0–1 内时标 1"},
+            {"core":1,"via":["ub","vector","ub"],"op":"mask","rows":[{"to":"mask:0","read":["k:0"],"value":0},{"to":"mask:1","read":["k:1"],"value":0},{"to":"mask:2","read":["k:2"],"value":0},{"to":"mask:3","read":["k:3"],"value":1},{"to":"mask:4","read":["k:4"],"value":1},{"to":"mask:5","read":["k:5"],"value":0},{"to":"mask:6","read":["k:6"],"value":0},{"to":"mask:7","read":["k:7"],"value":0}],"time":[0,100],"note":"目标行在 2–3 内时标 1"}
           ]
         },
         {
           "name": "逐行更新",
-          "ms": 10500,
+          "ms": 9600,
           "code": "DataCopy · Compare · Select",
-          "note": "依次搬入候选行。首次命中替换 self，再次命中时逐通道比较和选择。",
+          "note": "每次只搬一行命中的 src，用 Vector 逐列更新。图中保留每次搬入的选中列。",
           "events": [
-            {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:0","read":["src:0"]}],"time":[0,4.5],"note":"读取第 0 行的 7 个元素，图中保留各次搬入的选中列"},
-            {"core":0,"via":["ub","vector","ub"],"op":"copy","rows":[{"to":"acc:1","read":["s:0"],"key":"k:0","controls":["mask:0"]}],"time":[4.5,12.5],"note":"输入行 0 → 行 1，首次命中，复制整行","code":"DataCopy(acc, value, stride)"},
-            {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:1","read":["src:1"]}],"time":[12.5,17],"note":"读取第 1 行的 7 个元素，图中保留各次搬入的选中列"},
-            {"core":0,"via":["ub","vector","ub"],"op":"copy","rows":[{"to":"acc:0","read":["s:1"],"key":"k:1","controls":["mask:1"]}],"time":[17,25],"note":"输入行 1 → 行 0，首次命中，复制整行","code":"DataCopy(acc, value, stride)"},
-            {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:2","read":["src:2"]}],"time":[25,29.5],"note":"读取第 2 行的 7 个元素，图中保留各次搬入的选中列"},
-            {"core":0,"via":["ub","vector","ub"],"op":"max","rows":[{"to":"acc:1","read":["acc:1","s:2"],"key":"k:2","controls":["mask:2"]}],"time":[29.5,37.5],"note":"输入行 2 → 行 1，逐通道比较，保留较大值","code":"Compare → Select"},
-            {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:3","read":["src:3"]}],"time":[37.5,42],"note":"读取第 3 行的 7 个元素，图中保留各次搬入的选中列"},
-            {"core":0,"via":["ub","vector","ub"],"op":"copy","rows":[{"to":"acc:2","read":["s:3"],"key":"k:3","controls":["mask:3"]}],"time":[42,50],"note":"输入行 3 → 行 2，首次命中，复制整行","code":"DataCopy(acc, value, stride)"},
-            {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:4","read":["src:4"]}],"time":[50,54.5],"note":"读取第 4 行的 7 个元素，图中保留各次搬入的选中列"},
-            {"core":0,"via":["ub","vector","ub"],"op":"max","rows":[{"to":"acc:2","read":["acc:2","s:4"],"key":"k:4","controls":["mask:4"]}],"time":[54.5,62.5],"note":"输入行 4 → 行 2，逐通道比较，保留较大值","code":"Compare → Select"},
-            {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:5","read":["src:5"]}],"time":[62.5,67],"note":"读取第 5 行的 7 个元素，图中保留各次搬入的选中列"},
-            {"core":0,"via":["ub","vector","ub"],"op":"max","rows":[{"to":"acc:1","read":["acc:1","s:5"],"key":"k:5","controls":["mask:5"]}],"time":[67,75],"note":"输入行 5 → 行 1，逐通道比较，保留较大值","code":"Compare → Select"},
-            {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:6","read":["src:6"]}],"time":[75,79.5],"note":"读取第 6 行的 7 个元素，图中保留各次搬入的选中列"},
-            {"core":0,"via":["ub","vector","ub"],"op":"max","rows":[{"to":"acc:0","read":["acc:0","s:6"],"key":"k:6","controls":["mask:6"]}],"time":[79.5,87.5],"note":"输入行 6 → 行 0，逐通道比较，保留较大值","code":"Compare → Select"},
-            {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:7","read":["src:7"]}],"time":[87.5,92],"note":"读取第 7 行的 7 个元素，图中保留各次搬入的选中列"},
-            {"core":0,"via":["ub","vector","ub"],"op":"max","rows":[{"to":"acc:1","read":["acc:1","s:7"],"key":"k:7","controls":["mask:7"]}],"time":[92,100],"note":"输入行 7 → 行 1，逐通道比较，保留较大值","code":"Compare → Select"}
+            {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:0","read":["src:0"],"controls":["mask:0"]}],"time":[0,6],"note":"只搬命中的第 0 行，共 4096 项"},
+            {"core":0,"via":["ub","vector","ub"],"op":"copy","rows":[{"to":"acc:1","read":["s:0"],"key":"k:0","controls":["mask:0"]}],"time":[6,16.7],"note":"输入行 0 → 输出行 1，首次命中，覆盖底值","code":"DataCopy(acc, value, stride)"},
+            {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:1","read":["src:1"],"controls":["mask:1"]}],"time":[16.7,22.7],"note":"只搬命中的第 1 行，共 4096 项"},
+            {"core":0,"via":["ub","vector","ub"],"op":"copy","rows":[{"to":"acc:0","read":["s:1"],"key":"k:1","controls":["mask:1"]}],"time":[22.7,33.3],"note":"输入行 1 → 输出行 0，首次命中，覆盖底值","code":"DataCopy(acc, value, stride)"},
+            {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:2","read":["src:2"],"controls":["mask:2"]}],"time":[33.3,39.3],"note":"只搬命中的第 2 行，共 4096 项"},
+            {"core":0,"via":["ub","vector","ub"],"op":"max","rows":[{"to":"acc:1","read":["acc:1","s:2"],"key":"k:2","controls":["mask:2"]}],"time":[39.3,50],"note":"输入行 2 → 输出行 1，保留较大值","code":"Compare → Select"},
+            {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:3","read":["src:5"],"controls":["mask:5"]}],"time":[50,56],"note":"只搬命中的第 5 行，共 4096 项"},
+            {"core":0,"via":["ub","vector","ub"],"op":"max","rows":[{"to":"acc:1","read":["acc:1","s:3"],"key":"k:5","controls":["mask:5"]}],"time":[56,66.7],"note":"输入行 5 → 输出行 1，保留较大值","code":"Compare → Select"},
+            {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:4","read":["src:6"],"controls":["mask:6"]}],"time":[66.7,72.7],"note":"只搬命中的第 6 行，共 4096 项"},
+            {"core":0,"via":["ub","vector","ub"],"op":"max","rows":[{"to":"acc:0","read":["acc:0","s:4"],"key":"k:6","controls":["mask:6"]}],"time":[72.7,83.3],"note":"输入行 6 → 输出行 0，保留较大值","code":"Compare → Select"},
+            {"core":0,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:5","read":["src:7"],"controls":["mask:7"]}],"time":[83.3,89.3],"note":"只搬命中的第 7 行，共 4096 项"},
+            {"core":0,"via":["ub","vector","ub"],"op":"max","rows":[{"to":"acc:1","read":["acc:1","s:5"],"key":"k:7","controls":["mask:7"]}],"time":[89.3,100],"note":"输入行 7 → 输出行 1，保留较大值","code":"Compare → Select"},
+            {"core":1,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:0","read":["src:3"],"controls":["mask:3"]}],"time":[0,18],"note":"只搬命中的第 3 行，共 4096 项"},
+            {"core":1,"via":["ub","vector","ub"],"op":"copy","rows":[{"to":"acc:0","read":["s:0"],"key":"k:3","controls":["mask:3"]}],"time":[18,50],"note":"输入行 3 → 输出行 2，首次命中，覆盖底值","code":"DataCopy(acc, value, stride)"},
+            {"core":1,"via":["gm","l2","mte2","ub"],"op":"copy","rows":[{"to":"s:1","read":["src:4"],"controls":["mask:4"]}],"time":[50,68],"note":"只搬命中的第 4 行，共 4096 项"},
+            {"core":1,"via":["ub","vector","ub"],"op":"max","rows":[{"to":"acc:0","read":["acc:0","s:1"],"key":"k:4","controls":["mask:4"]}],"time":[68,100],"note":"输入行 4 → 输出行 2，保留较大值","code":"Compare → Select"}
           ]
         },
         {
           "name": "整行写回",
-          "ms": 2900,
+          "ms": 2800,
           "code": "V_MTE3 → DataCopyPad",
-          "note": "跳过 UB 中的对齐间隙，只写回每行的 7 个有效元素。",
+          "note": "两核各写回 8192 项。输出第 3 行没有命中，保留 self。",
           "events": [
-            {"core":0,"via":["ub","mte3","l2","gm"],"op":"copy","rows":[{"to":"out:0","read":["acc:0"]},{"to":"out:1","read":["acc:1"]},{"to":"out:2","read":["acc:2"]},{"to":"out:3","read":["acc:3"]}],"time":[0,100],"note":"4 行数据共 28 个有效输出"}
+            {"core":0,"via":["ub","mte3","l2","gm"],"op":"copy","rows":[{"to":"out:0","read":["acc:0"]},{"to":"out:1","read":["acc:1"]}],"time":[0,100],"note":"写回输出行 0–1，元素偏移 [0, 8192)"},
+            {"core":1,"via":["ub","mte3","l2","gm"],"op":"copy","rows":[{"to":"out:2","read":["acc:0"]},{"to":"out:3","read":["acc:1"]}],"time":[0,100],"note":"写回输出行 2–3，元素偏移 [8192, 16384)"}
           ]
         }
       ]
