@@ -1,6 +1,7 @@
 {
   "records": [
     {"name":"ScatterReduce","file":"scatter-reduce.json","blocks":"scatter-reduce.blocks.json"},
-    {"name":"Add","file":"add.json","blocks":"add.blocks.json"}
+    {"name":"Add","file":"add.json","blocks":"add.blocks.json"},
+    {"name":"SegmentSoftmaxAggregate","file":"segment-softmax-aggregate.json","blocks":"segment-softmax-aggregate.blocks.json"}
   ]
 }

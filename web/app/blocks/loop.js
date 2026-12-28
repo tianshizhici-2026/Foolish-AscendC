@@ -31,6 +31,7 @@ export function loopPolicy(plan) {
 // entire input tensor. Final tiles use the post-merge output interval.
 export function tileRule(plan,task,final=false) {
   const {loop,byRow}=plan
+  if (plan.segmented) return task.degree?`本段 ${task.degree} 条边 · ${task.tiles} 块 · ${task.resident?'驻留':'分遍读取'}`:'空段 · 直接写回'
   if (final) return '全核合并完成，再切分本核负责的输出'
   const count=integer(task.tiles)
   if (loop.whole && task.tiles===1) return '每个 P 都读取同一块'+(byRow?'行号':'输入')
@@ -51,7 +52,7 @@ export function gridRole(plan,port) {
 // processor keeps the data-plane action, the footer explains its scope.
 export function loopAction(plan,lane) {
   const {task,block,item,op,section}=lane
-  if (!op || item.skip) return null
+  if (plan.segmented || !op || item.skip) return null
   const {loop,p}=plan
   const part=partitionId(task.index)
   const tile=tileId(section==='finish'?lane.final:lane.tile)

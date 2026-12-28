@@ -327,7 +327,7 @@ export function bindTiling(canvas,scene,plan,timeline,handlers) {
       inner.configure(axis)
       const j=finalTask?lane.final??0:lane.tile
       const before=now<=sections.tiles.begin
-      const nested=!plan.loop.whole && !finalTask && !before
+      const nested=(plan.segmented || !plan.loop.whole) && !finalTask && !before
       const note=before?'等待核内切分':finalTask?'合并后按输出块收尾':
         nested?`只在 ${partitionId(task.index)} 内切块`:'每个分区都要遍历这些块'
       inner.update({started:!before,cut:['tiles','finalTiles'].includes(phase)?c:null,

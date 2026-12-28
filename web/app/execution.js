@@ -6,6 +6,14 @@ export const clamp = (v, min = 0, max = 1) => Math.max(min, Math.min(v, max))
 export const range = n => Array.from({ length: n }, (_, i) => i)
 export const format = v => v == null ? '·' : v === -Infinity ? '−∞' :
   v === Infinity ? '+∞' : Object.is(v, -0) ? '−0' : String(v)
+export const displayed = rev => {
+  const v=rev?.value
+  if (rev?.cell?.bank.decimals!=null && Number.isFinite(v)) {
+    if (v===-Math.fround(3.402823466e38)) return 'kLowest'
+    return String(+v.toFixed(rev.cell.bank.decimals))
+  }
+  return format(v)
+}
 const constants = new Map([['-inf', -Infinity], ['+inf', Infinity], ['nan', NaN], ['-0', -0]])
 const arithmetic = new Map([
   ['copy', a => a[0]], ['+', a => a.reduce((x,y) => x+y)], ['−', a => a[0]-a[1]],
@@ -62,7 +70,7 @@ function makeBank(raw, owner, id) {
   if (raw.offsets) list(raw.offsets, n, n)
   if (raw.coordinates) list(raw.coordinates,n,n)
   const bank = {
-    id, key: raw.id, name: word(raw.name || raw.id, 18), space, owner,
+    id, key: raw.id, role:raw.role, caption:raw.caption?word(raw.caption,18):null, name: word(raw.name || raw.id, 18), space, owner,
     detail: raw.detail ? word(raw.detail, 50) : '',
     color: colors.includes(raw.color) ? raw.color : colors[id % colors.length],
     output: !!raw.output, size: n,
@@ -155,6 +163,7 @@ export function compile(record, runIndex = record.default ?? 0, sample = record.
   const register = (raw, owner) => {
     const b = makeBank(raw, owner, banks.length)
     check(!banks.some(a => a.key === b.key && (a.owner === owner || a.owner == null)), '缓冲区重名')
+    if (Number.isInteger(run.decimals) && run.decimals>=0 && run.decimals<=8) b.decimals=run.decimals
     banks.push(b)
     return b
   }
@@ -162,7 +171,7 @@ export function compile(record, runIndex = record.default ?? 0, sample = record.
   const output = global.find(b => b.output)
   check(output, '请标明输出张量')
   const cores = list(run.cores, 3).map((c,id) => ({
-    id, number:c.number??id, note: word(c.note, 35), banks: list(c.banks, 8).map(b => register(b,id)),
+    id, dynamic:!!run.dynamic, primary:run.primary, number:c.number??id, note: word(c.note, 35), banks: list(c.banks, 8).map(b => register(b,id)),
   }))
   for (const core of cores) {
     check(Number.isInteger(core.number) && core.number>=0 && core.number<=999,'显示核号应为 0 至 999 的整数')

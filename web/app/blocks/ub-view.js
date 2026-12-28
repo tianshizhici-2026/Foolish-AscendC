@@ -17,6 +17,12 @@ export function fit(el,text,space,pitch=9.4) {
 function accumulation(el,box,lane,time) {
   const track=el.querySelector('.acc-track')
   if (!track) return
+  if (lane.pass!=null) {
+    const n=lane.task.degree
+    const done=lane.accumulated+(lane.reducing && time===lane.end?(lane.edge==null?lane.block.input.size:1):0)
+    el.querySelector('.acc-done').setAttribute('width',n?(box.w-24)*done/n:0)
+    return n?'已累加 '+integer(done)+'/'+integer(n)+' 边':'空段 · 保留零值'
+  }
   const n=lane.task?.tiles??0
   const done=n && lane.section!=='idle'?lane.tile+Number(time>=lane.tileEnd):0
   const width=box.w-24
@@ -32,6 +38,7 @@ function accumulation(el,box,lane,time) {
 }
 
 function caption(plan,lane,frame,state,box,snapshot,progress) {
+  if (plan.program.groups) return declaredCaption(plan,lane,frame,state,box,snapshot,progress)
   const {op,section,item}=lane
   const {loop,byRow,p}=plan
   const {result,slots}=snapshot
@@ -105,13 +112,13 @@ export function bindBuffer(node,plan,scene,compact) {
     const snapshot=bufferSnapshot(plan,lane,frame.overview,frame.time)
     const {slots,result,feed}=snapshot
     const state=operands(plan,lane,frame,layout,slots)
-    const used=[...slots.values()].reduce((n,s)=>n+s.bytes,0)
+    const used=plan.program.groups?plan.r.used:[...slots.values()].reduce((n,s)=>n+s.bytes,0)
     // The title ends at x=1164. Reserve the rightmost 148 units for
     // both amounts, sharing the suffix only when the units match.
     const available=bytes(plan.p.usable)
     const [amount,unit]=bytes(used).split(' ')
     const value=!used || available.endsWith(' '+unit)?amount:bytes(used)
-    fit(total,'已用 '+value+' / '+available,compact?181:148,9)
+    fit(total,(plan.program.groups?'分配 ':'已用 ')+value+' / '+available,compact?181:148,9)
     if (mini) mini.setAttribute('width',147*used/plan.p.usable)
     fills.length=0
     for (const [i,box] of layout.boxes.entries()) {
@@ -122,14 +129,14 @@ export function bindBuffer(node,plan,scene,compact) {
       const size=box.keys.reduce((n,k)=>n+(slots.get(k)?.bytes??0),0)
       const allocation=box.parts.map(b=>b.name+' '+bytes(b.bytes)).join('、')
       setText(el.querySelector('title'),[name+' · '+status,box.explanation,
-        '有效 '+bytes(size)+' · 分配 '+bytes(box.capacity),allocation].filter(Boolean).join('\n'))
+        (plan.program.groups && box.auxiliary?'':'有效 '+bytes(size)+' · ')+'分配 '+bytes(box.capacity),allocation].filter(Boolean).join('\n'))
       for (const [key,value] of Object.entries({occupied:held,locked:lock,loading,draining,reading:read,updating:update}))
         el.classList.toggle(key,!!value)
       if (compact) continue
       identify(el,box.result?result.ref:held || loading?feed.ref:null)
       const title=el.querySelector('.zone-name')
       title.setAttribute('x',box.x+(lock?36:12))
-      const cap=bytes(held?size:loading?lane.item.volume:box.capacity)
+      const cap=bytes(plan.program.groups?box.capacity:held?size:loading?lane.item.volume:box.capacity)
       const digits=Math.max(46,cap.length*9.1)
       fit(title,name,box.w-digits-(lock?55:32),10.3)
       setText(el.querySelector('.zone-bytes'),cap)
@@ -144,4 +151,38 @@ export function bindBuffer(node,plan,scene,compact) {
   return {update,draw(fraction){
     for (const {bar,width} of fills) bar.setAttribute('width',width*fraction)
   }}
+}
+
+function declaredCaption(plan,lane,frame,state,box,snapshot,progress) {
+  const {op,task}=lane
+  const {result,slots}=snapshot
+  const {key,name}=box
+  const held=slots.has(key)
+  const loading=state.kind==='load' && state.transfer===box && !state.end
+  const draining=state.kind==='write' && state.reads.includes(box) && !state.end
+  const read=state.reads.includes(box) && state.kind==='compute'
+  const update=state.writes.includes(box)
+  const lock=box.result && result.locked
+  const pass=op?.pass
+  const input=box.port.prop==='input'
+  const repeated=input && plan.program.sequence.some(a=>a.load===key && a.pass<pass)
+  const reused=task.resident && repeated && !op.commit
+  let status=held?'已就位':input?'待搬入':'待初始化'
+  let detail=box.purpose
+  if (box.result) {
+    status=result.state
+    detail=op?progress:box.purpose
+  } else if (input) {
+    if (loading) status=(repeated?'重读覆盖':'搬入中')+' · '+bytes(lane.item.volume)
+    else if (op?.gate==='scalar' && op.key===key && !op.fills?.length) status='直送 Scalar'
+    else if (op?.commit) status='已释放'
+    else if (held) status=reused?'驻留复用 · UB':repeated?'重读 · 已覆盖':read?'读取中':'已就位'
+    else if (!held) {
+      const next=plan.program.sequence.find(a=>a.load===key && a.fills?.includes(key))
+      if (next?.pass>1) status='Pass '+next.pass+' 搬入'
+    }
+  } else if (held) status=update?'更新中':'核内留存'
+  if (draining) status='写回中'
+  if (result.written || lane.section==='idle') status=box.result?'已写回 GM':'已释放'
+  return {name,status,detail,held,lock,read,update,loading,draining}
 }

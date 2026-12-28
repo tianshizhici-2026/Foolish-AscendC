@@ -4,7 +4,7 @@ import { bindHost } from './host.js'
 import { operationState } from './operations.js'
 import { bindOperations } from './operation-ui.js'
 import { activePanel } from './layout.js'
-import { clamp, format, snapshot } from './execution.js'
+import { clamp, displayed, snapshot } from './execution.js'
 import { address, describe, traceTarget, mergeSummary } from './provenance.js'
 import { commandAt, positions, transfers, packetLayer, operandAt, resultAt } from './motion.js'
 
@@ -19,7 +19,8 @@ function cellMark(tile,rev,frame,busy,arrived) {
 }
 const describeCell = (cell,rev) => {
   const location = cell.bank.owner==null ? `GM · 元素偏移 ${cell.offset}` : `AIV ${cell.bank.coreNumber} · ${cell.bank.space.toUpperCase()}`
-  return [location,rev?.event ? describe(rev) : `${address(cell)} = ${format(rev?.value)}`].join('   ')
+  const full=cell.bank.decimals!=null && rev && String(rev.value)!==displayed(rev)?'FP32 '+rev.value:''
+  return [location,rev?.event ? describe(rev) : `${address(cell)} = ${displayed(rev)}`,full].filter(Boolean).join('   ')
 }
 
 function bindings(canvas, plan, scene) {
@@ -151,7 +152,7 @@ function bindings(canvas, plan, scene) {
       t.last=rev
       if (!rev && hovered===cell && el.matches(':hover')) hover(null)
       toggle(el,'present',!!rev)
-      const value = rev ? format(rev.value) : ''
+      const value = rev ? displayed(rev) : ''
       setText(text,value)
       if (value.length*11.5>t.maxWidth) {
         text.setAttribute('textLength',t.maxWidth)
@@ -229,7 +230,7 @@ function status(frame, trace, finished, plan) {
   setText(barrier,step.barrier)
   if (!overview) {
     setText(byId('instruction'),active?.code || step.code)
-    setText(byId('caption'),finished ? `${step.description}  ${address(trace.cell)} = ${format(snapshot(trace.cell)?.value)}` : caption)
+    setText(byId('caption'),finished ? `${step.description}  ${address(trace.cell)} = ${displayed(snapshot(trace.cell))}` : caption)
   }
   const choice=plan.dispatch.choices[frame.command?.choice]
   if (choice && frame.command.test!=null) {

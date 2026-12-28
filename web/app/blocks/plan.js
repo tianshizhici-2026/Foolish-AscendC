@@ -2,6 +2,7 @@ import {dispatchFor, matchingChoice} from '../dispatch.js'
 import {align,balanced,div,gcd,mapping,part,patterns,whole} from './regions.js'
 import {traffic} from './traffic.js'
 import {compileProgram} from './program.js'
+import {segmentedPlan} from './segmented.js'
 import {loopPolicy} from './loop.js'
 
 const maxElements=2147483647
@@ -10,17 +11,17 @@ const names={e:'输入行数',n:'输出行数',c:'列数',cores:'AIV 数',ub:'UB
 function ensure(ok,reason) { if (!ok) throw Error(reason) }
 
 function portsFor(model) {
-  const required=model.axis==='indexed'?['self','index','src','out']:['X','Y','Z']
   const declared=model.ports
-  ensure(declared?.length===required.length,'请按数据轴提供完整的张量端口')
-  const result={}
-  for (const [key,name,prop,tone] of declared) {
-    ensure(required.includes(key) && !result[key],'无法解析张量端口')
-    ensure(typeof name==='string' && name.length>0 && name.length<=8,'端口名称应为 1 到 8 个字符')
+  ensure(Array.isArray(declared) && declared.length>=1 && declared.length<=8,'请声明 1 至 8 个 GM 端口')
+  const result=Object.create(null)
+  for (const [key,name,prop,tone,axes] of declared) {
+    ensure(/^[A-Za-z][A-Za-z0-9_]{0,23}$/.test(key) && !result[key],'张量端口无效或重复')
+    ensure(typeof name==='string' && name.length>0 && name.length<=18,'端口名称应为 1 到 18 个字符')
     ensure(['input','output','indices'].includes(prop),'张量缺少区间映射')
     ensure(['slate','violet','gold','cyan','mint','rose'].includes(tone),'请使用预设张量颜色')
-    result[key]={key,name,prop,tone}
+    result[key]={key,name,prop,tone,axes}
   }
+  ensure(Object.values(result).some(t=>t.prop==='output'),'缺少输出端口')
   return result
 }
 
@@ -156,8 +157,10 @@ function resolveRules(doc,model,p) {
 function host(doc,model,p,selection) {
   const {choice,facts,key,rule}=selection
   const {chunk,blocks,tile,unit,used,split}=rule
-  const inputs=p.rank ? [[p.ports.src.name,`${p.e} × ${p.c}`],[p.ports.self.name,`${p.n} × ${p.c}`],['类型',`${p.type} · ${p.rank}D`]] :
-    [['元素数',p.input],['类型',p.type],['输入',p.ports.X.name+'、'+p.ports.Y.name]]
+  const feeds=Object.values(p.ports).filter(t=>t.prop==='input')
+  const base=Object.values(p.ports).find(t=>t.prop==='output')
+  const inputs=p.rank ? [[feeds[0].name,`${p.e} × ${p.c}`],[base.name,`${p.n} × ${p.c}`],['类型',`${p.type} · ${p.rank}D`]] :
+    [['元素数',p.input],['类型',p.type],['输入',feeds.map(t=>t.name).join('、').slice(0,40)||'无']]
   const resources=[['可用核',p.cores],['UB / 核',p.ub+' KiB'],['预留',p.versionInfo.reserve/1024+' KiB']]
   const field=key=>model.host?.fields?.find(([,prop])=>prop===key)?.[0]??key
   const partition=split==='balanced'?['P · 商 / 余数',`${Math.floor(p.input/blocks)} / ${p.input%blocks}`]:
@@ -175,6 +178,7 @@ function host(doc,model,p,selection) {
 }
 
 export function planBlocks(doc,model,raw) {
+  if (model.axis==='segmented') return segmentedPlan(doc,model,raw,portsFor(model))
   const p=parameters(model,raw)
   const selection=resolveRules(doc,model,p)
   const {rule:r,choice,key}=selection
@@ -211,6 +215,7 @@ export function planBlocks(doc,model,raw) {
     experimental:!!p.tile || p.ub!==model.defaults.ub}
   plan.program=compileProgram(plan)
   plan.loop=loopPolicy(plan)
+  p.primary=plan.loop.output
   plan.traffic=traffic(plan)
   return plan
 }

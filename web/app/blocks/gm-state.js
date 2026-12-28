@@ -41,6 +41,7 @@ function partialTargets(plan,grid,lanes,cells) {
 function progress(plan,lane,time) {
   const {task,block,section,op}=lane
   const arrived=time===lane.end && op.kind==='compute'
+  if (plan.segmented) return {done:lane.accumulated+(arrived && lane.reducing?lane.edge==null?block.input.size:1:0),total:task.degree,label:'累加边'}
   if (plan.program.ops.matches.duration) {
     const {map,p}=plan
     const total=map.hits(task.input,task.output)/p.c
@@ -70,7 +71,7 @@ export function outputState(plan,grid,timeline,frame,memory) {
     const code=start+k*axis.stride
     if (code>=axis.n) continue
     const current=cells[grid.at(code).i]
-    const kind=op.commit?'writing':op.kind==='compute' && op.port.at===program.commit.at?'compute':'held'
+    const kind=op.commit?'writing':op.kind==='compute' && (plan.segmented || op.port.at===program.commit.at)?'compute':'held'
     current[kind]++
     current.cores.push(id)
     if (phase==='leave' && grid.per===1 && !op.commit) {

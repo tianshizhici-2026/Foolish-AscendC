@@ -43,6 +43,11 @@ function planning(plan,frame) {
 }
 
 export function stageCue(plan,frame) {
+  if (plan.segmented && frame.overview) return ['overview',plan.choice.name,'执行原理',plan.r.summary]
+  if (plan.segmented && frame.command) {
+    const c=frame.command
+    return ['host',c.phase==='decision'?'Kernel 选路':'Host',c.verb??'分核与切分',c.note??plan.dispatch.note]
+  }
   if (frame.overview) return ['overview',plan.choice.name,plan.experimental?'实验方案':'执行原理',
     plan.program.gate==='dcache'?'每算一个输出，都要逐个检查同列索引。命中时才读源值，结果暂存后写回。':
     plan.byRow?'每个核负责一组输出行。先查行号，只搬命中的源行，再用向量一次算一批。':
@@ -56,6 +61,12 @@ export function stageCue(plan,frame) {
   const part=partitionId(task.index),tile=tileId(section==='finish'?event.final:event.tile)
   const subject='AIV '+event.id
   const send=(what,why)=>[kind,subject,what,why]
+  if (plan.segmented) {
+    const action=op.label
+    const extra=(op.eachEdge?'边 '+(block.input.start+event.edge)+' · ':'')+
+      (task.resident && op.pass>1 && !op.commit?'驻留复用 · ':'')
+    return send(action,extra+item.note)
+  }
   if (item.skip) return send('跳过','当前范围没有需要搬运的数据。')
   if (kind==='sync') return send('核间同步',section==='after'?'等各核都提交局部累加结果，再开始收尾。':'等各核都完成初始化，再处理输入。')
   if (op.commit) {
@@ -100,7 +111,8 @@ export function showCue(root,plan,timeline,frame) {
     el.title=value
   }
   byId('replay-op').hidden=!replay
-  const path=stage==='load'?plan.program.gate==='dcache'?'GM → L2 → DCache → Scalar':'GM → L2 → MTE2 → UB':
+  const path=frame.event.op?.gate==='scalar'?'GM → Scalar':
+    frame.event.op?.unit==='scalar'?'Scalar · 标量计算':stage==='load'?plan.program.gate==='dcache'?'GM → L2 → DCache → Scalar':'GM → L2 → MTE2 → UB':
     stage==='write'?'UB → MTE3 → L2 → GM':stage==='compute'?
     plan.program.gate==='dcache'?'Scalar → UB':
       frame.event.section==='matches' || !plan.p.rank?'UB → Vector → UB':

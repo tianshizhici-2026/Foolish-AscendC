@@ -20,6 +20,7 @@ function setMode(session) {
     byId('debug-toggle').setAttribute('aria-expanded','false')
   }
   document.body.dataset.mode=mode
+  document.body.dataset.axis=model?.axis??''
   setText(byId('definition'),model?.definition??'')
 
   byId('replay-round').hidden=!blocks
@@ -229,13 +230,14 @@ export function explorer({install,clock,pause,chooseStep,replayOne,replayCuts,re
       if (detail && options.values) {
         const {core}=context.selection.point
         const local=next.events.filter(e=>e.core.number===core && !e.via.includes('gm'))
-        const math=local.find(e=>e.op===context.plan.model.op &&
+        const math=context.plan.segmented?local.findLast(e=>e.updates[0].dest?.bank.key==='acc'):local.find(e=>e.op===context.plan.model.op &&
           (context.plan.p.rank || e.updates[0].dest.i===next.focus))
         const event=math??local.find(e=>e.op==='check' || e.updates[0].key)??next.events.at(-1)
         initial=event.end
       }
       const selectTarget=detail?(out,lane)=>{
         const old=s.context.selection.point
+        if (context.plan.segmented && lane>0) return
         if (out===old.out) return
         s.context={...s.context,selection:inspect(s.context.plan,{...old,out})}
         s.projection.record.focus=lane

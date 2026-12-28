@@ -16,21 +16,37 @@ export function tensors(plan) {
     indices:[p.rank===1?integer(p.e):full,p.rank===1?p.e:p.input,model.indexBytes]}
   const ops=Object.values(program.ops).flatMap(b=>b.sequence)
   const ports=Object.values(p.ports)
+  const outputs=program.commit.targets
+  const compact=ports.length>4 || outputs.length>1 || ports.length===1
   const inputs=ports.length-1
+  const rank=port=>outputs.includes(port.key)?0:port.prop==='output'?1:port.prop==='indices'?2:3
   let j=0
-  return ports.sort((a,b)=>Number(b.key===program.commit.at)-Number(a.key===program.commit.at)).map(port=>{
+  return ports.sort((a,b)=>rank(a)-rank(b)).map((port,i)=>{
     const {key,prop}=port
-    const [shape,count,size]=axes[prop]
-    const output=key===program.commit.at
-    const height=output?207:306/inputs-7
-    const y=output?273:488+306/inputs*j++
+    const [shape,count,size]=plan.segmented?[port.shape,port.count,port.size]:axes[prop]
+    const output=outputs.includes(key)
+    const height=compact?523/ports.length-7:output?207:306/inputs-7
+    const y=compact?273+523/ports.length*i:output?273:488+306/inputs*j++
     const read=ops.find(op=>op.kind==='load' && op.key===key)
-    const t={...port,shape,count,size,y,height,read}
-    const top=output?y+82:y+31
-    const room=output?91:height-57
-    t.grid=gridFor(plan,t,top,room,output?4:inputs===2?3:2)
+    const t={...port,shape,count,size,y,height,read,compact}
+    const top=compact?y+30:output?y+82:y+31
+    const room=compact?height-38:output?91:height-57
+    t.grid=gridFor(plan,t,top,room,compact?1:output?4:inputs===2?3:2)
     if (t.grid.axis.unit==='块') t.role=gridRole(plan,port)
     for (const cell of t.grid.cells) cell.ref=gridRef(plan,t,cell.first,cell.end)
+    if (compact) {
+      if (plan.segmented) {
+        t.role=output?{symbol:'P',action:'段末写回',why:plan.loop.why}:
+          prop==='indices'?{symbol:'指针',action:'CSR 边界',why:plan.map.description}:
+          {symbol:'T',action:'段内边块',why:plan.loop.origin}
+        for (const cell of t.grid.cells) {
+          if (cell.n>1) cell.caption=cell.first+1+'–'+cell.end
+          else if (prop==='indices') cell.caption=String(p.ptr[cell.first])
+          else if (!output) cell.caption='S'+cell.ref.task.segment+'·'+cell.ref.tag
+        }
+      }
+      t.role??={symbol:'T',action:'按块读写',why:plan.loop.why}
+    }
     t.port=top+room/2
     return t
   })
@@ -40,8 +56,8 @@ function gridCell(t,s) {
   const {i,x,y,w,h,cx,cy}=s
   if (!s.range) return rect(x,y,w,h,'gm-empty',4)
   const {grid,key}=t
-  const text=s.n===1?s.ref?.tag??(grid.axis.unit==='块'?'':'行'+s.first):''
-  const room=grid.output?w-10:w-6
+  const text=s.caption??(s.n===1?s.ref?.tag??(grid.axis.unit==='块'?'':'行'+s.first):'')
+  const room=t.compact?w-(grid.output && s.n===1?22:6):grid.output?w-10:w-6
   const radius=Math.min(6,h*.2)
   const name=`${t.name} · ${grid.per===1?'第 '+(i+1)+grid.axis.unit:'第 '+(s.first+1)+'–'+s.end+grid.axis.unit}`
   const attrs=`data-bank-key="${key}" data-slot="${i}" role="button" tabindex="${i===0?'0':'-1'}" aria-label="${escape(name)}"`
@@ -50,7 +66,7 @@ function gridCell(t,s) {
     rect(x,y,0,h,'gm-portion',radius)+
     (s.n>1 && grid.output?['held','compute','writing'].map(k=>rect(x,y,0,h,`gm-slice ${k}`,1.5)).join(''):'')+
     rect(x+1,y+1,w-2,h-2,'gm-rim',radius)+
-    (text && text.length*6.5<=room?fitted(cx+(grid.output?2:0),cy+5,text,'gm-number',room,9,'middle'):'')+
+    (text && (t.compact || text.length*6.5<=room)?fitted(cx+(grid.output?2:0),cy+5,text,'gm-number',room,9,'middle'):'')+
     (grid.output && grid.per===1?rect(x+3,y+h*.22,3,h*.56,'gm-owner off',1.5):'')+
     (grid.output && grid.per===1 && h>=25?rect(x+5,y+h-6,0,3,'gm-inner-done',1.5):'')+
     (w>=61 && grid.output && s.n===1?
@@ -83,6 +99,11 @@ function bank(t) {
   const summary=`${role?.action??(integer(axis.n)+' '+axis.unit)} · ${scale}`
   const desc=[`${name} · ${shape} · ${integer(full)} B`,`${integer(axis.n)} ${mark} · ${scale}`,
     role?.why,'格子按地址从左到右、从上到下排列。点格子可跳到对应位置。'].filter(Boolean).join('\n')
+  if (t.compact) return `<g class="b-bank gm-bank dense-bank ${tone}${output?' gm-result':''}" data-bank="${key}"><title>${escape(desc)}</title>`+
+    rect(30,y,526,height,'b-bank-bg',10)+fitted(44,y+23,name,'tensor-tag',135,11)+
+    fitted(187,y+22,shape,'bytes',152,9)+end(542,y+22,'','gm-scale')+
+    `<g class="gm-matrix show-parts" data-grid="${key}">`+grid.slots.map(s=>gridCell(t,s)).join('')+'</g>'+
+    '<g class="gm-raw off">'+rect(gm.left,y+30,gm.width,height-38,'gm-raw-body',6)+'</g></g>'
   const headings=grid.headings.map(({task,y,h,w})=>{
     const tag=partitionId(task.index)
     const title=`${tag} · AIV ${task.core} · ${task.tiles} 个 T\n点击定位到分区开头`
@@ -106,7 +127,7 @@ function bank(t) {
 
 export function sharedMemory(plan,banks) {
   const atomic=plan.loop.merge
-  const footer=atomic?'全核原子合并 Atomic  ·  全核同步 SyncAll':
+  const footer=plan.segmented?'相邻指针定段 · 权重留在核内 · 段末写回':atomic?'全核原子合并 Atomic  ·  全核同步 SyncAll':
     plan.byRow?'只搬命中行  ·  整组写回':
     plan.program.gate==='dcache'?'逐点读取  ·  仅命中时取源值':
     plan.loop.whole?'每个分区扫完全部输入再写回':'按地址连续读写  ·  每块独立写回'

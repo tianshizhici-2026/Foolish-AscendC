@@ -7,7 +7,7 @@ const numeric=/^\d+$/
 // A public case number can outlive the position of a preset in the list.
 const caseNumber=(entry,i)=>entry.case??i+1
 const positionKey=k=>k==='tile'?'block':k
-const reserved=new Set(['op','mode','run','sample','case','e','n','c','type','rank','cores','ub',
+const reserved=new Set(['op','mode','run','sample','case','h','degrees','e','n','c','type','rank','cores','ub',
   'pattern','self','broadcast','tile','version','core','round','block','out'])
 
 export function readLink(model,params) {

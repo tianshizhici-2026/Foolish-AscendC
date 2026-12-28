@@ -47,6 +47,8 @@ export function createBlockView(timeline,context,handlers,switching=false) {
   const count=r.blocks>timeline.visible.length?`${r.blocks} 核（图示 ${timeline.visible.length} 核）`:`${r.blocks} 核`
   const scope=plan.loop.whole?'每区扫描':'本区'
   function summarize(n) {
+    if (plan.segmented) return setText(summary,
+      `${shape(p)} · ${p.type}   →   ${plan.choice.name}   →   ${count} · ${plan.activeCores} 核有任务   /   ${r.tasks} 个 P   /   Tile ${r.tile} 边`)
     setText(summary,`${shape(p)} · ${p.type}${p.rank?' · '+p.rank+'D':''}   →   ${plan.choice.name}   →   ${count}   /   ${integer(r.tasks)} 个分区 P   /   ${scope} ${integer(n)} 块 T`)
   }
   summarize(tiles)
@@ -109,6 +111,7 @@ export function createBlockView(timeline,context,handlers,switching=false) {
       const lane=current.lanes[i]
       if (!lane.block) return
       const target={core:lane.id,round:lane.task.round,tile:lane.tile}
+      if (plan.segmented) return focus(target,'compute')
       const calc=timeline.program.ops[lane.section]?.sequence.find(op=>op.kind==='compute')
       if (calc) {
         const at=lane.start+calc.stop
@@ -121,6 +124,7 @@ export function createBlockView(timeline,context,handlers,switching=false) {
     const fraction=keyboard ? .5 : Math.max(0,Math.min(1,(event.clientX-box.left)/box.width))
     if (node.dataset.rail!=null) {
       const core=+node.dataset.rail
+      if (timeline.rail) return focus(timeline.rail(core,fraction))
       const summary=plan.lanes[core]
       const k=Math.min(summary.cycles-1,Math.floor(summary.cycles*fraction))
       return focus({core,round:Math.floor(k/summary.first.tiles),tile:k%summary.first.tiles})
@@ -129,6 +133,14 @@ export function createBlockView(timeline,context,handlers,switching=false) {
     const cell=t.grid.cells[+node.dataset.slot]
     const k=cell.first+Math.min(cell.n-1,Math.floor(fraction*cell.n))
     const offset=t.grid.axis.address(k)
+    if (plan.segmented) {
+      const output=t.prop==='output',pointer=t.prop==='indices'
+      const group=!output && !pointer?t.grid.axis.group(k):null
+      const segment=pointer?Math.min(p.n-1,k):group?.segment
+      const index=output?k:segment*(r.perHead?p.h:1)
+      const target=locate(plan,index*r.chunk,group?offset/t.stride:undefined)
+      return focus(target,output?event.shiftKey?'write':undefined:t.key)
+    }
     const input=t.prop==='indices' && plan.p.rank===1 ? offset*plan.p.c : offset
     const target=t.prop==='output'?locate(plan,offset):locateInput(plan,input)
     if (t.prop==='output' && timeline.program.commit.section==='finish' && (!t.grid.output || event.shiftKey)) {
@@ -158,7 +170,7 @@ export function createBlockView(timeline,context,handlers,switching=false) {
     const key=[round,tile,lane.ordinal,lane.final].join('/')
     if (locationKey!==key) {
       locationKey=key
-      let out=anchor.round===round && anchor.tile===tile?anchor.out:undefined
+      let out=anchor.round===round && (plan.segmented || anchor.tile===tile)?anchor.out:undefined
       if (lane.ordinal!=null) out=lane.item.ranges.targetRow.start+anchor.out%plan.p.c
       if (lane.item?.ranges.final) {
         const {start,end}=lane.item.ranges.final

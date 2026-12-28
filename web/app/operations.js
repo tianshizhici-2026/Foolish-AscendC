@@ -1,12 +1,12 @@
 import { hardware } from './architecture.js'
-import { format } from './execution.js'
+import { displayed } from './execution.js'
 import { address } from './provenance.js'
 import { operandAt, resultAt } from './motion.js'
 
 // Describe one recorded write (or read-only decision). Both the diagram and
 // the formula strip use the same revision, including pre-overwrite operands.
 const verbs = new Map([
-  ['+', '相加'], ['−', '相减'], ['×', '相乘'], ['÷', '相除'], ['=', '判等'],
+  ['exp','求指数'], ['ln','自然对数'], ['+', '相加'], ['−', '相减'], ['×', '相乘'], ['÷', '相除'], ['=', '判等'],
   ['max', '取最大值'], ['min', '取最小值'], ['mask', '筛选'], ['fill', '填充'],
 ])
 const infix = new Set(['+', '−', '×', '÷', '='])
@@ -42,15 +42,15 @@ function processor(u) {
 
 function compact(u) {
   const {event:{op},args,value,dest,previous} = u
-  const values = args.map(a=>format(a.value)), result = format(value)
-  if (!dest) return [format((u.selector ?? u.parents[0]).value),'不写入'].join(' · ')
+  const values = args.map(a=>displayed(a)), result = displayed(u)
+  if (!dest) return [displayed(u.selector ?? u.parents[0]),'不写入'].join(' · ')
   if (op==='fill' || !args.length) return `${space(dest)} ← ${result}`
   if (op==='copy') {
     const from = args[0].cell
     if (from===dest && same(previous,u)) return result
     if (from.bank.space!==dest.bank.space && !u.key)
       return `${space(from)}→${space(dest)} · ${result}`
-    if (previous) return `${format(previous.value)} → ${result}`
+    if (previous) return `${displayed(previous)} → ${result}`
     return `${values[0]} → ${space(dest)}`
   }
   if (op==='mask') return `${values.join(',')} → ${result}`
@@ -65,13 +65,13 @@ function terms(u) {
   const tokens=[]
   const mark = (text,kind='sign') => tokens.push({text,kind})
   const value = (rev,kind='input') => tokens.push({
-    name:address(rev.cell),text:format(rev.value),rev,kind,
+    name:address(rev.cell),text:displayed(rev),rev,kind,
   })
   if (selector) value(selector,'key')
   controls.forEach((_,i)=>value(u.parents[args.length+i],'guard'))
   if (selector || controls.length) mark('→','arrow')
   if (op==='fill' && !args.length && dest) {
-    mark(format(u.value),'literal')
+    mark(displayed(u),'literal')
   } else if (args.length) {
     const call = !infix.has(op) && op!=='copy' && op!=='mask' && dest
     if (call) mark(op+'(')
@@ -98,8 +98,8 @@ export function operation(u) {
   const {core,op,via} = u.event
   const label=action(u), short=compact(u), tokens=terms(u)
   const effect = !u.dest ? '' : op==='mask' && [0,1].includes(u.value) ? (u.value?'通过':'过滤') :
-    !u.previous ? '' : same(u.previous,u) ? `保留 ${format(u.value)}` :
-    `${format(u.previous.value)} → ${format(u.value)}`
+    !u.previous ? '' : same(u.previous,u) ? `保留 ${displayed(u)}` :
+    `${displayed(u.previous)} → ${displayed(u)}`
   const detail = tokens.map(t=>t.rev ? `${t.name} ${t.text}` : t.text).join(' ')
   const title=`AIV ${core.number} · ${via.map(unitName).join(' → ')} · ${label}  ${detail}`
   return {u,core:core.id,unit:processor(u),symbol:symbolFor(u),label,short,tokens,effect,title}

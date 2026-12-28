@@ -1,6 +1,6 @@
 import { hostDiagram } from './host.js'
 import { inactive } from './architecture.js'
-import { format } from './execution.js'
+import { displayed } from './execution.js'
 import { operandAt } from './motion.js'
 import { symbolFor } from './operations.js'
 import { inactiveDiagram } from './inactive.js'
@@ -54,7 +54,7 @@ function globalMemory(gm) {
     rect(478,18,76,29,'chip-label',7)+centerText(516,38,'','chip-verb')+'</g>'
   for (const r of gm.rows) {
     const {top,h,bank,grid,index}=r
-    const output=index===0
+    const output=bank.output
     body+=`<g class="b-bank ${bank.color}${output?' gm-result':''}" data-bank="${escape(bank.name)}">`+
       rect(30,top,526,h,'b-bank-bg',10)+fitted(44,top+23,bank.name,'tensor-tag',175,11)+
       fitted(542,top+22,bank.detail,'bytes',296,9,'end')+wells(grid,'gm')
@@ -64,10 +64,10 @@ function globalMemory(gm) {
       body+=tile(cell,grid,cell.i,'global-cell')+
         marker(cell.uid,fitted(cx,y,cell.index,'index',grid.w,8.5,'middle'),'lane-index')
     }
-    if (output) {
-      body+=path(`M44 ${top+141}H542`,'hairline')+
-        '<g id="gm-trace">'+label(44,top+166,'','focus-id')+label(542,top+166,'','focus-offset','end')+
-        label(44,top+192,'','focus-summary')+'</g>'
+    if (index===0) {
+      body+=path(`M44 ${top+h-66}H542`,'hairline')+
+        '<g id="gm-trace">'+label(44,top+h-41,'','focus-id')+label(542,top+h-41,'','focus-offset','end')+
+        label(44,top+h-15,'','focus-summary')+'</g>'
     }
     body+='</g>'
   }
@@ -111,7 +111,7 @@ function bufferCaptions(ub) {
     const [cx,cy]=ub.pos(start)
     const x=side ? ub.x-10 : cx-ub.w/2
     const y=side ? cy+(span-1)*ub.dy/2 : cy-ub.h/2-10
-    const name=bufferNames.get(bank.name) ?? bank.name
+    const name=bank.caption ?? bufferNames.get(bank.name) ?? bank.name
     const full=name==='局部累加' ? '局部累加结果' : name
     const tip=bank.name==='mask' ? 'mask · 筛选掩码' : bank.name
     const title=full===tip ? full : full+' · '+tip
@@ -119,7 +119,7 @@ function bufferCaptions(ub) {
     if (side) {
       const chars=[...text]
       const limit=chars.some(ch=>ch.codePointAt(0)>255) ? 4 : 7
-      if (chars.length>limit) text=chars.slice(0,limit-1).join('')+'…'
+      if (!bank.caption && chars.length>limit) text=chars.slice(0,limit-1).join('')+'…'
     }
     if (wrapped && start) art+=path(`M${ub.x-ub.gutter} ${cy-ub.dy/2}h${ub.gutter+ub.dx*ub.cols}`,'hairline')
     const size=Math.min(18,ub.dy*.8)
@@ -179,7 +179,7 @@ function calculationData(c,calc,scene) {
     }
     if (!operands.length) {
       art+=`<g class="${u.dest.bank.color}" data-literal="${u.event.begin}">` + frame(inputs,source.i,'literal') +
-        centerText(edge.start[0],edge.start[1]+6,format(u.value),'number')+'</g>'
+        fitted(edge.start[0],edge.start[1]+6,displayed(u),'number',inputs.w-2,12,'middle')+'</g>'
     }
     const display = (cell,k,cls) => {
       const slot=source.i+(k+Number(calc.hasKeys))*inputs.cols

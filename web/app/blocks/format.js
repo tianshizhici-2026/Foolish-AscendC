@@ -20,8 +20,12 @@ export function percent(a,b) {
   return +ratio.toFixed(1)+'%'
 }
 export const interval=s=>s?.size ? `[${s.start}, ${s.end})` : '∅'
-export const outputName=(p,index)=>p.rank ? `${p.ports.out.name}[${Math.floor(index/p.c)}, ${index%p.c}]` : `${p.ports.Z.name}[${index}]`
-export const shape=p=>p.rank ? `${p.e}×${p.c} → ${p.n}×${p.c}` : `${integer(p.input)} 项`
+export const outputName=(p,index)=>{
+  const coords=p.ptr?[Math.floor(index/p.width),Math.floor(index/p.c)%p.h,index%p.c]:
+    p.rank?[Math.floor(index/p.c),index%p.c]:[index]
+  return p.primary.name+'['+coords.join(', ')+']'
+}
+export const shape=p=>p.ptr?`N ${p.n} · H ${p.h} · C ${p.c} · E ${integer(p.e)}`:p.rank ? `${p.e}×${p.c} → ${p.n}×${p.c}` : `${integer(p.input)} 项`
 export const shortRange=(a,b,unit)=>`第 ${a+1}${a+1===b?'':'–'+b} ${unit}`
 export function comparison(plan,other) {
   if (!other) return ''

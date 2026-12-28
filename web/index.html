@@ -272,8 +272,10 @@
           <h3>张量与索引</h3>
           <div class="fields">
             <label><span id="e-label">输入行数 E</span><input type="number" name="e" required></label>
-            <label class="indexed">输出行数 N<input type="number" name="n" required></label>
-            <label class="indexed">列数 C<input type="number" name="c" required></label>
+            <label class="indexed dimensions"><span id="n-label">输出行数 N</span><input type="number" name="n" required></label>
+            <label class="segments">注意力头 H<input type="number" name="h" min="1" required></label>
+            <label class="indexed dimensions"><span id="c-label">列数 C</span><input type="number" name="c" required></label>
+            <label class="segments degree-field">每段度数（一个统一值或按段用逗号分隔）<input type="text" name="degrees" placeholder="2,2,0"></label>
             <label>数据类型<select name="type"></select></label>
             <label class="indexed">索引形状<select name="rank">
               <option value="2">二维 · 分列偏移</option><option value="repeat">二维 · 同行同值</option><option value="1">一维 · 每行一个</option>

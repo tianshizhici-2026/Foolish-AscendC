@@ -9,7 +9,7 @@ const toggle=(el,key,value)=>el.classList.toggle(key,!!value)
 const clip=v=>Math.max(0,Math.min(1,v))
 const ratio=(time,a,b)=>b<=a?0:clip(Number(time-a)/Number(b-a))
 export function blockNumber(lane) {
-  return lane.task?lane.task.round*lane.summary.first.tiles+lane.tile+1:0
+  return lane.task?(lane.cycle??lane.task.round*lane.summary.first.tiles)+lane.tile+1:0
 }
 function progress(node) {
   const track=node.querySelector('[data-rail]')
@@ -22,6 +22,14 @@ function progress(node) {
     const index=blockNumber(lane)-1
     const begin=lane.tile?lane.tileStart:lane.roundStart
     const end=lane.tile===lane.task.tiles-1?lane.roundEnd:lane.tileEnd
+    if (lane.cycle!=null) {
+      const pos=railWidth*ratio(time,lane.roundStart,lane.roundEnd)*lane.task.tiles/n+railWidth*lane.cycle/n
+      done.setAttribute('width',overview?0:pos)
+      toggle(current,'off',true)
+      toggle(cursor,'off',overview || !lane.op)
+      cursor.setAttribute('cx',pos)
+      return
+    }
     const fraction=ratio(time,begin,end)
     const x=railWidth*index/n
     const pos=x+railWidth*fraction/n
@@ -37,6 +45,8 @@ function coreAction(plan,lane,overview,command) {
   const {op,item,task,block,section}=lane
   const {loop}=plan
   if (!task || section==='idle') return task?'本核完成':'未分配任务'
+  if (plan.segmented) return overview?!task.degree?'空段 · 直接写回':task.resident?'短段驻留':plan.r.perHead?'逐头通用':'长段分块':
+    op?.verb??'等待下发'
   if (overview) return plan.byRow?'只搬命中行':loop.whole?'扫完所有 T 再写回':loop.merge?'先算本核最大值':
     plan.program.gate==='dcache'?'逐点扫描同列':plan.r.sizing.remainder?'余量给前几核':'各核等长相加'
   if (command) return '等待下发'
@@ -53,7 +63,7 @@ function coreAction(plan,lane,overview,command) {
   if (loop.merge) return '更新局部累加结果'
   if (loop.whole && op.key!==loop.output.key) return block.hits?'筛出命中行':'没有命中行'
   if (loop.whole && !block.hits) return '未命中 · 保留整区'
-  return loop.whole?'命中 '+integer(block.hits)+' 项':plan.p.rank?'逐点取最大值':'Z = X + Y'
+  return loop.whole?'命中 '+integer(block.hits)+' 项':plan.p.rank?'逐点取最大值':plan.loop.output.name+' = '+Object.values(plan.p.ports).filter(t=>t.prop==='input').map(t=>t.name).join(' '+plan.model.op+' ')
 }
 
 export function bindLane(canvas,scene,plan,timeline,i) {
@@ -68,6 +78,7 @@ export function bindLane(canvas,scene,plan,timeline,i) {
   const action=node.querySelector('.b-action'),head=node.querySelector('.b-core-label title')
   const compact=scene.cores[i].compact
   const buffer=bindBuffer(node,plan,scene,compact)
+  const inputGate=node.querySelector('[data-unit="mte2"]')
   const chips=node.querySelectorAll('[data-processor]')
   const lines=node.querySelector('.math-lines'),mini=node.querySelector('.mini-processor')
   const advance=progress(node)
@@ -78,7 +89,7 @@ export function bindLane(canvas,scene,plan,timeline,i) {
     if (lastLane===lane && lastEnd===(frame.time===lane.end) && lastOverview===frame.overview && lastDriver===frame.driver) return
     const state=buffer.update(lane,frame)
     const {kind,unit}=state
-    const gate=kind==='write'?'mte3':kind==='load'?program.gate:''
+    const gate=kind==='write'?'mte3':kind==='load'?(op.gate??program.gate):''
     const inMotion=['compute','load','write'].includes(kind)
     stream.dataset.action=kind
     node.dataset.action=kind
@@ -100,7 +111,7 @@ export function bindLane(canvas,scene,plan,timeline,i) {
     for (const chip of chips) {
       const scalar=chip.dataset.processor==='scalar'
       const working=unit===chip.dataset.processor
-      const filter=kind==='compute' && (op.code==='GatherMask' ||
+      const filter=!plan.program.groups && kind==='compute' && (op.code==='GatherMask' ||
         plan.loop.whole && !plan.byRow && program.processors.has('vector'))
       toggle(chip,'working',working)
       toggle(chip,'filtering',!scalar && filter)
@@ -116,18 +127,24 @@ export function bindLane(canvas,scene,plan,timeline,i) {
     toggle(ub,'engaged',inMotion && !(scene.scan && kind==='load'))
     toggle(port,'b-loading',kind==='load')
     toggle(port,'b-writing',kind==='write')
+    if (inputGate && plan.segmented) {
+      const scalar=gate==='scalar'
+      setText(inputGate.querySelector('.engine-title'),scalar?'标量读':'MTE2')
+      if (!compact) setText(inputGate.querySelector('.gate-caption'),scalar?'GetValue':'搬入引擎')
+      inputGate.dataset.unit=scalar?'scalar':'mte2'
+    }
     for (const element of gates) toggle(element,'b-active',element.dataset.unit===gate)
     const final=section==='finish'
-    const header=final?'收尾写回':task?.range.size?partitionId(task.index)+' · '+plan.r.owner+'分区':'本核无任务'
+    const header=plan.segmented && task?`段 ${task.segment}${task.head==null?' · 全头':' · 头 '+task.head} · ${task.degree} 条边`:final?'收尾写回':task?.range.size?partitionId(task.index)+' · '+plan.r.owner+'分区':'本核无任务'
     const round=task?'第 '+(task.round+1)+' / '+summary.rounds+' 轮':''
     const n=final?visible[i].countFinal:task?.tiles
-    const tag=section==='idle'?'完成':n?tileId(final?lane.final:lane.tile)+' / '+integer(n):''
+    const tag=plan.segmented && !task.degree?'空段':section==='idle'?'完成':n?tileId(final?lane.final:lane.tile)+' / '+integer(n):''
     const job=plan.r.split==='balanced' && task?integer(task.range.size)+' 项':round
     fit(ownership,header+'   ·   '+job,303)
     fit(counter,tag,140)
     setText(head,`AIV ${id} · ${header} ${interval(task?.range)}
 ${round} · 累计第 ${blockNumber(lane)} / ${summary.cycles} 块`)
-    fit(title,gate?op.port.name:kind==='sync'?'全核同步':'AIV '+id,114)
+    fit(title,op?.commit && op.targets.length>1?'联合写回':gate?op.port.name:kind==='sync'?'全核同步':'AIV '+id,114)
   }
   if (!compact) {
     processor.setAttribute('aria-label',`在 AIV ${id} 查看本块计算`)

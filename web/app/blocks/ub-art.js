@@ -23,7 +23,8 @@ export function bufferLayout(plan,final=false) {
     const {port,result,range,auxiliary}=box
     const [x,y,w,height]=result?bottom:positions[i]
     let name=port.name,short=name
-    if (result) {
+    if (box.name) { name=box.name;short=box.short??name }
+    else if (result) {
       if (scan) name='输出暂存'
       else if (final) name+=' · 收尾结果'
       else if (loop.merge) { name='局部累加结果'; short='局部累加' }
@@ -62,7 +63,7 @@ export function bufferArt(plan,layout,compact) {
   const {x,end,top,bottom}=ub
   const title=r.parts.map(b=>b.name+'  '+bytes(b.bytes)).join('\n')+
     '\n已分配 '+bytes(r.used)+' · 可用 '+bytes(p.usable)+' · 预留 '+bytes(p.versionInfo.reserve)+
-    '\n已用为当前驻留的有效数据，不含对齐填充和临时工作区。空槽标注分配容量，搬入时显示本次搬运量，就位后显示有效字节。'
+    (plan.program.groups?'\n固定分配，虚线表示空槽。':'\n已用为当前驻留的有效数据，不含对齐填充和临时工作区。空槽标注分配容量，搬入时显示本次搬运量，就位后显示有效字节。')
   let art='<title>'+escape(title)+'</title>'
   if (compact) {
     art+=rect(x,top,411,72,'body buffer',9)+label(x+12,75,'UB','engine-title')+

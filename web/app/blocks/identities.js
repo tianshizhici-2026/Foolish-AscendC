@@ -32,7 +32,7 @@ export function tileRef(plan,task,first,end=first+1,final=false) {
   const range=span(domain.at(first).start,domain.at(end-1).end)
   // For a full scan every output owner reuses the same input Tile. Local
   // tiles, including the finalization loop, keep their own address scope.
-  const shared=!final && !plan.byInput && plan.r.split!=='scan'
+  const shared=!plan.segmented && !final && !plan.byInput && plan.r.split!=='scan'
   return {kind:'tile',first,end,range,task,final,shared,unit:domain.unit,group:end-first>1,
     title:domain.name+' Tile',tag:tileId(first,end),key:`t/${final?'f':shared?'s':'l'}/${range.start}/${range.end}`}
 }
@@ -48,6 +48,12 @@ export function gridRef(plan,t,first,end) {
   if (axis.unit!=='块') return null
   if (t.prop==='output' && plan.program.commit.section==='leave')
     return partitionRef(plan,first,end)
+  if (plan.segmented && axis.group) {
+    const g=axis.group(first)
+    if (g!==axis.group(end-1)) return null
+    const id=g.segment*(plan.r.perHead?plan.p.h:1)
+    return tileRef(plan,plan.task(id%plan.r.blocks,Math.floor(id/plan.r.blocks)),first-g.first,end-g.first)
+  }
   if (axis.scope) {
     const s=axis.scope(first)
     if (axis.scope(end-1)!==s) return null
@@ -62,6 +68,14 @@ export function gridRef(plan,t,first,end) {
 // atomic input partition has no exclusive output region.
 export function bankRange(plan,t,ref) {
   const output=t.prop==='output'
+  if (plan.segmented) {
+    if (ref.kind==='part') {
+      if (output) return span(ref.first*t.unit,ref.end*t.unit)
+      const a=ref.task.segment,b=Math.floor((ref.end-1)/(plan.r.perHead?plan.p.h:1))
+      return t.prop==='indices'?span(a,b+2):span(plan.p.ptr[a]*t.stride,plan.p.ptr[b+1]*t.stride)
+    }
+    return ref.kind==='tile' && t.prop==='input'?span(ref.range.start*t.stride,ref.range.end*t.stride):null
+  }
   if (ref.kind==='part') {
     if (plan.r.split!=='balanced' && output===plan.byInput) return null
     return t.prop==='indices'?indexRange(plan.p,ref.flat):ref.flat

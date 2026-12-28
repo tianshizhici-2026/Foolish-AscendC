@@ -266,3 +266,19 @@ body[data-mode=blocks] #op-verb,body:not([data-mode=blocks]) :is(#action-label,#
 .operation[data-phase=write] #route-reading {color:#a54910}
 #debug-panel .debug-options {flex-wrap:wrap}
 @media(max-width:1120px) {#metrics .trace-key,#example-hint,#route-reading {display:none}}
+
+#params-form:not(.segmented) .segments,
+#params-form.segmented label:has(input:is([name=e],[name=ub],[name=tile])) {display:none}
+#params-form.segmented .dimensions {display:grid}
+.degree-field {grid-column:1/-1}
+#flow .dense-bank .gm-number {visibility:visible}
+#flow .dense-bank .gm-cell.done .gm-number {visibility:hidden}
+#flow .dense-bank .gm-raw-body {fill:#f7faff}
+body[data-axis=segmented] #operator {max-width:16em;font-size:clamp(16px,1.29vw,21px)}
+body[data-axis=segmented] #definition {font-size:clamp(12px,.9vw,15px);line-height:1.45}
+body[data-axis=segmented] .loop-step {padding-inline:5px;gap:3px}
+body[data-axis=segmented] .loop-step::after {margin-left:2px}
+body[data-axis=segmented] .route-type {font-family:var(--mono);font-size:.74em}
+body:not([data-axis=segmented]) #operator {width:auto;field-sizing:content}
+body[data-axis=segmented] .step {font-size:clamp(12px,.9vw,16px)}
+body[data-axis=segmented] .step span {display:none}

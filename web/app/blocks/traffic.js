@@ -73,7 +73,7 @@ export function traffic(plan) {
     let loads=0n
     for (const op of moves) {
       const count=counts[op.section][op.count??op.range]
-      const bytes=count*BigInt(op.port.bytes)
+      const bytes=count*BigInt(op.moveBytes)
       if (op.kind==='write') {
         if (op.commit) output+=bytes
         else extraWrite+=bytes

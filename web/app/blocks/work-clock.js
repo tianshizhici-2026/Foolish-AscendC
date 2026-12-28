@@ -8,7 +8,7 @@ function prices(program) {
   const costs={}
   for (const [name,ops] of Object.entries(program.ops)) {
     const moves=ops.sequence.filter(op=>op.kind==='load' || op.kind==='write')
-      .map(op=>({key:op.count??op.range,bytes:BigInt(op.port.bytes),stop:op.stop}))
+      .map(op=>({key:op.count??op.range,bytes:BigInt(op.moveBytes),stop:op.stop}))
     costs[name]=(counts,elapsed=ops.duration)=>{
       let sum=0n
       for (const move of moves) {

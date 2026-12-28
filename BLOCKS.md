@@ -148,14 +148,26 @@ UB 中浅色表示分配范围，深色表示当前有效载荷，灰色表示�
 - GM 格子下标是投影序号。`offsets` 记录真实线性偏移，`coordinates` 记录在原张量中的坐标。`cores[].number` 是原始核号，事件的 `core` 仍为投影数组下标。
 - 同址双输入示例只展开当前 Tile 内至多六个相邻元素。Add 的分核、Tile、UB 分配用于说明均分方法，没有对应的实机采集记录。
 
+## CSR 分段轴与多输出
+
+`segmented` 以每段度数的前缀和构造 INT64 行指针。一个度数可广播到 N 段。界面最多展开 4096 段，最多启动 128 核，保留 Host 的 E、N × H 和通道约束。每个端口的第五项表示维度，例如 `["n","h","c"]`、`["n","h"]`、`["ptr"]`、`["e","h"]` 和 `["e","h","c"]`。指针长度为 N + 1。声明 `write` 端口列表和一次 `commit:true` 即可联合提交，进度按分区加一，逻辑字节分别累计。普通同址循环也接受等长输出列表。
+
+Host 写入 edges、segments、heads、channels、tasks 五个字段，启动核数为 `max(1, min(N × H, coreNumAiv))`。工作区为零。记录的有序判断复现 Kernel 选路。`split: "segments"` 按段轮转，启动核数超过段数时允许空闲核。`split: "heads"` 按段和头轮转。合批的两张卡按最大度数分类，运行时每段独立判断驻留。
+
+- `segment.slots` 将物理缓冲按槽归组。每个 `parts` 成员给出名称和已分配字节数。主图容纳四组，最后一组为锁定输出。
+- `segment.program` 按 enter、passes、leave 顺序执行。每个 Pass 都走完当前段的所有块，再进入下一遍。空段只走首尾。动作中的 `when` 可取 `resident` 或 `stream`，`perHead` 覆盖逐头动作，`eachEdge` 在块内逐边重复连续的末尾动作。
+- `use`、`fills` 和 `compute` 决定读写哪些槽。`stage` 指向阶段条。`lines` 给出两行微算式，`{logits}` 引用端口，`{sum:mint}` 表示彩色变量。字符串只作文本显示。
+- 时间轴压缩相邻等度数段、头和连续整块。读写量来自同一批搬运动作，每次读两个指针，尾块按实长计量。UB 内的覆盖、补齐与算术不产生 GM 流量。
+- `segment.projection` 选择数值投影器。Softmax 投影保留当前偏移、头和通道，采用段内同分、仅前两条消息非零的合成输入。大段中省略的零消息边仍计入 FP32 分母。辅助行合并展示标量与向量中间值。修改内置样例后，可用 `node ops/segment-examples.mjs` 重新生成并解析三份记录。
+
 ## 接入另一个算子
 
-参考 [Add](web/data/add.blocks.json) 和 [ScatterReduce](web/data/scatter-reduce.blocks.json)。在 `web/data/catalog.json` 的记录中声明 `blocks` 文件名，文件与元素记录放在同一目录。上线目录只包含静态资源，上传本地 JSON 仍沿用原来的元素记录接口。
+参考 [Add](web/data/add.blocks.json)、[ScatterReduce](web/data/scatter-reduce.blocks.json) 和 [SegmentSoftmaxAggregate](web/data/segment-softmax-aggregate.blocks.json)。在 `web/data/catalog.json` 的记录中声明 `blocks` 文件名，文件与元素记录放在同一目录。上线目录只包含静态资源，上传本地 JSON 仍沿用原来的元素记录接口。
 
 | 字段 | 约定 |
 | --- | --- |
-| `axis`、`op` | 当前有同址双输入 `linear` 和按行索引的 `indexed`。后者的精确元素投影目前支持 `max` |
-| `ports` | 每条按内部角色、显示名、区间来源、颜色声明。区间来源为 `input`、`indices` 或 `output`。内部角色由对应的数据轴定义 |
+| `axis`、`op` | 同址计算 `linear`、按行索引 `indexed` 和 CSR 变长段 `segmented`。索引元素投影目前支持 `max` |
+| `ports` | 1 到 8 个端口，按唯一键、显示名、区间来源、颜色声明。区间来源为 `input`、`indices` 或 `output`，分段轴追加维度列表。最终写回的端口排在顶部 |
 | `types`、`indexBytes`、`alignment` | 精度与字节数，索引宽度，缓冲对齐量。精度顺序与 `keys` 对应 |
 | `versions` | ID 对应元素记录的 `hostPolicies`。描述受支持的精度、维度、初值选项和预留字节 |
 | `host` | 可选的 `api`、`illustrative`、`fieldType` 与 `fields`。字段按 `[下发名, 取值键]` 列出，取值来自形状参数、`sizing` 或 `chunk`、`tile`、`self`、`compact`，须为安全整数 |

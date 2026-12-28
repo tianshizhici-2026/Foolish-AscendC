@@ -1,4 +1,4 @@
-import { format, lineage, snapshot } from './execution.js'
+import { displayed, format, lineage, snapshot } from './execution.js'
 
 export const address = cell => `${cell.bank.name}[${cell.coordinate??cell.index}]`
 const neutral = new Map([['max',-Infinity],['min',Infinity],['+',0],['×',1]])
@@ -14,7 +14,7 @@ function join(op, terms) {
 // mixed calculations as intermediate values, and never treat a key as data.
 export function formula(rev) {
   if (!rev) return '—'
-  const result = format(rev.value)
+  const result = displayed(rev)
   while (rev.event?.op === 'copy' && rev.args.length === 1 && Object.is(rev.value, rev.args[0].value)) rev = rev.args[0]
   if (!rev.event) return `${address(rev.cell)} → ${result}`
   const op = rev.event.op
@@ -28,7 +28,7 @@ export function formula(rev) {
     } else if (neutral.has(op) && r.event?.op === op && r.args.length) {
       for (let k=r.args.length-1; k>=0; k--) pending.push(r.args[k])
     } else if (!(neutral.has(op) && r.event?.op === 'fill' && Object.is(r.value,neutral.get(op)))) {
-      terms.push(format(r.value))
+      terms.push(displayed(r))
     }
   }
   if (!terms.length) return result
@@ -39,10 +39,10 @@ export function formula(rev) {
 export function describe(update) {
   const { dest, event, key, selector, args, value } = update
   const target = dest ? address(dest) : ''
-  const expression = args.length ? join(event.op,args.map(r=>format(r.value))) : format(value)
-  const prefix = key ? `${address(key)} = ${format(selector.value)}  →  ` : ''
+  const expression = args.length ? join(event.op,args.map(r=>displayed(r))) : displayed(update)
+  const prefix = key ? `${address(key)} = ${displayed(selector)}  →  ` : ''
   if (!dest) return prefix + (event.note || expression)
-  const outcome = !args.length || event.op==='copy' ? '' : ` = ${format(value)}`
+  const outcome = !args.length || event.op==='copy' ? '' : ` = ${displayed(update)}`
   return `${prefix}${target} ← ${expression}${outcome}`
 }
 

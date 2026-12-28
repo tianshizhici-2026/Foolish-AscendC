@@ -30,13 +30,13 @@ export function hostBoxes(plan) {
       rect(x,y,w,140,'control-body',12)+icon(x+14,y+13,glyph[symbol])+
       label(x+46,y+32,name,'host-title')
     if (id==='host') {
-      const ports=Object.values(plan.p.ports).filter(p=>p.key!==plan.program.commit.at)
-      const cell=(w-24)/ports.length
+      const ports=Object.values(plan.p.ports).filter(p=>!plan.program.commit.targets.includes(p.key))
+      const cell=(w-24)/Math.max(1,ports.length)
       for (const [i,p] of ports.entries()) {
         const cx=x+12+(i+.5)*cell
         art+=`<g class="host-tensor ${p.tone}">`
         for (let j=0;j<6;j++)
-          art+=rect(cx-23+(j%3)*16,y+55+Math.floor(j/3)*15,14,13,'host-pixel',2.2)
+          art+=rect(cx-Math.min(23,cell*.45)+(j%3)*Math.min(16,cell*.3),y+55+Math.floor(j/3)*15,Math.min(14,cell*.26),13,'host-pixel',2.2)
         art+=fitted(cx,y+113,p.name,'host-port',cell-4,10,'middle')+'</g>'
       }
     } else if (id==='resources') {

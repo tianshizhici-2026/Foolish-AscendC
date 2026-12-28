@@ -37,7 +37,11 @@ export function compileProgram(plan) {
     const sequence=actions.map((raw,index)=>{
       const keys=Object.keys(lengths).filter(k=>raw[k])
       check(keys.length===1,'每条指令需有一个动作')
-      const kind=keys[0],key=raw[kind],port=ports[key]
+      const kind=keys[0],targets=Array.isArray(raw.write)?raw.write:[raw[kind]]
+      const key=targets[0],port=ports[key]
+      if (targets.length!==1) check(raw.commit && new Set(targets).size===targets.length &&
+        targets.every(k=>ports[k]?.prop==='output'),'联合提交需要独立的输出端口')
+      const moveBytes=targets.reduce((sum,k)=>sum+(ports[k]?.bytes??0),0)
       const sync=kind==='sync'
       check(sync || port && regions.has(raw.range),'张量或区间无效')
       check(!raw.count || ['hits','reads','indexReads'].includes(raw.count),'计数方式无效')
@@ -56,9 +60,9 @@ export function compileProgram(plan) {
       if (raw.commit) {
         check(!commit && kind==='write' && index===actions.length-1 &&
           ['tile','leave','finish'].includes(section),'最终写回应位于循环体末尾')
-        commit={section,key,at:port.at}
+        commit={section,key,at:port.at,targets}
       }
-      return {...raw,key,port,kind,section,index,start,stop:elapsed,duration,code,verb}
+      return {...raw,key,targets,moveBytes,port,kind,section,index,start,stop:elapsed,duration,code,verb}
     })
     // Group adjacent transfers for Ctrl + arrows. Shift + arrows still
     // stop on the boundary of every individual transfer, including metadata.
@@ -127,7 +131,7 @@ export function describeAction(plan,program,op,clock) {
   const ranges=regionsAt(plan,task,block,ordinal,final)
   const range=sync?null:ranges[op.range]
   const count=sync?0n:BigInt(op.count?block[op.count]:range.size)
-  const volume=sync || compute ? 0n : count*BigInt(port.bytes)
+  const volume=sync || compute ? 0n : count*BigInt(op.moveBytes)
   const skip=!sync && count===0n
   const note=op.note??(sync?'等待全部核心到达。':compute?r.summary:
     kind==='load'?`按当前偏移读取 ${port.name}，只搬入本次有效区间。`:

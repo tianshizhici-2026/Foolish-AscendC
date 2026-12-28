@@ -98,13 +98,14 @@ function computeRoutes(state) {
   for (const [i,b] of writes.slice().sort(order).entries()) {
     const to=center(b)+(reads.includes(b)?12:0)
     const from=cpu+(writes.length>1?18+i*7:20)
-    art+=channel('compute',x,from,b.x+b.w,to,`H${1378+i*8}V${to}`,b.tone+' return',b.key)
+    const elbow=b.x+b.w<1200?`V${b.y+b.h+9}H${b.x+b.w+6}`:''
+    art+=channel('compute',x,from,b.x+b.w,to,`H${1378+i*8}${elbow}V${to}`,b.tone+' return',b.key)
   }
   return art
 }
 
 export function routes(scene,i,op,state) {
-  const {scan}=scene
+  const scan=scene.scan || op?.gate==='scalar'
   const {kind,transfer}=state
   const geo=scene.cores[i]
   const {compact,read,write}=geo
@@ -113,7 +114,11 @@ export function routes(scene,i,op,state) {
   const source=!compact && kind==='write'?transfer:null
   const dest=kind==='load'?transfer:null
   const from=source?center(source):write
-  return channel('load',gm.x+gm.w,kind==='load'?port:read,l2.x,read,'','global-link')+
+  const extra=kind==='write'?op.targets.slice(1).map(key=>{
+    const target=scene.banks.find(b=>b.key===key)
+    return channel('write',l2.x,write,gm.x+gm.w,target.port+gmOffset-geo.y,'','global-link',key)
+  }).join(''):''
+  return extra+channel('load',gm.x+gm.w,kind==='load'?port:read,l2.x,read,'','global-link')+
     channel('write',l2.x,write,gm.x+gm.w,kind==='write'?port:write,'','global-link')+
     channel('load',l2.end,read,gate.x)+routeLoad(dest,read,scan,compact)+
     channel('write',gate.x,write,l2.end)+channel('write',source?.x??ub.x,from,gate.end,write,'H955V'+write,'',source?.key)+

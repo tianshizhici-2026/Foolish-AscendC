@@ -47,6 +47,8 @@ const drawings={
   sweep:'M4 5h20M4 11h20M4 17h8m-8 6h8M16 17h9v7h-9z',
   rows:'M3 5h22M3 23h22M3 11h22v6H3zM8 11v6m6-6v6m6-6v6',
   partial:'M4 4v5l10 7 10-7V4M14 4v19m-4-4 4 4 4-4',
+  segments:'M4 5h20M4 11h13M4 17h20M4 23h9',
+  heads:'M4 4h20v20H4zM11 4v20m6-20v20M4 14h20',
   balanced:'M3 4h22v20H3zM10 4v20m8-20v20'
 }
 function symbol(split) {
@@ -90,7 +92,7 @@ export function elementRoutes(session,open) {
     cards.append(current,info)
     return
   }
-  const indexed=model.axis==='indexed'
+  const indexed=model.axis!=='linear'
   const examples=new Map()
   doc.runs.forEach((entry,i)=>{
     const spec=entry.windows?.[sample]?.dispatch??entry.dispatch
@@ -108,7 +110,7 @@ export function elementRoutes(session,open) {
     const name=indexed?rule.name:emit.blocks+' 核'
     const rank=card.showRank?' · '+facts.rank+'D':''
     const subtitle=indexed?card.label+rank:rule.name
-    const size=indexed?spec.inputs[0][1].split(' FP')[0].replaceAll(' ',''):facts.n+' 项'
+    const size=model.axis==='segmented'?`N ${facts.n} · H ${facts.h} · C ${facts.c}`:indexed?spec.inputs[0][1].split(' FP')[0].replaceAll(' ',''):facts.n+' 项'
     const note=indexed?emit.blocks+' 核'+(facts.includeSelf?' · 含 self':''):entry.cores.map(c=>c.banks[0].size).join(' + ')+' 项'
     const button=routeCard(id,split,name,subtitle,card.text,size,note,i===run,i!==run)
     button.dataset.run=i
@@ -140,7 +142,9 @@ export function bindComparison(timeline,context,change) {
     const current=route===plan
     const {name,id}=route.choice
     const rank=card.showRank?' · '+route.p.rank+'D':''
-    const note=!same?'另一样例 · '+scale(route.p):!compare?scale(route.p):
+    const note=route.segmented?
+      `E ${integer(route.p.e)} · ${Object.values(route.p.ports).filter(t=>t.prop==='input').slice(0,1).map(t=>t.name+' '+bytes(route.traffic.volumes[t.key])).join('')}`:
+      !same?'另一样例 · '+scale(route.p):!compare?scale(route.p):
       base===route?'基准':saving(route,base)
     const button=routeCard(id,route.r.split,name,(card.label??route.choice.method)+rank,
       card.text??route.r.summary,bytes(route.traffic.total),note,current,!same)
@@ -150,7 +154,7 @@ export function bindComparison(timeline,context,change) {
     }
     button.title=[shape(route.p)+' · '+route.p.type+(route.p.rank?' · '+route.p.rank+'D':''),
       route.r.summary,'逻辑读 '+integer(route.traffic.reads)+' B · 写 '+integer(route.traffic.writes)+' B',
-      !same?'当前输入无法命中，切换时载入代表样例。此卡总量不参与本次对比。':
+      route.segmented?'各卡为独立工况，悬停查看有效载荷。':!same?'当前输入无法命中，切换时载入代表样例。此卡总量不参与本次对比。':
       current?'当前路径':'保持目标映射和输出位置，重新执行 Host 选路。'].join('\n')
     button.onclick=()=>{if (!current) change(config,route,same)}
     cards.append(button)
@@ -158,7 +162,13 @@ export function bindComparison(timeline,context,change) {
   const title=node('strong','budget-label','全程逻辑读写')
   title.title='图例与详情中可查看各核读写明细。统计所有核访问 GM 的有效字节数，不代表实际耗时。'
   const text=node('span','budget-text')
-  if (compare) {
+  if (plan.segmented) {
+    const {p,r}=plan
+    const score=Object.values(p.ports).find(t=>t.prop==='input')
+    const extra=traffic.volumes[score.key]-BigInt(score.count*score.size)
+    text.append('读 '+bytes(traffic.reads)+' + 写 '+bytes(traffic.writes)+' = '+bytes(traffic.total),
+      node('strong','saving',extra?score.name+' 重读 +'+bytes(extra):score.name+' 只读一遍'))
+  } else if (compare) {
     const target=plan===base?comparable[1].plan:plan
     text.append(cost(base)+' → '+cost(target),node('strong','saving',saving(target,base)))
   } else {

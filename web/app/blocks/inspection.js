@@ -46,7 +46,7 @@ function step(plan,timeline,frame,lane) {
   if (!op || !item) return card(worker(lane),'当前没有正在执行的操作。')
   const {kind,port}=op
   const transfer=kind==='load' || kind==='write'
-  const route=kind==='load'?program.gate==='dcache'?'GM → L2 → DCache → Scalar':'GM → L2 → MTE2 → UB':
+  const route=op.gate==='scalar'?'GM → Scalar':kind==='load'?program.gate==='dcache'?'GM → L2 → DCache → Scalar':'GM → L2 → MTE2 → UB':
     kind==='write'?'UB → MTE3 → L2 → GM':null
   const note=loopAction(plan,lane)?.note??item.note
   const part=task && section!=='finish'?partitionRef(plan,task.index):null
@@ -163,13 +163,13 @@ function buffer(plan,lane,frame) {
   const rows=[['结果槽',result.id+' · '+result.state],
     result.range && result.id!=='—' && ['对应输出',spanSize(result.range)],
     ['输入槽',feed.note || feed.ref?.tag]]
-  for (const {port,count,bytes:size} of slots.values())
+  for (const {port,count,bytes:size} of slots.values()) if (!plan.segmented || !program.aux.includes(port))
     rows.push([port.name+' · 有效',n(count)+' 项 · '+exact(size)])
   for (const port of program.aux) if (port.detail) rows.push([port.name,port.detail])
   rows.push(['物理容量',bytes(p.ub*1024)],['预留',bytes(p.versionInfo.reserve)],['可用容量',exact(p.usable)],
     ['已分配',exact(r.used)+' · '+percent(r.used,p.usable)],['剩余可用',exact(p.usable-r.used)])
   for (const part of r.parts) rows.push([part.name,exact(part.bytes)])
-  rows.push(['容量图','空槽标分配量，搬入时标传输量，就位后标有效字节。已用只统计驻留数据，分配量还包括对齐和临时工作区。'])
+  rows.push(['容量图',plan.segmented?'每槽显示 InitBuffer 的固定分配量。虚线表示尚未载入有效值。':'空槽标分配量，搬入时标传输量，就位后标有效字节。已用只统计驻留数据，分配量还包括对齐和临时工作区。'])
   return card(worker(lane)+' · UB',plan.loop.why,rows,r.source)
 }
 
@@ -200,7 +200,7 @@ function transit(plan,frame,id) {
       ['访问范围',op.count?item.detail:spanSize(item.range)])
   }
   if (!moves.length) rows.push(['当前搬运','无'])
-  rows.push(['读入路径',plan.program.gate==='dcache'?'GM → L2 → DCache → Scalar':'GM → L2 → MTE2 → UB'],
+  rows.push(['读入路径',plan.segmented?'GM → Scalar 或 MTE2 → UB':plan.program.gate==='dcache'?'GM → L2 → DCache → Scalar':'GM → L2 → MTE2 → UB'],
     ['写回路径','UB → MTE3 → L2 → GM'])
   return card(id==null?'L2 · 共享缓存':'AIV '+id+' · 搬运','这里只跟踪逻辑访问，不推算缓存命中率或带宽。',rows)
 }
@@ -217,7 +217,8 @@ function traffic(context,timeline,frame) {
   if (alternative) rows.push([alternative.p.versionInfo.name+' · 同输入对照',
     `读 ${exact(alternative.traffic.reads)}，写 ${exact(alternative.traffic.writes)}`])
   else if (reason) rows.push(['对照',reason])
-  for (const [name,amount] of [['源数据',t.data],['索引',t.indices],['初值',t.base],['附加读回',t.extraRead],
+  if (t.volumes) for (const [key,v] of Object.entries(t.volumes)) rows.push([key,exact(v)])
+  else for (const [name,amount] of [['源数据',t.data],['索引',t.indices],['初值',t.base],['附加读回',t.extraRead],
     ['附加写',t.extraWrite],['其中原子写',t.atomic]]) if (amount) rows.push([name,exact(amount)])
   for (const [i,v] of t.work.entries()) {
     rows.push(['AIV '+i+' · '+t.workLabel,n(v)+' '+t.workUnit+' · '+n(plan.lanes[i].rounds)+' 轮'])

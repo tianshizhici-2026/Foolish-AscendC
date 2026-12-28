@@ -1,3 +1,4 @@
+import {softmaxProbe} from './softmax.js'
 import {whole} from './regions.js'
 import {integer,outputName} from './format.js'
 
@@ -31,7 +32,8 @@ const timeAt=(i,n)=>[100*i/n,100*(i+1)/n]
 function make(plan,steps,tensors,cores,hint,expression,focus=0) {
   const {doc,r,p,choice}=plan
   for (const t of tensors) {
-    const port=p.ports[t.id]
+    const port=t.port??p.ports[t.id]
+    delete t.port
     t.name=port.name
     t.color=port.tone
     t.coordinates=t.offsets.map(offset=>!p.rank || (port.prop==='indices' && p.rank===1) ?
@@ -47,20 +49,34 @@ function linearProbe(plan,w) {
   const start=Math.max(range.start,Math.min(range.end-6,out-2))
   const n=Math.min(6,range.size)
   const offsets=Array.from({length:n},(_,i)=>start+i)
-  const tensors=[['X','cyan'],['Y','violet'],['Z','gold']].map(([id,color])=>({
-    id,color,size:n,offsets,detail:`偏移 ${start} – ${start+n-1}`,output:id==='Z',
-    values:id==='Z'?undefined:offsets.map(i=>sampleValue(p,i,id)),
+  const ports=Object.values(p.ports)
+  const inputs=ports.filter(t=>t.prop==='input')
+  const outputs=plan.program.commit.targets.map(key=>p.ports[key])
+  const tensors=ports.map(({key:id,tone:color})=>({
+    id,color,size:n,offsets,detail:`偏移 ${start} – ${start+n-1}`,output:plan.program.commit.targets.includes(id),
+    values:plan.program.commit.targets.includes(id)?undefined:offsets.map(i=>sampleValue(p,i,id)),
   }))
-  const banks=tensors.map(t=>local(t.id.toLowerCase(),t.color,n))
+  const names=new Set(ports.map(t=>t.key))
+  const banks=ports.map(t=>{
+    let id=t.key.toLowerCase()
+    if (names.has(id)) {
+      let i=0
+      do { id='ub'+i++ } while (names.has(id))
+    }
+    names.add(id)
+    return {...local(id,t.tone,n),caption:t.name+(outputs.includes(t)?' 输出':'')}
+  })
+  const ref=(port,j)=>banks[ports.indexOf(port)].id+':'+j
   const steps=[step('Host','Tiling',plan.r.summary,2400),
     step('搬入','CopyIn','仅展开所选块中的邻近元素，GM 下标为窗口内序号。',2200,
-      ['X','Y'].map((key,i)=>action(0,fromGM,'copy',offsets.map((_,j)=>
-        move(key+':'+j,key.toLowerCase()+':'+j)),'',timeAt(i,2)))),
-    step('计算','Vector','对应位置逐一计算。',2100,[action(0,viaVector,model.op,offsets.map((_,i)=>
-      ({read:['x:'+i,'y:'+i],to:'z:'+i})))]),
-    step('写回','CopyOut','写回同一地址区间。',1700,[action(0,toGM,'copy',offsets.map((_,i)=>move('z:'+i,'Z:'+i)))])]
+      inputs.map((t,i)=>action(0,fromGM,'copy',offsets.map((_,j)=>
+        move(t.key+':'+j,ref(t,j))),'',timeAt(i,inputs.length)))),
+    step('计算','Vector','对应位置逐一计算。',2100,outputs.map(t=>action(0,viaVector,model.op,offsets.map((_,i)=>
+      ({read:inputs.map(t=>ref(t,i)),to:ref(t,i)}))))),
+    step('写回','CopyOut','写回同一地址区间。',1700,outputs.map(t=>action(0,toGM,'copy',
+      offsets.map((_,i)=>move(ref(t,i),t.key+':'+i)))))]
   const hint=`所选 Tile 内展开 ${n} 项。GM 下标为窗口序号，悬停可查实际偏移。`
-  const expression=`${p.ports.Z.name} = ${p.ports.X.name} ${model.op} ${p.ports.Y.name}`
+  const expression=(p.primary.name+' = '+inputs.map(t=>t.name).join(' '+model.op+' ')).slice(0,78)
   const record=make(plan,steps,tensors,[{number:core,note:`第 ${w.point.tile+1} 块`,banks}],hint,expression,out-start)
   return {record,summary:`块内相邻 ${n} 项`,hint,shown:n}
 }
@@ -134,6 +150,9 @@ function indexedProbe(plan,w) {
   const {out}=w.point
   const atomic=r.split==='partial',scan=r.split==='scan',rows=r.split==='rows'
   const {groups,samples,final,value}=representatives(plan,w)
+  const ports=Object.values(p.ports)
+  const roles={self:ports.find(t=>t.prop==='output' && t.key!==p.primary.key),index:ports.find(t=>t.prop==='indices'),
+    src:ports.find(t=>t.prop==='input'),out:p.primary}
   const self=sampleValue(p,out,'self')
   const result=!w.all.count?self:p.self?Math.max(value,self):value
   const source=samples.filter(s=>s.read)
@@ -160,8 +179,8 @@ function indexedProbe(plan,w) {
     if (scan) banks.push(local('write','gold'))
     if (atomic && i===final) banks.push(local('base','slate'),local('merged','gold'))
     for (const bank of banks) {
-      if (bank.id==='idx') bank.name=p.ports.index.name
-      if (bank.id==='val') bank.name=p.ports.src.name
+      if (bank.id==='idx') bank.name=roles.index.name
+      if (bank.id==='val') bank.name=roles.src.name
     }
     const note=`${integer(seq.count)} 次命中${atomic && i===final?' · 收尾':''}`
     return {number,note,banks}
@@ -223,9 +242,11 @@ function indexedProbe(plan,w) {
   const shown=samples.filter(s=>s.hit).length
   const summary=`命中 ${integer(w.all.count)} 项 · 展开 ${shown} 项`
   const hint=`${summary}。选中块贡献 ${integer(w.local.count)} 项。${atomic?'保留决定结果的核，省略状态与零值支路。':''}合成输入，悬停 GM 可查原偏移。`
+  for (const tensor of tensors) tensor.port=roles[tensor.id]
   const record=make(plan,steps,tensors,cores,hint,`${outputName(p,out)} · ${plan.choice.name}`)
   return {record,summary,hint,result,shown}
 }
 export function probe(plan,w) {
+  if (plan.model.segment?.projection==='softmax') return softmaxProbe(plan,w)
   return plan.p.rank?indexedProbe(plan,w):linearProbe(plan,w)
 }

@@ -2,7 +2,13 @@
 
 [打开桌面页面](https://butiandetang.cloud/foolish-ascendc/) · [元素示例](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=0&sample=2) · [查看 Add](https://butiandetang.cloud/foolish-ascendc/?op=add)
 
-一张白底硬件图串起 Host、Tiling、调度、GM、L2、各核的局部存储和计算单元。默认打开数据块模式。ScatterReduce 展示优化版的 Owner、Row Owner、AtomicMax 三条路径，Add 展示均分和有余数两条路径。输入形状、版本约束、分派条件、缓冲声明和可复算样例位于 [web/data](web/data)。两种观察粒度共用 Host 图、播放控件和硬件布局。当前输出投影沿用数据块的调度结果，内置样例使用独立记录。
+一张白底硬件图串起 Host、Tiling、调度、GM、L2、各核的局部存储和计算单元。默认打开数据块模式。ScatterReduce 展示优化版的 Owner、Row Owner、AtomicMax 三条路径，Add 展示均分和有余数两条路径。[SegmentSoftmaxAggregate](https://butiandetang.cloud/foolish-ascendc/?op=segment-softmax-aggregate) 展示多头合批的短段驻留、长段分块和逐头通用三种工况。输入形状、版本约束、分派条件、缓冲声明和可复算样例位于 [web/data](web/data)。两种观察粒度共用 Host 图、播放控件和硬件布局。当前输出投影沿用数据块的调度结果，内置样例使用独立记录。
+
+## 看一次融合的分段 Softmax
+
+前两张合批卡采用相同的形状和 48 条边。将 40 条边集中到一段会超过每块 32 条边的容量。该段第二、三遍各重读 40 × 8 个 FP32 分数，合计增加 2,560 B。其他短段继续复用 UB。第三张卡改用 4 头、32 通道，每头分别读取两个指针，逐边搬入消息。卡片的读写量计入两个输出和全部指针访问。
+
+在自定义参数中填一个度数可让所有段等长，也可输入逗号分隔的度数。例如将 N 设为 3，度数填 `2,2,0`，即可看到空段。点击“看具体数值”展开当前输出的一个头和通道。元素演示使用可复算的合成输入，原始记录保存 FP32 值，界面显示到小数点后两位。底层 Kernel 还写出 logsumexp，空段保留最小有限值 kLowest。
 
 ## 从硬件总览进入 Host 切分
 
@@ -129,6 +135,7 @@ UB 中的色块标出缓冲用途和分配的字节数，锁形表示数据跨 T
 | `web/app/library.js`、`controls.js` | 目录、按需加载、文件导入、选择器和时间轨道 |
 | `web/app/explorer.js`、`blocks/session.js`、`blocks/settings.js` | 两种粒度、参数预览、链接与播放位置 |
 | `web/app/blocks/plan.js`、`regions.js`、`traffic.js` | 分核、容量、命中区间和逻辑读写 |
+| `web/app/blocks/segmented.js`、`segment-clock.js`、`softmax.js` | CSR 分段、段内多遍调度、按真实搬运计费与数值投影 |
 | `web/app/blocks/tiling.js`、`host-clock.js` | 按调度方案生成分区、Tile、下发字段和可倒放的 Host 过程 |
 | `web/app/blocks/tiling-art.js`、`tiling-view.js` | 绘制容量、按真实长度切分、分核与局部刻度，关联 GM 和 Kernel 跳转 |
 | `web/app/blocks/loop.js`、`playback.js` | 由最终写回所在的循环层推导读写关系，提供阶段定位和写回进度 |

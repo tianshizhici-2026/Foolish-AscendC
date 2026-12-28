@@ -52,6 +52,10 @@ function bindBank(canvas,t,plan) {
   const left=node.querySelector('.gm-info'),right=node.querySelector('.gm-range')
   let hover,focused,caption,region
   function line() {
+    if (t.compact) {
+      textFit(node.querySelector('.gm-scale'),caption,194)
+      return
+    }
     const info=(hover??focused)?.info
     textFit(left,info?.left??caption,239)
     textFit(right,info?.right??region,248)
@@ -77,7 +81,8 @@ function bindBank(canvas,t,plan) {
   return (frame,selected,state)=>{
     t.snapshot=state
     const {cells}=state
-    const pointer=t.prop==='output'?grid.address(selected.point.out).i:-1
+    const position=plan.segmented?Math.floor(selected.point.out/plan.r.chunk)*t.unit:selected.point.out
+    const pointer=t.prop==='output'?grid.address(position).i:-1
     for (const b of bindings) {
       const {s,el}=b
       const cell=cells[s.i]
@@ -85,8 +90,8 @@ function bindBank(canvas,t,plan) {
       const id=[cell.kind,pin,cell.done,cell.compute,cell.writing,cell.held,cell.touched,cell.resident,
         cell.progress?.done,cell.progress?.total,...cell.cores].join('/')
       const {op,item}=frame.event
-      const moving=op?.port?.at===t.key && !item.skip && (op.kind==='load' || op.kind==='write')
-      const lit=moving && (op.count==='hits'?plan.map.hits(s.range,frame.event.block.output)>0:
+      const moving=op?.targets?.includes(t.key) && !item.skip && (op.kind==='load' || op.kind==='write')
+      const lit=moving && (plan.segmented && grid.output?s.first<=frame.event.task.index && frame.event.task.index<s.end:op.count==='hits'?plan.map.hits(s.range,frame.event.block.output)>0:
         s.range.start<item.range.end && item.range.start<s.range.end)
       if (lit) el.dataset.transfer=op.kind
       else delete el.dataset.transfer
@@ -115,7 +120,7 @@ function bindBank(canvas,t,plan) {
       setText(b.title,b.info.title)
       el.setAttribute('aria-label',b.info.title)
     }
-    const active=frame.memory.lanes.filter(l=>l.item && !l.item.skip && l.op.port?.at===t.key &&
+    const active=frame.memory.lanes.filter(l=>l.item && !l.item.skip && l.op.targets.includes(t.key) &&
       ['load','write'].includes(l.op.kind))
     const current=active.find(l=>l.id===selected.id)??active[0]
     toggle(node,'b-active',current?.id===frame.event.id && !!current)
@@ -123,6 +128,10 @@ function bindBank(canvas,t,plan) {
       const {done,compute,writing}=state.totals
       const mark=t.role.symbol
       const progress=`已写回 ${integer(done)} / ${integer(grid.axis.n)}`
+      if (t.compact) {
+        caption=writing?'写回中 · '+integer(writing)+' P':progress+' P'
+        return line()
+      }
       textFit(mini,progress,153,8.1)
       textFit(complete,progress+' 个 '+mark,245)
       textFit(inflight,[compute && `计算中 ${integer(compute)}`,writing && `写回中 ${integer(writing)}`].filter(Boolean).join('  ·  '),238)
@@ -147,6 +156,12 @@ function bindBank(canvas,t,plan) {
         `${blockLabel(grid,slot)} · 驻留在 AIV ${cells[pointer].cores[0]} 的 UB`:''
       region=current?`AIV ${current.id} · ${current.op.kind==='load'?'读入':'写回'}${live && !live.group?' '+live.tag:''}`:''
     } else {
+      if (t.compact) {
+        caption=current?(current.op.gate==='scalar'?'逐点读':'搬入')+' · '+bytes(current.item.volume):
+          plan.segmented && t.prop==='indices'?'CSR · 每格 '+grid.per+' 项':
+          '每格 ≤ '+grid.per+' '+t.role.symbol+' · '+bytes(plan.traffic.volumes?.[t.key]??t.count*t.size)
+        return line()
+      }
       caption=state.scan?'逐列标量访问':state.shared?'本轮共享输入':''
       const range=current?.item.range
       const same=current && active.length>1 && active.every(l=>l.item.range.start===range.start && l.item.range.end===range.end)
@@ -164,7 +179,71 @@ export function bindGlobalMemory(canvas,scene,plan,timeline) {
   return (frame,selected)=>{
     const state=outputState(plan,output.grid,timeline,frame,frame.memory)
     for (const {t,draw} of bindings)
-      draw(frame,selected,t===output?state:inputState(plan,t,frame,frame.memory))
+      draw(frame,selected,t.grid.output?(t===output?state:{...state,items:frame.written*(t.unit??plan.r.chunk)}):
+        plan.segmented?segmentInput(plan,t,frame):inputState(plan,t,frame,frame.memory))
     return state
   }
+}
+
+// All heads share the same physical CSR boundaries. Project edge intervals
+// onto the displayed GM cells, including reads by off-screen workers.
+function segmentInput(plan,t,frame) {
+  const {grid}=t,ptr=t.prop==='indices'
+  let done=0
+  const heads=plan.r.perHead?plan.p.h:1
+  // A grid bucket is complete when all heads of each segment in it
+  // have passed the first load. Completed owner stripes need no replay.
+  const passed=(segment,tile)=>{
+    const first=segment*heads
+    for (let k=0;k<Math.min(heads,plan.r.blocks);k++) {
+      const index=first+k+Math.floor((heads-k-1)/plan.r.blocks)*plan.r.blocks
+      const l=frame.memory.lanes[index%plan.r.blocks]
+      if (l.task.index<index || l.section==='host') return false
+      if (l.task.index>index || l.section==='idle' || l.op.commit) continue
+      const load=t.read
+      if (l.pass<load.pass) return false
+      if (l.pass===load.pass) {
+        if (l.tile<tile || l.tile===tile && (l.op.index<load.index ||
+          l.op.index===load.index && frame.time!==l.end)) return false
+        if (l.tile===tile && load.eachEdge && l.edge<l.block.input.size-1) return false
+      }
+    }
+    return true
+  }
+  const cells=grid.cells.map(s=>{
+    const cell={cores:[],kind:'pending',done:0}
+    for (const l of frame.memory.lanes) {
+      if (!l.op) continue
+      const {op,block,task}=l
+      const a=ptr?task.segment:block.input.start*t.stride
+      const b=ptr?a+2:block.input.end*t.stride
+      if (a>=s.range.end || b<=s.range.start) continue
+      const loading=op.kind==='load' && op.key===t.key
+      const using=op.use?.includes(t.key)
+      if (loading || using) {
+        cell.cores.push(l.id)
+        cell.kind=loading?(frame.time===l.end?'read':'reading'):'compute'
+      }
+    }
+    for (let k=s.first;k<s.end;) {
+      const g=ptr?null:grid.axis.group(k)
+      const segment=ptr?Math.min(k,plan.p.n-1):g.segment
+      const end=ptr?k+1:Math.min(s.end,g.first+Math.ceil((plan.p.ptr[segment+1]-plan.p.ptr[segment])/plan.r.tile))
+      if (passed(segment,ptr?0:end-g.first-1)) cell.done+=end-k
+      else if (!ptr && end-k>1) {
+        let a=k,b=end
+        while (a<b) {
+          const mid=Math.floor((a+b)/2)
+          if (passed(segment,mid-g.first)) a=mid+1
+          else b=mid
+        }
+        cell.done+=a-k
+      }
+      k=end
+    }
+    if (cell.kind==='pending' && cell.done) cell.kind=cell.done===s.n?'read':'partial'
+    done+=cell.done
+    return cell
+  })
+  return {cells,done}
 }

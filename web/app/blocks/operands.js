@@ -1,4 +1,4 @@
-import {label,rect} from '../svg.js'
+import {label,rect,fitted} from '../svg.js'
 import {bytes,integer,short} from './format.js'
 import {partitionId,tileId} from './identities.js'
 
@@ -14,6 +14,14 @@ export function operands(plan,lane,frame,layout,slots) {
   const box=layout.slots.get(key)
   const transfer=kind==='write' || (kind==='load' && !layout.scan)?box:null
   const state={kind,end,transfer,unit:'',reads:[],writes:[],address:null}
+  if (plan.program.groups && active) {
+    const boxes=keys=>layout.boxes.filter(b=>keys.includes(b.key))
+    state.unit=op.unit??(op.gate==='scalar'?'scalar':'')
+    state.transfer=kind==='write'?boxes(op.use).find(b=>b.result):kind==='load' && op.fills?.includes(key)?box:null
+    state.reads=boxes(op.use??[])
+    state.writes=boxes(kind==='compute'?[key,...(op.fills??[])]:[])
+    return state
+  }
   if (kind==='load' && layout.scan) state.unit='scalar'
   if (kind!=='compute') return state
   const gather=op.range==='indices'
@@ -51,6 +59,14 @@ function line(y,parts) {
   }).join('')
   return `<g transform="translate(1405 ${y}) scale(${Math.min(1,224/width)} 1)">${content}</g>`
 }
+// Template tokens are badges, never executable expressions.
+function template(text,ports) {
+  return text.split(/(\{[^{}]+\})/g).filter(Boolean).map(part=>{
+    if (!part.startsWith('{')) return part
+    const [key,tone]=part.slice(1,-1).split(':')
+    return tone?badge(key,tone):tensor(ports[key])
+  })
+}
 function describe(plan,lane,frame,state) {
   const {op,task,block,item,section}=lane
   const {loop,byRow,p,program}=plan
@@ -59,13 +75,18 @@ function describe(plan,lane,frame,state) {
   const tile=tileId(section==='finish'?lane.final:lane.tile)
   const scan=program.gate==='dcache'
   const ports=Object.values(p.ports)
-  const [source,second]=ports.filter(port=>port.prop==='input')
+  const [source]=ports.filter(port=>port.prop==='input')
   const index=ports.find(port=>port.prop==='indices')
   const out=text=>tensor(loop.output,text)
   const operator=plan.model.op
-  const binary=suffix=>[tensor(source,source.name+suffix),' '+operator+' ',tensor(second,second.name+suffix)]
+  const binary=suffix=>ports.filter(t=>t.prop==='input').flatMap((t,i)=>
+    [...(i?[' '+operator+' ']:[]),tensor(t,t.name+suffix)])
   const answer=(title,a,b)=>[title,Array.isArray(a)?a:[a],Array.isArray(b)?b:[b]]
   if (!task || section==='idle') return answer('本核空闲','当前没有待执行的操作','UB 已释放')
+  if (frame.overview && program.overview) {
+    const [title,...lines]=program.overview
+    return [title,...lines.map(s=>template(s,program.ports))]
+  }
   if (frame.overview) {
     if (scan) return answer('逐点读取','输入经 DCache 到达','标量计算后写入 UB')
     if (loop.merge) return answer('局部累加','各核保留局部累加结果','再到 GM 原子合并')
@@ -74,6 +95,10 @@ function describe(plan,lane,frame,state) {
     return answer('逐块计算',[out(),' = ',...binary('')],'每块算完立即写回')
   }
   if (frame.command) return answer('等待下发','Host 正在分核与切分','数据尚未进入 UB')
+  if (op.lines) {
+    const title=op.kind==='compute'?`Pass ${op.pass} · ${op.code}`:op.label+' · '+bytes(item.volume)
+    return [title,...op.lines.map(s=>template(s,program.ports))]
+  }
   if (item.skip) return answer('跳过搬运','本次无有效数据','不占用输入槽')
   if (kind==='sync') return answer(op.sync,'等待各核完成'+(section==='after'?'合并':'初始化'),
     section==='after'?'同步后读回 GM 结果':'同步后按块读取输入')
@@ -100,7 +125,7 @@ function describe(plan,lane,frame,state) {
   }
   if (section==='before') return answer('初始化 · '+count+' 项','初始化局部累加结果','设置初值与'+(program.auxPurpose??'标记'))
   if (section==='finish') return answer('收尾 · '+count+' 项',['检查 ',badge(program.auxPurpose??'标记','mint')],
-    ['未命中保留 ',tensor(p.ports.self)])
+    ['未命中保留 ',tensor(ports.find(t=>t.prop==='output'))])
   if (!p.rank) return answer('逐通道 · '+count+' 项',[out(loop.output.name+'['+tile+']'),' ='],binary('['+tile+']'))
   if (scan) return answer('命中 '+short(block.hits)+' 项',['逐项比对 ',tensor(index),' == p'],
     ['命中取 ',tensor(source),' 更新 '+operator])
@@ -122,7 +147,7 @@ function describe(plan,lane,frame,state) {
 }
 export function formula(plan,lane,frame,state) {
   const [title,a,b]=describe(plan,lane,frame,state)
-  const first=plan.loop.whole && !plan.byRow && !plan.p.self && state.kind==='compute' && lane.block.hits
-  return label(1405,221,title,'math-title')+line(256,a)+line(289,b)+
-    (first?label(1405,320,'首次取 '+plan.p.ports.src.name,'math-note'):'')
+  const first=!plan.program.groups && plan.loop.whole && !plan.byRow && !plan.p.self && state.kind==='compute' && lane.block.hits
+  return fitted(1405,221,title,'math-title',221,9.6)+line(256,a)+line(289,b)+
+    (first?label(1405,320,'首次取 '+Object.values(plan.p.ports).find(t=>t.prop==='input').name,'math-note'):'')
 }

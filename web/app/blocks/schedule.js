@@ -1,3 +1,4 @@
+import {segmentClock} from './segment-clock.js'
 import {hostClock} from './host-clock.js'
 import {commandAt} from '../motion.js'
 import {describeAction} from './program.js'
@@ -28,6 +29,7 @@ const preceding=t=>t>0n?t-1n:0n
 // Prefix lengths are formulas. Even a seek to the final iteration creates
 // just one block, one event and one address window per displayed core.
 export function schedule(plan,selection) {
+  if (plan.segmented) return segmentClock(plan,selection)
   const {program}=plan
   const {ops,commit}=program
   const {p,r}=plan

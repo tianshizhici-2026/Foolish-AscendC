@@ -67,8 +67,8 @@ function graph(core) {
       }
       const processor = e.via.find(isCompute)
       const operands = u.key ? u.inputs.filter(cell => cell !== u.dest) : u.inputs
-      if (!processor || store || (operands.length===1 && operands[0]===u.dest)) continue
-      const key = [u.dest.bank.id, processor, u.key?.bank.id, ...operands.map(o => o.bank.id)].join('/')
+      if (!processor || store || (!core.dynamic && operands.length===1 && operands[0]===u.dest)) continue
+      const key = [core.dynamic?e.id:'',u.dest.bank.id, processor, u.key?.bank.id, ...operands.map(o => o.bank.id)].join('/')
       if (!groups.has(key)) groups.set(key, { processor, output: u.dest.bank, edges: [] })
       groups.get(key).edges.push({ u, operands, source:operands[0] ?? u.dest })
     }
@@ -76,13 +76,14 @@ function graph(core) {
   // Prefer address-dependent work feeding writeback over transient scratch
   // operations. Ties use the size of the dependency group.
   const outputBanks = new Set([...ports.values()].filter(p=>p.store).map(p=>p.bank))
-  const rank = g => 4*Number(g.edges.some(e=>e.u.key)) + 2*Number(g.edges[0].operands.length>0) + Number(outputBanks.has(g.output))
-  const ordered = [...groups.values()].sort((a,b) => rank(b)-rank(a) || b.edges.length-a.edges.length)
+  const rank = g => (core.dynamic && g.output.key===core.primary && g.edges[0].operands.length?8:0) + 4*Number(g.edges.some(e=>e.u.key)) + 2*Number(g.edges[0].operands.length>0) + Number(outputBanks.has(g.output))
+  const ordered = [...groups.values()].sort((a,b) => rank(b)-rank(a) ||
+    (core.dynamic?b.edges[0].u.at-a.edges[0].u.at:b.edges.length-a.edges.length))
   const panels = ordered.filter((g,i) => i===0 || g.edges.some(e=>e.u.event.op!=='copy'))
   for (const [i,calc] of panels.entries()) {
     calc.panel=core.id+'-'+i
     const destinations = new Set(calc.edges.map(e => e.u.dest))
-    calc.targets=i===0 ? calc.output.cells : [...destinations].sort((a,b)=>a.i-b.i)
+    calc.targets=i===0 && !core.dynamic ? calc.output.cells : [...destinations].sort((a,b)=>a.i-b.i)
     calc.sources = [...new Set(calc.edges.map(e => e.source))].sort((a,b) => a.i-b.i)
     calc.indexed = calc.edges.some(e => e.u.key) || destinations.size < calc.edges.length ||
       calc.sources.length!==calc.targets.length ||
@@ -118,7 +119,7 @@ function bufferGrid(core,top,bottom) {
   const shape=bufferShape(core.banks)
   const height=bottom-top-50
   const pitch=height/Math.max(1,shape.rows)
-  const heading=pitch>=78 && height>300 ? 30 : 0
+  const heading=!core.dynamic && pitch>=78 && height>300 ? 30 : 0
   const gutter=heading ? 0 : 90
   const surface=grid(shape,ub.x+11+gutter,top+40+heading/2,
     ub.end-ub.x-22-gutter,height,pitch<26?3:4)
@@ -238,8 +239,13 @@ function connectMemory(c,gm,l2,slots) {
   for (const p of c.channels) {
     const row=gm.rows.find(r=>r.bank===p.global)
     const viaCache = p.via.includes('dcache')
-    const bus=buses[p.store?'mte3':viaCache?'dcache':'mte2']
-    const inner=viaCache ? (p.bank.space==='scalar' ? buses.read : null) :
+    const scalarRead=!p.store && p.via.includes('scalar') && !p.via.includes('mte2') && !viaCache
+    if (scalarRead && !buses.scalarRead) {
+      const y=c.top-5
+      buses.scalarRead=waypoints([[l2.right,c.read-10],[gate.x-6,c.read-10],[gate.x-6,y],[alu.x-9,y],[alu.x-9,c.scalar],[alu.x,c.scalar]])
+    }
+    const bus=buses[p.store?'mte3':scalarRead?'scalarRead':viaCache?'dcache':'mte2']
+    const inner=scalarRead?null:viaCache ? (p.bank.space==='scalar' ? buses.read : null) :
       buses[p.store?'save':'load']
     const outer=p.store ? row.outbound : row.inbound
     if (p.cached) {
@@ -281,15 +287,18 @@ function connectMemory(c,gm,l2,slots) {
 // The same row determines the GM slots, both ports and the L2 cache index.
 function memoryRows(plan,gm,l2,slots) {
   const order=['out','Z','self','index','src','X','Y']
-  const rank=b=>b.output?-1:order.includes(b.name)?order.indexOf(b.name):order.length
+  const rank=b=>b.output?-2:b.role==='indices'?-1:order.includes(b.name)?order.indexOf(b.name):order.length
   const banks=[...plan.global].sort((a,b)=>rank(a)-rank(b))
-  const pitch=306/Math.max(1,banks.length-1)
+  const compact=banks.length>=5 || banks.filter(b=>b.output).length>1
+  const first=compact?150:207
+  const pitch=(compact?363:306)/Math.max(1,banks.length-1)
   const cols=8
   return banks.map((bank,index)=>{
-    const top=index===0?59:274+pitch*(index-1)
-    const h=index===0?207:pitch-7
-    const y=top+(index===0?75:h*.53)
-    const row=grid({cols,rows:1,capacity:cols},memory.left,y-h*.19,memory.width,h*.38,5)
+    const top=index===0?59:67+first+pitch*(index-1)
+    const h=index===0?first:pitch-7
+    const y=top+(compact?index===0?50:h*.54+4:index===0?75:h*.53)
+    const band=compact?Math.min(36,h-49):h*.38
+    const row=grid({cols,rows:1,capacity:cols},memory.left,y-band/2,memory.width,band,5)
     for (const cell of bank.cells) slots.set(cell.uid,row.pos(cell.i))
     const port=(offset,save)=>{
       const a=[gm.right,y+offset], b=[l2.x,y+offset]

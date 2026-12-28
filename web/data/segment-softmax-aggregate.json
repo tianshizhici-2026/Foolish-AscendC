@@ -1,0 +1,3953 @@
+{
+  "schema": "ascendc-flow/1",
+  "name": "SegmentSoftmaxAggregate",
+  "hostPolicies": {
+    "forward": [
+      {
+        "id": "resident",
+        "name": "多头合批 · 短段驻留",
+        "method": "全部段 ≤ Tile",
+        "source": "op_kernel/arch22/pyg_ascend_segment_softmax_aggregate.cpp · Init / ProcessGrouped / ProcessTask",
+        "checks": [
+          {
+            "label": "头对齐",
+            "left": "$h",
+            "op": "divisible",
+            "right": 8
+          },
+          {
+            "label": "头数",
+            "left": "$h",
+            "op": "<=",
+            "right": 32
+          },
+          {
+            "label": "通道对齐",
+            "left": "$c",
+            "op": "divisible",
+            "right": 8
+          },
+          {
+            "label": "H × C",
+            "left": "$width",
+            "op": "<=",
+            "right": 4096
+          },
+          {
+            "label": "最大度数",
+            "left": "$maxDegree",
+            "op": "<=",
+            "right": "$tile"
+          }
+        ]
+      },
+      {
+        "id": "tiled",
+        "name": "多头合批 · 长段分块",
+        "method": "长段按块重读",
+        "source": "op_kernel/arch22/pyg_ascend_segment_softmax_aggregate.cpp · Init / ProcessGrouped / ProcessTask",
+        "checks": [
+          {
+            "label": "头对齐",
+            "left": "$h",
+            "op": "divisible",
+            "right": 8
+          },
+          {
+            "label": "头数",
+            "left": "$h",
+            "op": "<=",
+            "right": 32
+          },
+          {
+            "label": "通道对齐",
+            "left": "$c",
+            "op": "divisible",
+            "right": 8
+          },
+          {
+            "label": "H × C",
+            "left": "$width",
+            "op": "<=",
+            "right": 4096
+          }
+        ]
+      },
+      {
+        "id": "task",
+        "name": "逐头通用",
+        "method": "按段与头分核",
+        "source": "op_kernel/arch22/pyg_ascend_segment_softmax_aggregate.cpp · Init / ProcessGrouped / ProcessTask",
+        "checks": []
+      }
+    ]
+  },
+  "runs": [
+    {
+      "label": "多头合批 · 短段驻留",
+      "dynamic": true,
+      "primary": "acc",
+      "decimals": 2,
+      "meta": "FP32 · 单头单通道投影",
+      "hint": "投影一个头和通道。显示两位小数，ln 2 ≈ 0.69。空段写回 0 和 kLowest。",
+      "expression": "output = Σ (exp / sum) × messages",
+      "dispatch": {
+        "policy": "forward",
+        "selected": "resident",
+        "facts": {
+          "n": 3,
+          "h": 8,
+          "c": 16,
+          "width": 128,
+          "tasks": 24,
+          "maxDegree": 2,
+          "tile": 32
+        },
+        "inputs": [
+          ["边 / 段","4 / 3"],
+          ["头 / 通道","8 / 16"],
+          ["类型","FP32"]
+        ],
+        "resources": [
+          ["可用核",3],
+          ["每核 UB","192 KiB"],
+          ["固定分配","100.38 KiB"]
+        ],
+        "emit": {
+          "blocks": 3,
+          "fields": [
+            ["tasks",24],
+            ["workspace","0 B"]
+          ]
+        },
+        "note": "Host 下发 N × H 个任务。Kernel 依据头数和通道数选路，按每段实际度数决定是否驻留。"
+      },
+      "tensors": [
+        {
+          "id": "output",
+          "name": "output",
+          "color": "gold",
+          "role": "output",
+          "output": true,
+          "detail": "3 × 8 × 16 · FP32",
+          "indices": ["0,0,0","1,0,0","2,0,0"],
+          "coordinates": ["0,0,0","1,0,0","2,0,0"],
+          "offsets": [0,128,256],
+          "size": 3
+        },
+        {
+          "id": "logsumexp",
+          "name": "logsumexp",
+          "color": "rose",
+          "role": "output",
+          "output": true,
+          "detail": "3 × 8 · FP32",
+          "indices": ["0,0","1,0","2,0"],
+          "coordinates": ["0,0","1,0","2,0"],
+          "offsets": [0,8,16],
+          "size": 3
+        },
+        {
+          "id": "ptr",
+          "name": "ptr",
+          "color": "slate",
+          "role": "indices",
+          "output": false,
+          "detail": "4 · INT64",
+          "indices": ["0","1","2","3"],
+          "coordinates": ["0","1","2","3"],
+          "offsets": [0,1,2,3],
+          "values": [0,2,4,4],
+          "size": 4
+        },
+        {
+          "id": "logits",
+          "name": "logits",
+          "color": "violet",
+          "role": "input",
+          "output": false,
+          "detail": "4 × 8 · FP32",
+          "indices": ["0,0","1,0","2,0","3,0"],
+          "coordinates": ["0,0","1,0","2,0","3,0"],
+          "offsets": [0,8,16,24],
+          "values": [0,0,1,1],
+          "size": 4
+        },
+        {
+          "id": "messages",
+          "name": "messages",
+          "color": "cyan",
+          "role": "input",
+          "output": false,
+          "detail": "4 × 8 × 16 · FP32",
+          "indices": ["0,0,0","1,0,0","2,0,0","3,0,0"],
+          "coordinates": ["0,0,0","1,0,0","2,0,0","3,0,0"],
+          "offsets": [0,128,256,384],
+          "values": [2,4,6,10],
+          "size": 4
+        }
+      ],
+      "cores": [
+        {
+          "number": 0,
+          "note": "段 0 · 头 0 · 通道 0 · 2 条边",
+          "banks": [
+            {
+              "id": "score",
+              "caption": "logits",
+              "color": "violet",
+              "size": 2
+            },
+            {
+              "id": "msg",
+              "caption": "messages",
+              "color": "cyan",
+              "size": 2
+            },
+            {
+              "id": "tmp",
+              "caption": "辅助缓冲",
+              "color": "mint",
+              "size": 6,
+              "indices": ["max","sum","α","乘积","ln","lse"]
+            },
+            {
+              "id": "acc",
+              "caption": "输出累加",
+              "color": "gold",
+              "size": 1
+            }
+          ]
+        },
+        {
+          "number": 1,
+          "note": "段 1 · 头 0 · 通道 0 · 2 条边",
+          "banks": [
+            {
+              "id": "score",
+              "caption": "logits",
+              "color": "violet",
+              "size": 2
+            },
+            {
+              "id": "msg",
+              "caption": "messages",
+              "color": "cyan",
+              "size": 2
+            },
+            {
+              "id": "tmp",
+              "caption": "辅助缓冲",
+              "color": "mint",
+              "size": 6,
+              "indices": ["max","sum","α","乘积","ln","lse"]
+            },
+            {
+              "id": "acc",
+              "caption": "输出累加",
+              "color": "gold",
+              "size": 1
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "note": "段 2 · 头 0 · 通道 0 · 空段",
+          "banks": [
+            {
+              "id": "score",
+              "caption": "logits",
+              "color": "violet",
+              "size": 1
+            },
+            {
+              "id": "msg",
+              "caption": "messages",
+              "color": "cyan",
+              "size": 1
+            },
+            {
+              "id": "tmp",
+              "caption": "辅助缓冲",
+              "color": "mint",
+              "size": 6,
+              "indices": ["max","sum","α","乘积","ln","lse"]
+            },
+            {
+              "id": "acc",
+              "caption": "输出累加",
+              "color": "gold",
+              "size": 1
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "name": "分核与切分",
+          "code": "Tiling",
+          "note": "Host 按 N × H 启动，Kernel 按段或逐头轮转。",
+          "ms": 3800,
+          "events": []
+        },
+        {
+          "name": "读取段边界",
+          "code": "GetValue · Duplicate",
+          "note": "相邻指针相等表示空段。清零 acc，最大值初始化为 kLowest。",
+          "ms": 3800,
+          "events": [
+            {
+              "core": 0,
+              "via": ["gm","l2","scalar"],
+              "op": "check",
+              "note": "读取相邻 CSR 段指针，确定当前头的边区间。",
+              "rows": [
+                {
+                  "read": ["ptr:0","ptr:1"]
+                }
+              ],
+              "time": [0,25]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "acc:0",
+                  "value": 0,
+                  "controls": ["ptr:0","ptr:1"]
+                }
+              ],
+              "time": [25,50]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "tmp:0",
+                  "value": -3.4028234663852886e+38,
+                  "controls": ["ptr:0","ptr:1"]
+                }
+              ],
+              "time": [50,75]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "tmp:1",
+                  "value": 0,
+                  "controls": ["ptr:0","ptr:1"]
+                }
+              ],
+              "time": [75,100]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","scalar"],
+              "op": "check",
+              "note": "读取相邻 CSR 段指针，确定当前头的边区间。",
+              "rows": [
+                {
+                  "read": ["ptr:1","ptr:2"]
+                }
+              ],
+              "time": [0,25]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "acc:0",
+                  "value": 0,
+                  "controls": ["ptr:1","ptr:2"]
+                }
+              ],
+              "time": [25,50]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "tmp:0",
+                  "value": -3.4028234663852886e+38,
+                  "controls": ["ptr:1","ptr:2"]
+                }
+              ],
+              "time": [50,75]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "tmp:1",
+                  "value": 0,
+                  "controls": ["ptr:1","ptr:2"]
+                }
+              ],
+              "time": [75,100]
+            },
+            {
+              "core": 2,
+              "via": ["gm","l2","scalar"],
+              "op": "check",
+              "note": "读取相邻 CSR 段指针，确定当前头的边区间。",
+              "rows": [
+                {
+                  "read": ["ptr:2","ptr:3"]
+                }
+              ],
+              "time": [0,33.333333333333336]
+            },
+            {
+              "core": 2,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "acc:0",
+                  "value": 0,
+                  "controls": ["ptr:2","ptr:3"]
+                }
+              ],
+              "time": [33.333333333333336,66.66666666666667]
+            },
+            {
+              "core": 2,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "tmp:0",
+                  "value": -3.4028234663852886e+38,
+                  "controls": ["ptr:2","ptr:3"]
+                }
+              ],
+              "time": [66.66666666666667,100]
+            }
+          ]
+        },
+        {
+          "name": "求 Max",
+          "code": "Max",
+          "note": "各头只在自己的 CSR 边区间取最大值。",
+          "ms": 3800,
+          "events": [
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "读入边 0 的分数。投影自全头连续 DMA。",
+              "rows": [
+                {
+                  "read": ["logits:0"],
+                  "to": "score:0",
+                  "value": 0
+                }
+              ],
+              "time": [0,25]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "max",
+              "note": "各头并行取本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:0"],
+                  "to": "tmp:0",
+                  "value": 0
+                }
+              ],
+              "time": [25,50]
+            },
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "读入边 1 的分数。投影自全头连续 DMA。",
+              "rows": [
+                {
+                  "read": ["logits:1"],
+                  "to": "score:1",
+                  "value": 0
+                }
+              ],
+              "time": [50,75]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "max",
+              "note": "各头并行取本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:0"],
+                  "to": "tmp:0",
+                  "value": 0
+                }
+              ],
+              "time": [75,100]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "读入边 2 的分数。投影自全头连续 DMA。",
+              "rows": [
+                {
+                  "read": ["logits:2"],
+                  "to": "score:0",
+                  "value": 1
+                }
+              ],
+              "time": [0,25]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "max",
+              "note": "各头并行取本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:0"],
+                  "to": "tmp:0",
+                  "value": 1
+                }
+              ],
+              "time": [25,50]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "读入边 3 的分数。投影自全头连续 DMA。",
+              "rows": [
+                {
+                  "read": ["logits:3"],
+                  "to": "score:1",
+                  "value": 1
+                }
+              ],
+              "time": [50,75]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "max",
+              "note": "各头并行取本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:0"],
+                  "to": "tmp:0",
+                  "value": 1
+                }
+              ],
+              "time": [75,100]
+            }
+          ]
+        },
+        {
+          "name": "求 Exp",
+          "code": "Exp(logits − max)",
+          "note": "减最大值再计算 Exp，防止指数溢出。",
+          "ms": 3800,
+          "events": [
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:0"],
+                  "to": "score:0",
+                  "value": 0
+                }
+              ],
+              "time": [0,25]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:0"],
+                  "to": "score:0",
+                  "value": 1
+                }
+              ],
+              "time": [25,50]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:0"],
+                  "to": "score:1",
+                  "value": 0
+                }
+              ],
+              "time": [50,75]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:1"],
+                  "to": "score:1",
+                  "value": 1
+                }
+              ],
+              "time": [75,100]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:0"],
+                  "to": "score:0",
+                  "value": 0
+                }
+              ],
+              "time": [0,25]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:0"],
+                  "to": "score:0",
+                  "value": 1
+                }
+              ],
+              "time": [25,50]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:0"],
+                  "to": "score:1",
+                  "value": 0
+                }
+              ],
+              "time": [50,75]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:1"],
+                  "to": "score:1",
+                  "value": 1
+                }
+              ],
+              "time": [75,100]
+            }
+          ]
+        },
+        {
+          "name": "求和",
+          "code": "Add",
+          "note": "累加指数，得到 Softmax 分母。",
+          "ms": 3800,
+          "events": [
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "每条边的指数为 1，分母累加 1。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:1"],
+                  "to": "tmp:1",
+                  "value": 1
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "每条边的指数为 1，分母累加 1。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:1"],
+                  "to": "tmp:1",
+                  "value": 2
+                }
+              ],
+              "time": [50,100]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "每条边的指数为 1，分母累加 1。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:1"],
+                  "to": "tmp:1",
+                  "value": 1
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "每条边的指数为 1，分母累加 1。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:1"],
+                  "to": "tmp:1",
+                  "value": 2
+                }
+              ],
+              "time": [50,100]
+            }
+          ]
+        },
+        {
+          "name": "归一化",
+          "code": "Div",
+          "note": "分数指数除以本头的分母。权重只在核内流动。",
+          "ms": 3800,
+          "events": [
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "本段消息按块搬入，图中仅展开所选通道。",
+              "rows": [
+                {
+                  "read": ["messages:0"],
+                  "to": "msg:0",
+                  "value": 2
+                }
+              ],
+              "time": [0,33.333333333333336]
+            },
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "本段消息按块搬入，图中仅展开所选通道。",
+              "rows": [
+                {
+                  "read": ["messages:1"],
+                  "to": "msg:1",
+                  "value": 4
+                }
+              ],
+              "time": [33.333333333333336,66.66666666666667]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "÷",
+              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:1"],
+                  "to": "tmp:2",
+                  "value": 0.5
+                }
+              ],
+              "time": [66.66666666666667,100]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "本段消息按块搬入，图中仅展开所选通道。",
+              "rows": [
+                {
+                  "read": ["messages:2"],
+                  "to": "msg:0",
+                  "value": 6
+                }
+              ],
+              "time": [0,33.333333333333336]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "本段消息按块搬入，图中仅展开所选通道。",
+              "rows": [
+                {
+                  "read": ["messages:3"],
+                  "to": "msg:1",
+                  "value": 10
+                }
+              ],
+              "time": [33.333333333333336,66.66666666666667]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "÷",
+              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:1"],
+                  "to": "tmp:2",
+                  "value": 0.5
+                }
+              ],
+              "time": [66.66666666666667,100]
+            }
+          ]
+        },
+        {
+          "name": "加权累加",
+          "code": "Mul / Muls · Add",
+          "note": "搬入消息后乘以 alpha，逐边累加。",
+          "ms": 3800,
+          "events": [
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "×",
+              "note": "当前边的 alpha 乘以消息值。",
+              "rows": [
+                {
+                  "read": ["tmp:2","msg:0"],
+                  "to": "tmp:3",
+                  "value": 1
+                }
+              ],
+              "time": [0,20]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "将当前边的加权消息加入输出累加器。",
+              "rows": [
+                {
+                  "read": ["acc:0","tmp:3"],
+                  "to": "acc:0",
+                  "value": 1
+                }
+              ],
+              "time": [20,40]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "÷",
+              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:1"],
+                  "to": "tmp:2",
+                  "value": 0.5
+                }
+              ],
+              "time": [40,60]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "×",
+              "note": "当前边的 alpha 乘以消息值。",
+              "rows": [
+                {
+                  "read": ["tmp:2","msg:1"],
+                  "to": "tmp:3",
+                  "value": 2
+                }
+              ],
+              "time": [60,80]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "将当前边的加权消息加入输出累加器。",
+              "rows": [
+                {
+                  "read": ["acc:0","tmp:3"],
+                  "to": "acc:0",
+                  "value": 3
+                }
+              ],
+              "time": [80,100]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "×",
+              "note": "当前边的 alpha 乘以消息值。",
+              "rows": [
+                {
+                  "read": ["tmp:2","msg:0"],
+                  "to": "tmp:3",
+                  "value": 3
+                }
+              ],
+              "time": [0,20]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "将当前边的加权消息加入输出累加器。",
+              "rows": [
+                {
+                  "read": ["acc:0","tmp:3"],
+                  "to": "acc:0",
+                  "value": 3
+                }
+              ],
+              "time": [20,40]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "÷",
+              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:1"],
+                  "to": "tmp:2",
+                  "value": 0.5
+                }
+              ],
+              "time": [40,60]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "×",
+              "note": "当前边的 alpha 乘以消息值。",
+              "rows": [
+                {
+                  "read": ["tmp:2","msg:1"],
+                  "to": "tmp:3",
+                  "value": 5
+                }
+              ],
+              "time": [60,80]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "将当前边的加权消息加入输出累加器。",
+              "rows": [
+                {
+                  "read": ["acc:0","tmp:3"],
+                  "to": "acc:0",
+                  "value": 8
+                }
+              ],
+              "time": [80,100]
+            }
+          ]
+        },
+        {
+          "name": "求对数和",
+          "code": "max + Log(sum)",
+          "note": "空段保留 kLowest。ln 2 约为 0.69，1 + ln 2 约为 1.69。",
+          "ms": 3800,
+          "events": [
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "ln",
+              "note": "自然对数 ln(sum)，ln 2 约为 0.69。",
+              "rows": [
+                {
+                  "read": ["tmp:1"],
+                  "to": "tmp:4",
+                  "value": 0.6931471824645996
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "logsumexp = max + ln(sum)，保留 FP32 值。",
+              "rows": [
+                {
+                  "read": ["tmp:0","tmp:4"],
+                  "to": "tmp:5",
+                  "value": 0.6931471824645996
+                }
+              ],
+              "time": [50,100]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "ln",
+              "note": "自然对数 ln(sum)，ln 2 约为 0.69。",
+              "rows": [
+                {
+                  "read": ["tmp:1"],
+                  "to": "tmp:4",
+                  "value": 0.6931471824645996
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "logsumexp = max + ln(sum)，保留 FP32 值。",
+              "rows": [
+                {
+                  "read": ["tmp:0","tmp:4"],
+                  "to": "tmp:5",
+                  "value": 1.6931471824645996
+                }
+              ],
+              "time": [50,100]
+            }
+          ]
+        },
+        {
+          "name": "写回双输出",
+          "code": "DataCopyPad",
+          "note": "两个输出各写一次，空段写回零与 kLowest。",
+          "ms": 3800,
+          "events": [
+            {
+              "core": 0,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "note": "写回加权和。",
+              "rows": [
+                {
+                  "read": ["acc:0"],
+                  "to": "output:0",
+                  "value": 3
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 0,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "note": "写回对数和。",
+              "rows": [
+                {
+                  "read": ["tmp:5"],
+                  "to": "logsumexp:0",
+                  "value": 0.6931471824645996
+                }
+              ],
+              "time": [50,100]
+            },
+            {
+              "core": 1,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "note": "写回加权和。",
+              "rows": [
+                {
+                  "read": ["acc:0"],
+                  "to": "output:1",
+                  "value": 8
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 1,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "note": "写回对数和。",
+              "rows": [
+                {
+                  "read": ["tmp:5"],
+                  "to": "logsumexp:1",
+                  "value": 1.6931471824645996
+                }
+              ],
+              "time": [50,100]
+            },
+            {
+              "core": 2,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "note": "空段写回 0。",
+              "rows": [
+                {
+                  "read": ["acc:0"],
+                  "to": "output:2",
+                  "value": 0
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 2,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "note": "空段写回 kLowest，即 FP32 最小有限值。",
+              "rows": [
+                {
+                  "read": ["tmp:0"],
+                  "to": "logsumexp:2",
+                  "value": -3.4028234663852886e+38
+                }
+              ],
+              "time": [50,100]
+            }
+          ]
+        }
+      ],
+      "sources": ["op_kernel/arch22/pyg_ascend_segment_softmax_aggregate.cpp · Init / ProcessGrouped / ProcessTask"]
+    },
+    {
+      "label": "多头合批 · 长段分块",
+      "dynamic": true,
+      "primary": "acc",
+      "decimals": 2,
+      "meta": "FP32 · 单头单通道投影",
+      "hint": "投影一个头和通道。显示两位小数，ln 2 ≈ 0.69。空段写回 0 和 kLowest。",
+      "expression": "output = Σ (exp / sum) × messages",
+      "dispatch": {
+        "policy": "forward",
+        "selected": "tiled",
+        "facts": {
+          "n": 3,
+          "h": 8,
+          "c": 512,
+          "width": 4096,
+          "tasks": 24,
+          "maxDegree": 4,
+          "tile": 2
+        },
+        "inputs": [
+          ["边 / 段","6 / 3"],
+          ["头 / 通道","8 / 512"],
+          ["类型","FP32"]
+        ],
+        "resources": [
+          ["可用核",3],
+          ["每核 UB","192 KiB"],
+          ["固定分配","100.38 KiB"]
+        ],
+        "emit": {
+          "blocks": 3,
+          "fields": [
+            ["tasks",24],
+            ["workspace","0 B"]
+          ]
+        },
+        "note": "Host 下发 N × H 个任务。Kernel 依据头数和通道数选路，按每段实际度数决定是否驻留。"
+      },
+      "tensors": [
+        {
+          "id": "output",
+          "name": "output",
+          "color": "gold",
+          "role": "output",
+          "output": true,
+          "detail": "3 × 8 × 512 · FP32",
+          "indices": ["0,0,0","1,0,0","2,0,0"],
+          "coordinates": ["0,0,0","1,0,0","2,0,0"],
+          "offsets": [0,4096,8192],
+          "size": 3
+        },
+        {
+          "id": "logsumexp",
+          "name": "logsumexp",
+          "color": "rose",
+          "role": "output",
+          "output": true,
+          "detail": "3 × 8 · FP32",
+          "indices": ["0,0","1,0","2,0"],
+          "coordinates": ["0,0","1,0","2,0"],
+          "offsets": [0,8,16],
+          "size": 3
+        },
+        {
+          "id": "ptr",
+          "name": "ptr",
+          "color": "slate",
+          "role": "indices",
+          "output": false,
+          "detail": "4 · INT64",
+          "indices": ["0","1","2","3"],
+          "coordinates": ["0","1","2","3"],
+          "offsets": [0,1,2,3],
+          "values": [0,4,6,6],
+          "size": 4
+        },
+        {
+          "id": "logits",
+          "name": "logits",
+          "color": "violet",
+          "role": "input",
+          "output": false,
+          "detail": "6 × 8 · FP32",
+          "indices": ["0,0","1,0","2,0","3,0","4,0","5,0"],
+          "coordinates": ["0,0","1,0","2,0","3,0","4,0","5,0"],
+          "offsets": [0,8,16,24,32,40],
+          "values": [0,0,0,0,1,1],
+          "size": 6
+        },
+        {
+          "id": "messages",
+          "name": "messages",
+          "color": "cyan",
+          "role": "input",
+          "output": false,
+          "detail": "6 × 8 × 512 · FP32",
+          "indices": ["0,0,0","1,0,0","2,0,0","3,0,0","4,0,0","5,0,0"],
+          "coordinates": ["0,0,0","1,0,0","2,0,0","3,0,0","4,0,0","5,0,0"],
+          "offsets": [0,4096,8192,12288,16384,20480],
+          "values": [2,4,0,0,6,10],
+          "size": 6
+        }
+      ],
+      "cores": [
+        {
+          "number": 0,
+          "note": "段 0 · 头 0 · 通道 0 · 4 条边",
+          "banks": [
+            {
+              "id": "score",
+              "caption": "logits",
+              "color": "violet",
+              "size": 4
+            },
+            {
+              "id": "msg",
+              "caption": "messages",
+              "color": "cyan",
+              "size": 4
+            },
+            {
+              "id": "tmp",
+              "caption": "辅助缓冲",
+              "color": "mint",
+              "size": 6,
+              "indices": ["max","sum","α","乘积","ln","lse"]
+            },
+            {
+              "id": "acc",
+              "caption": "输出累加",
+              "color": "gold",
+              "size": 1
+            }
+          ]
+        },
+        {
+          "number": 1,
+          "note": "段 1 · 头 0 · 通道 0 · 2 条边",
+          "banks": [
+            {
+              "id": "score",
+              "caption": "logits",
+              "color": "violet",
+              "size": 2
+            },
+            {
+              "id": "msg",
+              "caption": "messages",
+              "color": "cyan",
+              "size": 2
+            },
+            {
+              "id": "tmp",
+              "caption": "辅助缓冲",
+              "color": "mint",
+              "size": 6,
+              "indices": ["max","sum","α","乘积","ln","lse"]
+            },
+            {
+              "id": "acc",
+              "caption": "输出累加",
+              "color": "gold",
+              "size": 1
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "note": "段 2 · 头 0 · 通道 0 · 空段",
+          "banks": [
+            {
+              "id": "score",
+              "caption": "logits",
+              "color": "violet",
+              "size": 1
+            },
+            {
+              "id": "msg",
+              "caption": "messages",
+              "color": "cyan",
+              "size": 1
+            },
+            {
+              "id": "tmp",
+              "caption": "辅助缓冲",
+              "color": "mint",
+              "size": 6,
+              "indices": ["max","sum","α","乘积","ln","lse"]
+            },
+            {
+              "id": "acc",
+              "caption": "输出累加",
+              "color": "gold",
+              "size": 1
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "name": "分核与切分",
+          "code": "Tiling",
+          "note": "Host 按 N × H 启动，Kernel 按段或逐头轮转。",
+          "ms": 3800,
+          "events": []
+        },
+        {
+          "name": "读取段边界",
+          "code": "GetValue · Duplicate",
+          "note": "相邻指针相等表示空段。清零 acc，最大值初始化为 kLowest。",
+          "ms": 3800,
+          "events": [
+            {
+              "core": 0,
+              "via": ["gm","l2","scalar"],
+              "op": "check",
+              "note": "读取相邻 CSR 段指针，确定当前头的边区间。",
+              "rows": [
+                {
+                  "read": ["ptr:0","ptr:1"]
+                }
+              ],
+              "time": [0,25]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "acc:0",
+                  "value": 0,
+                  "controls": ["ptr:0","ptr:1"]
+                }
+              ],
+              "time": [25,50]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "tmp:0",
+                  "value": -3.4028234663852886e+38,
+                  "controls": ["ptr:0","ptr:1"]
+                }
+              ],
+              "time": [50,75]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "tmp:1",
+                  "value": 0,
+                  "controls": ["ptr:0","ptr:1"]
+                }
+              ],
+              "time": [75,100]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","scalar"],
+              "op": "check",
+              "note": "读取相邻 CSR 段指针，确定当前头的边区间。",
+              "rows": [
+                {
+                  "read": ["ptr:1","ptr:2"]
+                }
+              ],
+              "time": [0,25]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "acc:0",
+                  "value": 0,
+                  "controls": ["ptr:1","ptr:2"]
+                }
+              ],
+              "time": [25,50]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "tmp:0",
+                  "value": -3.4028234663852886e+38,
+                  "controls": ["ptr:1","ptr:2"]
+                }
+              ],
+              "time": [50,75]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "tmp:1",
+                  "value": 0,
+                  "controls": ["ptr:1","ptr:2"]
+                }
+              ],
+              "time": [75,100]
+            },
+            {
+              "core": 2,
+              "via": ["gm","l2","scalar"],
+              "op": "check",
+              "note": "读取相邻 CSR 段指针，确定当前头的边区间。",
+              "rows": [
+                {
+                  "read": ["ptr:2","ptr:3"]
+                }
+              ],
+              "time": [0,33.333333333333336]
+            },
+            {
+              "core": 2,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "acc:0",
+                  "value": 0,
+                  "controls": ["ptr:2","ptr:3"]
+                }
+              ],
+              "time": [33.333333333333336,66.66666666666667]
+            },
+            {
+              "core": 2,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "tmp:0",
+                  "value": -3.4028234663852886e+38,
+                  "controls": ["ptr:2","ptr:3"]
+                }
+              ],
+              "time": [66.66666666666667,100]
+            }
+          ]
+        },
+        {
+          "name": "求 Max",
+          "code": "Max",
+          "note": "各头只在自己的 CSR 边区间取最大值。",
+          "ms": 5120,
+          "events": [
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "读入边 0 的分数。投影自全头连续 DMA。",
+              "rows": [
+                {
+                  "read": ["logits:0"],
+                  "to": "score:0",
+                  "value": 0
+                }
+              ],
+              "time": [0,12.5]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "max",
+              "note": "各头并行取本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:0"],
+                  "to": "tmp:0",
+                  "value": 0
+                }
+              ],
+              "time": [12.5,25]
+            },
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "读入边 1 的分数。投影自全头连续 DMA。",
+              "rows": [
+                {
+                  "read": ["logits:1"],
+                  "to": "score:1",
+                  "value": 0
+                }
+              ],
+              "time": [25,37.5]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "max",
+              "note": "各头并行取本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:0"],
+                  "to": "tmp:0",
+                  "value": 0
+                }
+              ],
+              "time": [37.5,50]
+            },
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "读入边 2 的分数。投影自全头连续 DMA。",
+              "rows": [
+                {
+                  "read": ["logits:2"],
+                  "to": "score:2",
+                  "value": 0
+                }
+              ],
+              "time": [50,62.5]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "max",
+              "note": "各头并行取本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:2","tmp:0"],
+                  "to": "tmp:0",
+                  "value": 0
+                }
+              ],
+              "time": [62.5,75]
+            },
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "读入边 3 的分数。投影自全头连续 DMA。",
+              "rows": [
+                {
+                  "read": ["logits:3"],
+                  "to": "score:3",
+                  "value": 0
+                }
+              ],
+              "time": [75,87.5]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "max",
+              "note": "各头并行取本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:3","tmp:0"],
+                  "to": "tmp:0",
+                  "value": 0
+                }
+              ],
+              "time": [87.5,100]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "读入边 4 的分数。投影自全头连续 DMA。",
+              "rows": [
+                {
+                  "read": ["logits:4"],
+                  "to": "score:0",
+                  "value": 1
+                }
+              ],
+              "time": [0,25]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "max",
+              "note": "各头并行取本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:0"],
+                  "to": "tmp:0",
+                  "value": 1
+                }
+              ],
+              "time": [25,50]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "读入边 5 的分数。投影自全头连续 DMA。",
+              "rows": [
+                {
+                  "read": ["logits:5"],
+                  "to": "score:1",
+                  "value": 1
+                }
+              ],
+              "time": [50,75]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "max",
+              "note": "各头并行取本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:0"],
+                  "to": "tmp:0",
+                  "value": 1
+                }
+              ],
+              "time": [75,100]
+            }
+          ]
+        },
+        {
+          "name": "求 Exp",
+          "code": "Exp(logits − max)",
+          "note": "减最大值再计算 Exp，防止指数溢出。",
+          "ms": 3800,
+          "events": [
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:0"],
+                  "to": "score:0",
+                  "value": 0
+                }
+              ],
+              "time": [0,25]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:0"],
+                  "to": "score:0",
+                  "value": 1
+                }
+              ],
+              "time": [25,50]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:0"],
+                  "to": "score:1",
+                  "value": 0
+                }
+              ],
+              "time": [50,75]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:1"],
+                  "to": "score:1",
+                  "value": 1
+                }
+              ],
+              "time": [75,100]
+            }
+          ]
+        },
+        {
+          "name": "求和",
+          "code": "Add",
+          "note": "累加指数，得到 Softmax 分母。",
+          "ms": 5200,
+          "events": [
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "重读边 0 的分数。投影自全头连续 DMA。",
+              "rows": [
+                {
+                  "read": ["logits:0"],
+                  "to": "score:0",
+                  "value": 0
+                }
+              ],
+              "time": [0,6.25]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:0"],
+                  "to": "score:0",
+                  "value": 0
+                }
+              ],
+              "time": [6.25,12.5]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:0"],
+                  "to": "score:0",
+                  "value": 1
+                }
+              ],
+              "time": [12.5,18.75]
+            },
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "重读边 1 的分数。投影自全头连续 DMA。",
+              "rows": [
+                {
+                  "read": ["logits:1"],
+                  "to": "score:1",
+                  "value": 0
+                }
+              ],
+              "time": [18.75,25]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:0"],
+                  "to": "score:1",
+                  "value": 0
+                }
+              ],
+              "time": [25,31.25]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:1"],
+                  "to": "score:1",
+                  "value": 1
+                }
+              ],
+              "time": [31.25,37.5]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "每条边的指数为 1，分母累加 1。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:1"],
+                  "to": "tmp:1",
+                  "value": 1
+                }
+              ],
+              "time": [37.5,43.75]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "每条边的指数为 1，分母累加 1。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:1"],
+                  "to": "tmp:1",
+                  "value": 2
+                }
+              ],
+              "time": [43.75,50]
+            },
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "重读边 2 的分数。投影自全头连续 DMA。",
+              "rows": [
+                {
+                  "read": ["logits:2"],
+                  "to": "score:2",
+                  "value": 0
+                }
+              ],
+              "time": [50,56.25]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:2","tmp:0"],
+                  "to": "score:2",
+                  "value": 0
+                }
+              ],
+              "time": [56.25,62.5]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:2"],
+                  "to": "score:2",
+                  "value": 1
+                }
+              ],
+              "time": [62.5,68.75]
+            },
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "重读边 3 的分数。投影自全头连续 DMA。",
+              "rows": [
+                {
+                  "read": ["logits:3"],
+                  "to": "score:3",
+                  "value": 0
+                }
+              ],
+              "time": [68.75,75]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:3","tmp:0"],
+                  "to": "score:3",
+                  "value": 0
+                }
+              ],
+              "time": [75,81.25]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:3"],
+                  "to": "score:3",
+                  "value": 1
+                }
+              ],
+              "time": [81.25,87.5]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "每条边的指数为 1，分母累加 1。",
+              "rows": [
+                {
+                  "read": ["score:2","tmp:1"],
+                  "to": "tmp:1",
+                  "value": 3
+                }
+              ],
+              "time": [87.5,93.75]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "每条边的指数为 1，分母累加 1。",
+              "rows": [
+                {
+                  "read": ["score:3","tmp:1"],
+                  "to": "tmp:1",
+                  "value": 4
+                }
+              ],
+              "time": [93.75,100]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "每条边的指数为 1，分母累加 1。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:1"],
+                  "to": "tmp:1",
+                  "value": 1
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "每条边的指数为 1，分母累加 1。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:1"],
+                  "to": "tmp:1",
+                  "value": 2
+                }
+              ],
+              "time": [50,100]
+            }
+          ]
+        },
+        {
+          "name": "归一化",
+          "code": "Div",
+          "note": "分数指数除以本头的分母。权重只在核内流动。",
+          "ms": 5200,
+          "events": [
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "重读边 0 的分数。投影自全头连续 DMA。",
+              "rows": [
+                {
+                  "read": ["logits:0"],
+                  "to": "score:0",
+                  "value": 0
+                }
+              ],
+              "time": [0,11.11111111111111]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:0"],
+                  "to": "score:0",
+                  "value": 0
+                }
+              ],
+              "time": [11.11111111111111,22.22222222222222]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:0"],
+                  "to": "score:0",
+                  "value": 1
+                }
+              ],
+              "time": [22.22222222222222,33.333333333333336]
+            },
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "重读边 1 的分数。投影自全头连续 DMA。",
+              "rows": [
+                {
+                  "read": ["logits:1"],
+                  "to": "score:1",
+                  "value": 0
+                }
+              ],
+              "time": [33.333333333333336,44.44444444444444]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:0"],
+                  "to": "score:1",
+                  "value": 0
+                }
+              ],
+              "time": [44.44444444444444,55.55555555555556]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:1"],
+                  "to": "score:1",
+                  "value": 1
+                }
+              ],
+              "time": [55.55555555555556,66.66666666666667]
+            },
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "本段消息按块搬入，图中仅展开所选通道。",
+              "rows": [
+                {
+                  "read": ["messages:0"],
+                  "to": "msg:0",
+                  "value": 2
+                }
+              ],
+              "time": [66.66666666666667,77.77777777777777]
+            },
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "本段消息按块搬入，图中仅展开所选通道。",
+              "rows": [
+                {
+                  "read": ["messages:1"],
+                  "to": "msg:1",
+                  "value": 4
+                }
+              ],
+              "time": [77.77777777777777,88.88888888888889]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "÷",
+              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:1"],
+                  "to": "tmp:2",
+                  "value": 0.25
+                }
+              ],
+              "time": [88.88888888888889,100]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "本段消息按块搬入，图中仅展开所选通道。",
+              "rows": [
+                {
+                  "read": ["messages:4"],
+                  "to": "msg:0",
+                  "value": 6
+                }
+              ],
+              "time": [0,33.333333333333336]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "本段消息按块搬入，图中仅展开所选通道。",
+              "rows": [
+                {
+                  "read": ["messages:5"],
+                  "to": "msg:1",
+                  "value": 10
+                }
+              ],
+              "time": [33.333333333333336,66.66666666666667]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "÷",
+              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:1"],
+                  "to": "tmp:2",
+                  "value": 0.5
+                }
+              ],
+              "time": [66.66666666666667,100]
+            }
+          ]
+        },
+        {
+          "name": "加权累加",
+          "code": "Mul / Muls · Add",
+          "note": "搬入消息后乘以 alpha，逐边累加。",
+          "ms": 5200,
+          "events": [
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "×",
+              "note": "当前边的 alpha 乘以消息值。",
+              "rows": [
+                {
+                  "read": ["tmp:2","msg:0"],
+                  "to": "tmp:3",
+                  "value": 0.5
+                }
+              ],
+              "time": [0,5.2631578947368425]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "将当前边的加权消息加入输出累加器。",
+              "rows": [
+                {
+                  "read": ["acc:0","tmp:3"],
+                  "to": "acc:0",
+                  "value": 0.5
+                }
+              ],
+              "time": [5.2631578947368425,10.526315789473685]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "÷",
+              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:1"],
+                  "to": "tmp:2",
+                  "value": 0.25
+                }
+              ],
+              "time": [10.526315789473685,15.789473684210526]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "×",
+              "note": "当前边的 alpha 乘以消息值。",
+              "rows": [
+                {
+                  "read": ["tmp:2","msg:1"],
+                  "to": "tmp:3",
+                  "value": 1
+                }
+              ],
+              "time": [15.789473684210526,21.05263157894737]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "将当前边的加权消息加入输出累加器。",
+              "rows": [
+                {
+                  "read": ["acc:0","tmp:3"],
+                  "to": "acc:0",
+                  "value": 1.5
+                }
+              ],
+              "time": [21.05263157894737,26.31578947368421]
+            },
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "重读边 2 的分数。投影自全头连续 DMA。",
+              "rows": [
+                {
+                  "read": ["logits:2"],
+                  "to": "score:2",
+                  "value": 0
+                }
+              ],
+              "time": [26.31578947368421,31.57894736842105]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:2","tmp:0"],
+                  "to": "score:2",
+                  "value": 0
+                }
+              ],
+              "time": [31.57894736842105,36.8421052631579]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:2"],
+                  "to": "score:2",
+                  "value": 1
+                }
+              ],
+              "time": [36.8421052631579,42.10526315789474]
+            },
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "重读边 3 的分数。投影自全头连续 DMA。",
+              "rows": [
+                {
+                  "read": ["logits:3"],
+                  "to": "score:3",
+                  "value": 0
+                }
+              ],
+              "time": [42.10526315789474,47.36842105263158]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:3","tmp:0"],
+                  "to": "score:3",
+                  "value": 0
+                }
+              ],
+              "time": [47.36842105263158,52.63157894736842]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:3"],
+                  "to": "score:3",
+                  "value": 1
+                }
+              ],
+              "time": [52.63157894736842,57.89473684210526]
+            },
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "本段消息按块搬入，图中仅展开所选通道。",
+              "rows": [
+                {
+                  "read": ["messages:2"],
+                  "to": "msg:2",
+                  "value": 0
+                }
+              ],
+              "time": [57.89473684210526,63.1578947368421]
+            },
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "本段消息按块搬入，图中仅展开所选通道。",
+              "rows": [
+                {
+                  "read": ["messages:3"],
+                  "to": "msg:3",
+                  "value": 0
+                }
+              ],
+              "time": [63.1578947368421,68.42105263157895]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "÷",
+              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "rows": [
+                {
+                  "read": ["score:2","tmp:1"],
+                  "to": "tmp:2",
+                  "value": 0.25
+                }
+              ],
+              "time": [68.42105263157895,73.6842105263158]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "×",
+              "note": "当前边的 alpha 乘以消息值。",
+              "rows": [
+                {
+                  "read": ["tmp:2","msg:2"],
+                  "to": "tmp:3",
+                  "value": 0
+                }
+              ],
+              "time": [73.6842105263158,78.94736842105263]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "将当前边的加权消息加入输出累加器。",
+              "rows": [
+                {
+                  "read": ["acc:0","tmp:3"],
+                  "to": "acc:0",
+                  "value": 1.5
+                }
+              ],
+              "time": [78.94736842105263,84.21052631578948]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "÷",
+              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "rows": [
+                {
+                  "read": ["score:3","tmp:1"],
+                  "to": "tmp:2",
+                  "value": 0.25
+                }
+              ],
+              "time": [84.21052631578948,89.47368421052632]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "×",
+              "note": "当前边的 alpha 乘以消息值。",
+              "rows": [
+                {
+                  "read": ["tmp:2","msg:3"],
+                  "to": "tmp:3",
+                  "value": 0
+                }
+              ],
+              "time": [89.47368421052632,94.73684210526316]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "将当前边的加权消息加入输出累加器。",
+              "rows": [
+                {
+                  "read": ["acc:0","tmp:3"],
+                  "to": "acc:0",
+                  "value": 1.5
+                }
+              ],
+              "time": [94.73684210526316,100]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "×",
+              "note": "当前边的 alpha 乘以消息值。",
+              "rows": [
+                {
+                  "read": ["tmp:2","msg:0"],
+                  "to": "tmp:3",
+                  "value": 3
+                }
+              ],
+              "time": [0,20]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "将当前边的加权消息加入输出累加器。",
+              "rows": [
+                {
+                  "read": ["acc:0","tmp:3"],
+                  "to": "acc:0",
+                  "value": 3
+                }
+              ],
+              "time": [20,40]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "÷",
+              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:1"],
+                  "to": "tmp:2",
+                  "value": 0.5
+                }
+              ],
+              "time": [40,60]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "×",
+              "note": "当前边的 alpha 乘以消息值。",
+              "rows": [
+                {
+                  "read": ["tmp:2","msg:1"],
+                  "to": "tmp:3",
+                  "value": 5
+                }
+              ],
+              "time": [60,80]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "将当前边的加权消息加入输出累加器。",
+              "rows": [
+                {
+                  "read": ["acc:0","tmp:3"],
+                  "to": "acc:0",
+                  "value": 8
+                }
+              ],
+              "time": [80,100]
+            }
+          ]
+        },
+        {
+          "name": "求对数和",
+          "code": "max + Log(sum)",
+          "note": "空段保留 kLowest。ln 2 约为 0.69，1 + ln 2 约为 1.69。",
+          "ms": 3800,
+          "events": [
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "ln",
+              "note": "自然对数 ln(sum)，ln 2 约为 0.69。",
+              "rows": [
+                {
+                  "read": ["tmp:1"],
+                  "to": "tmp:4",
+                  "value": 1.3862943649291992
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "logsumexp = max + ln(sum)，保留 FP32 值。",
+              "rows": [
+                {
+                  "read": ["tmp:0","tmp:4"],
+                  "to": "tmp:5",
+                  "value": 1.3862943649291992
+                }
+              ],
+              "time": [50,100]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "ln",
+              "note": "自然对数 ln(sum)，ln 2 约为 0.69。",
+              "rows": [
+                {
+                  "read": ["tmp:1"],
+                  "to": "tmp:4",
+                  "value": 0.6931471824645996
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "logsumexp = max + ln(sum)，保留 FP32 值。",
+              "rows": [
+                {
+                  "read": ["tmp:0","tmp:4"],
+                  "to": "tmp:5",
+                  "value": 1.6931471824645996
+                }
+              ],
+              "time": [50,100]
+            }
+          ]
+        },
+        {
+          "name": "写回双输出",
+          "code": "DataCopyPad",
+          "note": "两个输出各写一次，空段写回零与 kLowest。",
+          "ms": 3800,
+          "events": [
+            {
+              "core": 0,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "note": "写回加权和。",
+              "rows": [
+                {
+                  "read": ["acc:0"],
+                  "to": "output:0",
+                  "value": 1.5
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 0,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "note": "写回对数和。",
+              "rows": [
+                {
+                  "read": ["tmp:5"],
+                  "to": "logsumexp:0",
+                  "value": 1.3862943649291992
+                }
+              ],
+              "time": [50,100]
+            },
+            {
+              "core": 1,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "note": "写回加权和。",
+              "rows": [
+                {
+                  "read": ["acc:0"],
+                  "to": "output:1",
+                  "value": 8
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 1,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "note": "写回对数和。",
+              "rows": [
+                {
+                  "read": ["tmp:5"],
+                  "to": "logsumexp:1",
+                  "value": 1.6931471824645996
+                }
+              ],
+              "time": [50,100]
+            },
+            {
+              "core": 2,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "note": "空段写回 0。",
+              "rows": [
+                {
+                  "read": ["acc:0"],
+                  "to": "output:2",
+                  "value": 0
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 2,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "note": "空段写回 kLowest，即 FP32 最小有限值。",
+              "rows": [
+                {
+                  "read": ["tmp:0"],
+                  "to": "logsumexp:2",
+                  "value": -3.4028234663852886e+38
+                }
+              ],
+              "time": [50,100]
+            }
+          ]
+        }
+      ],
+      "sources": ["op_kernel/arch22/pyg_ascend_segment_softmax_aggregate.cpp · Init / ProcessGrouped / ProcessTask"]
+    },
+    {
+      "label": "逐头通用",
+      "dynamic": true,
+      "primary": "acc",
+      "decimals": 2,
+      "meta": "FP32 · 单头单通道投影",
+      "hint": "投影一个头和通道。显示两位小数，ln 2 ≈ 0.69。空段写回 0 和 kLowest。",
+      "expression": "output = Σ (exp / sum) × messages",
+      "dispatch": {
+        "policy": "forward",
+        "selected": "task",
+        "facts": {
+          "n": 3,
+          "h": 1,
+          "c": 1,
+          "width": 1,
+          "tasks": 3,
+          "maxDegree": 2,
+          "tile": 32
+        },
+        "inputs": [
+          ["边 / 段","4 / 3"],
+          ["头 / 通道","1 / 1"],
+          ["类型","FP32"]
+        ],
+        "resources": [
+          ["可用核",3],
+          ["每核 UB","192 KiB"],
+          ["固定分配","100.38 KiB"]
+        ],
+        "emit": {
+          "blocks": 3,
+          "fields": [
+            ["tasks",3],
+            ["workspace","0 B"]
+          ]
+        },
+        "note": "Host 下发 N × H 个任务。Kernel 依据头数和通道数选路，按每段实际度数决定是否驻留。"
+      },
+      "tensors": [
+        {
+          "id": "output",
+          "name": "output",
+          "color": "gold",
+          "role": "output",
+          "output": true,
+          "detail": "3 × 1 × 1 · FP32",
+          "indices": ["0,0,0","1,0,0","2,0,0"],
+          "coordinates": ["0,0,0","1,0,0","2,0,0"],
+          "offsets": [0,1,2],
+          "size": 3
+        },
+        {
+          "id": "logsumexp",
+          "name": "logsumexp",
+          "color": "rose",
+          "role": "output",
+          "output": true,
+          "detail": "3 × 1 · FP32",
+          "indices": ["0,0","1,0","2,0"],
+          "coordinates": ["0,0","1,0","2,0"],
+          "offsets": [0,1,2],
+          "size": 3
+        },
+        {
+          "id": "ptr",
+          "name": "ptr",
+          "color": "slate",
+          "role": "indices",
+          "output": false,
+          "detail": "4 · INT64",
+          "indices": ["0","1","2","3"],
+          "coordinates": ["0","1","2","3"],
+          "offsets": [0,1,2,3],
+          "values": [0,2,4,4],
+          "size": 4
+        },
+        {
+          "id": "logits",
+          "name": "logits",
+          "color": "violet",
+          "role": "input",
+          "output": false,
+          "detail": "4 × 1 · FP32",
+          "indices": ["0,0","1,0","2,0","3,0"],
+          "coordinates": ["0,0","1,0","2,0","3,0"],
+          "offsets": [0,1,2,3],
+          "values": [0,0,1,1],
+          "size": 4
+        },
+        {
+          "id": "messages",
+          "name": "messages",
+          "color": "cyan",
+          "role": "input",
+          "output": false,
+          "detail": "4 × 1 × 1 · FP32",
+          "indices": ["0,0,0","1,0,0","2,0,0","3,0,0"],
+          "coordinates": ["0,0,0","1,0,0","2,0,0","3,0,0"],
+          "offsets": [0,1,2,3],
+          "values": [2,4,6,10],
+          "size": 4
+        }
+      ],
+      "cores": [
+        {
+          "number": 0,
+          "note": "段 0 · 头 0 · 通道 0 · 2 条边",
+          "banks": [
+            {
+              "id": "score",
+              "caption": "logits",
+              "color": "violet",
+              "size": 2
+            },
+            {
+              "id": "msg",
+              "caption": "messages",
+              "color": "cyan",
+              "size": 2
+            },
+            {
+              "id": "tmp",
+              "caption": "辅助缓冲",
+              "color": "mint",
+              "size": 6,
+              "indices": ["max","sum","α","乘积","ln","lse"]
+            },
+            {
+              "id": "acc",
+              "caption": "输出累加",
+              "color": "gold",
+              "size": 1
+            }
+          ]
+        },
+        {
+          "number": 1,
+          "note": "段 1 · 头 0 · 通道 0 · 2 条边",
+          "banks": [
+            {
+              "id": "score",
+              "caption": "logits",
+              "color": "violet",
+              "size": 2
+            },
+            {
+              "id": "msg",
+              "caption": "messages",
+              "color": "cyan",
+              "size": 2
+            },
+            {
+              "id": "tmp",
+              "caption": "辅助缓冲",
+              "color": "mint",
+              "size": 6,
+              "indices": ["max","sum","α","乘积","ln","lse"]
+            },
+            {
+              "id": "acc",
+              "caption": "输出累加",
+              "color": "gold",
+              "size": 1
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "note": "段 2 · 头 0 · 通道 0 · 空段",
+          "banks": [
+            {
+              "id": "score",
+              "caption": "logits",
+              "color": "violet",
+              "size": 1
+            },
+            {
+              "id": "msg",
+              "caption": "messages",
+              "color": "cyan",
+              "size": 1
+            },
+            {
+              "id": "tmp",
+              "caption": "辅助缓冲",
+              "color": "mint",
+              "size": 6,
+              "indices": ["max","sum","α","乘积","ln","lse"]
+            },
+            {
+              "id": "acc",
+              "caption": "输出累加",
+              "color": "gold",
+              "size": 1
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "name": "分核与切分",
+          "code": "Tiling",
+          "note": "Host 按 N × H 启动，Kernel 按段或逐头轮转。",
+          "ms": 3800,
+          "events": []
+        },
+        {
+          "name": "读取段边界",
+          "code": "GetValue · Duplicate",
+          "note": "相邻指针相等表示空段。清零 acc，最大值初始化为 kLowest。",
+          "ms": 3800,
+          "events": [
+            {
+              "core": 0,
+              "via": ["gm","l2","scalar"],
+              "op": "check",
+              "note": "读取相邻 CSR 段指针，确定当前头的边区间。",
+              "rows": [
+                {
+                  "read": ["ptr:0","ptr:1"]
+                }
+              ],
+              "time": [0,25]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "acc:0",
+                  "value": 0,
+                  "controls": ["ptr:0","ptr:1"]
+                }
+              ],
+              "time": [25,50]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "tmp:0",
+                  "value": -3.4028234663852886e+38,
+                  "controls": ["ptr:0","ptr:1"]
+                }
+              ],
+              "time": [50,75]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "tmp:1",
+                  "value": 0,
+                  "controls": ["ptr:0","ptr:1"]
+                }
+              ],
+              "time": [75,100]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","scalar"],
+              "op": "check",
+              "note": "读取相邻 CSR 段指针，确定当前头的边区间。",
+              "rows": [
+                {
+                  "read": ["ptr:1","ptr:2"]
+                }
+              ],
+              "time": [0,25]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "acc:0",
+                  "value": 0,
+                  "controls": ["ptr:1","ptr:2"]
+                }
+              ],
+              "time": [25,50]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "tmp:0",
+                  "value": -3.4028234663852886e+38,
+                  "controls": ["ptr:1","ptr:2"]
+                }
+              ],
+              "time": [50,75]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "tmp:1",
+                  "value": 0,
+                  "controls": ["ptr:1","ptr:2"]
+                }
+              ],
+              "time": [75,100]
+            },
+            {
+              "core": 2,
+              "via": ["gm","l2","scalar"],
+              "op": "check",
+              "note": "读取相邻 CSR 段指针，确定当前头的边区间。",
+              "rows": [
+                {
+                  "read": ["ptr:2","ptr:3"]
+                }
+              ],
+              "time": [0,33.333333333333336]
+            },
+            {
+              "core": 2,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "acc:0",
+                  "value": 0,
+                  "controls": ["ptr:2","ptr:3"]
+                }
+              ],
+              "time": [33.333333333333336,66.66666666666667]
+            },
+            {
+              "core": 2,
+              "via": ["ub","vector","ub"],
+              "op": "fill",
+              "note": "核内初始化，空段也必须生成两个输出。",
+              "rows": [
+                {
+                  "read": [],
+                  "to": "tmp:0",
+                  "value": -3.4028234663852886e+38,
+                  "controls": ["ptr:2","ptr:3"]
+                }
+              ],
+              "time": [66.66666666666667,100]
+            }
+          ]
+        },
+        {
+          "name": "求 Max",
+          "code": "Max",
+          "note": "各头只在自己的 CSR 边区间取最大值。",
+          "ms": 3800,
+          "events": [
+            {
+              "core": 0,
+              "via": ["gm","l2","scalar"],
+              "op": "max",
+              "note": "Scalar 按头逐点取最大值。",
+              "rows": [
+                {
+                  "read": ["logits:0","tmp:0"],
+                  "to": "tmp:0",
+                  "value": 0
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 0,
+              "via": ["gm","l2","scalar"],
+              "op": "max",
+              "note": "Scalar 按头逐点取最大值。",
+              "rows": [
+                {
+                  "read": ["logits:1","tmp:0"],
+                  "to": "tmp:0",
+                  "value": 0
+                }
+              ],
+              "time": [50,100]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","scalar"],
+              "op": "max",
+              "note": "Scalar 按头逐点取最大值。",
+              "rows": [
+                {
+                  "read": ["logits:2","tmp:0"],
+                  "to": "tmp:0",
+                  "value": 1
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","scalar"],
+              "op": "max",
+              "note": "Scalar 按头逐点取最大值。",
+              "rows": [
+                {
+                  "read": ["logits:3","tmp:0"],
+                  "to": "tmp:0",
+                  "value": 1
+                }
+              ],
+              "time": [50,100]
+            }
+          ]
+        },
+        {
+          "name": "求 Exp",
+          "code": "Exp(logits − max)",
+          "note": "减最大值再计算 Exp，防止指数溢出。",
+          "ms": 3840,
+          "events": [
+            {
+              "core": 0,
+              "via": ["gm","l2","scalar"],
+              "op": "copy",
+              "note": "重读边 0 的分数。Scalar 逐点读取。",
+              "rows": [
+                {
+                  "read": ["logits:0"],
+                  "to": "score:0",
+                  "value": 0
+                }
+              ],
+              "time": [0,16.666666666666668]
+            },
+            {
+              "core": 0,
+              "via": ["ub","scalar","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:0"],
+                  "to": "score:0",
+                  "value": 0
+                }
+              ],
+              "time": [16.666666666666668,33.333333333333336]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:0"],
+                  "to": "score:0",
+                  "value": 1
+                }
+              ],
+              "time": [33.333333333333336,50]
+            },
+            {
+              "core": 0,
+              "via": ["gm","l2","scalar"],
+              "op": "copy",
+              "note": "重读边 1 的分数。Scalar 逐点读取。",
+              "rows": [
+                {
+                  "read": ["logits:1"],
+                  "to": "score:1",
+                  "value": 0
+                }
+              ],
+              "time": [50,66.66666666666667]
+            },
+            {
+              "core": 0,
+              "via": ["ub","scalar","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:0"],
+                  "to": "score:1",
+                  "value": 0
+                }
+              ],
+              "time": [66.66666666666667,83.33333333333333]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:1"],
+                  "to": "score:1",
+                  "value": 1
+                }
+              ],
+              "time": [83.33333333333333,100]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","scalar"],
+              "op": "copy",
+              "note": "重读边 2 的分数。Scalar 逐点读取。",
+              "rows": [
+                {
+                  "read": ["logits:2"],
+                  "to": "score:0",
+                  "value": 1
+                }
+              ],
+              "time": [0,16.666666666666668]
+            },
+            {
+              "core": 1,
+              "via": ["ub","scalar","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:0"],
+                  "to": "score:0",
+                  "value": 0
+                }
+              ],
+              "time": [16.666666666666668,33.333333333333336]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:0"],
+                  "to": "score:0",
+                  "value": 1
+                }
+              ],
+              "time": [33.333333333333336,50]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","scalar"],
+              "op": "copy",
+              "note": "重读边 3 的分数。Scalar 逐点读取。",
+              "rows": [
+                {
+                  "read": ["logits:3"],
+                  "to": "score:1",
+                  "value": 1
+                }
+              ],
+              "time": [50,66.66666666666667]
+            },
+            {
+              "core": 1,
+              "via": ["ub","scalar","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:0"],
+                  "to": "score:1",
+                  "value": 0
+                }
+              ],
+              "time": [66.66666666666667,83.33333333333333]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:1"],
+                  "to": "score:1",
+                  "value": 1
+                }
+              ],
+              "time": [83.33333333333333,100]
+            }
+          ]
+        },
+        {
+          "name": "求和",
+          "code": "Add",
+          "note": "累加指数，得到 Softmax 分母。",
+          "ms": 3800,
+          "events": [
+            {
+              "core": 0,
+              "via": ["ub","scalar","ub"],
+              "op": "+",
+              "note": "每条边的指数为 1，分母累加 1。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:1"],
+                  "to": "tmp:1",
+                  "value": 1
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 0,
+              "via": ["ub","scalar","ub"],
+              "op": "+",
+              "note": "每条边的指数为 1，分母累加 1。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:1"],
+                  "to": "tmp:1",
+                  "value": 2
+                }
+              ],
+              "time": [50,100]
+            },
+            {
+              "core": 1,
+              "via": ["ub","scalar","ub"],
+              "op": "+",
+              "note": "每条边的指数为 1，分母累加 1。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:1"],
+                  "to": "tmp:1",
+                  "value": 1
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 1,
+              "via": ["ub","scalar","ub"],
+              "op": "+",
+              "note": "每条边的指数为 1，分母累加 1。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:1"],
+                  "to": "tmp:1",
+                  "value": 2
+                }
+              ],
+              "time": [50,100]
+            }
+          ]
+        },
+        {
+          "name": "归一化",
+          "code": "Div",
+          "note": "分数指数除以本头的分母。权重只在核内流动。",
+          "ms": 4480,
+          "events": [
+            {
+              "core": 0,
+              "via": ["gm","l2","scalar"],
+              "op": "copy",
+              "note": "重读边 0 的分数。Scalar 逐点读取。",
+              "rows": [
+                {
+                  "read": ["logits:0"],
+                  "to": "score:0",
+                  "value": 0
+                }
+              ],
+              "time": [0,14.285714285714286]
+            },
+            {
+              "core": 0,
+              "via": ["ub","scalar","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:0"],
+                  "to": "score:0",
+                  "value": 0
+                }
+              ],
+              "time": [14.285714285714286,28.571428571428573]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:0"],
+                  "to": "score:0",
+                  "value": 1
+                }
+              ],
+              "time": [28.571428571428573,42.857142857142854]
+            },
+            {
+              "core": 0,
+              "via": ["gm","l2","scalar"],
+              "op": "copy",
+              "note": "重读边 1 的分数。Scalar 逐点读取。",
+              "rows": [
+                {
+                  "read": ["logits:1"],
+                  "to": "score:1",
+                  "value": 0
+                }
+              ],
+              "time": [42.857142857142854,57.142857142857146]
+            },
+            {
+              "core": 0,
+              "via": ["ub","scalar","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:0"],
+                  "to": "score:1",
+                  "value": 0
+                }
+              ],
+              "time": [57.142857142857146,71.42857142857143]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:1"],
+                  "to": "score:1",
+                  "value": 1
+                }
+              ],
+              "time": [71.42857142857143,85.71428571428571]
+            },
+            {
+              "core": 0,
+              "via": ["ub","scalar","ub"],
+              "op": "÷",
+              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:1"],
+                  "to": "tmp:2",
+                  "value": 0.5
+                }
+              ],
+              "time": [85.71428571428571,100]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","scalar"],
+              "op": "copy",
+              "note": "重读边 2 的分数。Scalar 逐点读取。",
+              "rows": [
+                {
+                  "read": ["logits:2"],
+                  "to": "score:0",
+                  "value": 1
+                }
+              ],
+              "time": [0,14.285714285714286]
+            },
+            {
+              "core": 1,
+              "via": ["ub","scalar","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:0"],
+                  "to": "score:0",
+                  "value": 0
+                }
+              ],
+              "time": [14.285714285714286,28.571428571428573]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:0"],
+                  "to": "score:0",
+                  "value": 1
+                }
+              ],
+              "time": [28.571428571428573,42.857142857142854]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","scalar"],
+              "op": "copy",
+              "note": "重读边 3 的分数。Scalar 逐点读取。",
+              "rows": [
+                {
+                  "read": ["logits:3"],
+                  "to": "score:1",
+                  "value": 1
+                }
+              ],
+              "time": [42.857142857142854,57.142857142857146]
+            },
+            {
+              "core": 1,
+              "via": ["ub","scalar","ub"],
+              "op": "−",
+              "note": "逐头减去本段最大值。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:0"],
+                  "to": "score:1",
+                  "value": 0
+                }
+              ],
+              "time": [57.142857142857146,71.42857142857143]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "exp",
+              "note": "Exp(logits − max)，原位覆盖分数槽。",
+              "rows": [
+                {
+                  "read": ["score:1"],
+                  "to": "score:1",
+                  "value": 1
+                }
+              ],
+              "time": [71.42857142857143,85.71428571428571]
+            },
+            {
+              "core": 1,
+              "via": ["ub","scalar","ub"],
+              "op": "÷",
+              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "rows": [
+                {
+                  "read": ["score:0","tmp:1"],
+                  "to": "tmp:2",
+                  "value": 0.5
+                }
+              ],
+              "time": [85.71428571428571,100]
+            }
+          ]
+        },
+        {
+          "name": "加权累加",
+          "code": "Mul / Muls · Add",
+          "note": "搬入消息后乘以 alpha，逐边累加。",
+          "ms": 4480,
+          "events": [
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "本头按边搬入 C 个通道，补零到 Align8(C)。",
+              "rows": [
+                {
+                  "read": ["messages:0"],
+                  "to": "msg:0",
+                  "value": 2
+                }
+              ],
+              "time": [0,14.285714285714286]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "×",
+              "note": "当前边的 alpha 乘以消息值。",
+              "rows": [
+                {
+                  "read": ["tmp:2","msg:0"],
+                  "to": "tmp:3",
+                  "value": 1
+                }
+              ],
+              "time": [14.285714285714286,28.571428571428573]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "将当前边的加权消息加入输出累加器。",
+              "rows": [
+                {
+                  "read": ["acc:0","tmp:3"],
+                  "to": "acc:0",
+                  "value": 1
+                }
+              ],
+              "time": [28.571428571428573,42.857142857142854]
+            },
+            {
+              "core": 0,
+              "via": ["ub","scalar","ub"],
+              "op": "÷",
+              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:1"],
+                  "to": "tmp:2",
+                  "value": 0.5
+                }
+              ],
+              "time": [42.857142857142854,57.142857142857146]
+            },
+            {
+              "core": 0,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "本头按边搬入 C 个通道，补零到 Align8(C)。",
+              "rows": [
+                {
+                  "read": ["messages:1"],
+                  "to": "msg:1",
+                  "value": 4
+                }
+              ],
+              "time": [57.142857142857146,71.42857142857143]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "×",
+              "note": "当前边的 alpha 乘以消息值。",
+              "rows": [
+                {
+                  "read": ["tmp:2","msg:1"],
+                  "to": "tmp:3",
+                  "value": 2
+                }
+              ],
+              "time": [71.42857142857143,85.71428571428571]
+            },
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "将当前边的加权消息加入输出累加器。",
+              "rows": [
+                {
+                  "read": ["acc:0","tmp:3"],
+                  "to": "acc:0",
+                  "value": 3
+                }
+              ],
+              "time": [85.71428571428571,100]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "本头按边搬入 C 个通道，补零到 Align8(C)。",
+              "rows": [
+                {
+                  "read": ["messages:2"],
+                  "to": "msg:0",
+                  "value": 6
+                }
+              ],
+              "time": [0,14.285714285714286]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "×",
+              "note": "当前边的 alpha 乘以消息值。",
+              "rows": [
+                {
+                  "read": ["tmp:2","msg:0"],
+                  "to": "tmp:3",
+                  "value": 3
+                }
+              ],
+              "time": [14.285714285714286,28.571428571428573]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "将当前边的加权消息加入输出累加器。",
+              "rows": [
+                {
+                  "read": ["acc:0","tmp:3"],
+                  "to": "acc:0",
+                  "value": 3
+                }
+              ],
+              "time": [28.571428571428573,42.857142857142854]
+            },
+            {
+              "core": 1,
+              "via": ["ub","scalar","ub"],
+              "op": "÷",
+              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "rows": [
+                {
+                  "read": ["score:1","tmp:1"],
+                  "to": "tmp:2",
+                  "value": 0.5
+                }
+              ],
+              "time": [42.857142857142854,57.142857142857146]
+            },
+            {
+              "core": 1,
+              "via": ["gm","l2","mte2","ub"],
+              "op": "copy",
+              "note": "本头按边搬入 C 个通道，补零到 Align8(C)。",
+              "rows": [
+                {
+                  "read": ["messages:3"],
+                  "to": "msg:1",
+                  "value": 10
+                }
+              ],
+              "time": [57.142857142857146,71.42857142857143]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "×",
+              "note": "当前边的 alpha 乘以消息值。",
+              "rows": [
+                {
+                  "read": ["tmp:2","msg:1"],
+                  "to": "tmp:3",
+                  "value": 5
+                }
+              ],
+              "time": [71.42857142857143,85.71428571428571]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "+",
+              "note": "将当前边的加权消息加入输出累加器。",
+              "rows": [
+                {
+                  "read": ["acc:0","tmp:3"],
+                  "to": "acc:0",
+                  "value": 8
+                }
+              ],
+              "time": [85.71428571428571,100]
+            }
+          ]
+        },
+        {
+          "name": "求对数和",
+          "code": "max + Log(sum)",
+          "note": "空段保留 kLowest。ln 2 约为 0.69，1 + ln 2 约为 1.69。",
+          "ms": 3800,
+          "events": [
+            {
+              "core": 0,
+              "via": ["ub","vector","ub"],
+              "op": "ln",
+              "note": "自然对数 ln(sum)，ln 2 约为 0.69。",
+              "rows": [
+                {
+                  "read": ["tmp:1"],
+                  "to": "tmp:4",
+                  "value": 0.6931471824645996
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 0,
+              "via": ["ub","scalar","ub"],
+              "op": "+",
+              "note": "logsumexp = max + ln(sum)，保留 FP32 值。",
+              "rows": [
+                {
+                  "read": ["tmp:0","tmp:4"],
+                  "to": "tmp:5",
+                  "value": 0.6931471824645996
+                }
+              ],
+              "time": [50,100]
+            },
+            {
+              "core": 1,
+              "via": ["ub","vector","ub"],
+              "op": "ln",
+              "note": "自然对数 ln(sum)，ln 2 约为 0.69。",
+              "rows": [
+                {
+                  "read": ["tmp:1"],
+                  "to": "tmp:4",
+                  "value": 0.6931471824645996
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 1,
+              "via": ["ub","scalar","ub"],
+              "op": "+",
+              "note": "logsumexp = max + ln(sum)，保留 FP32 值。",
+              "rows": [
+                {
+                  "read": ["tmp:0","tmp:4"],
+                  "to": "tmp:5",
+                  "value": 1.6931471824645996
+                }
+              ],
+              "time": [50,100]
+            }
+          ]
+        },
+        {
+          "name": "写回双输出",
+          "code": "DataCopyPad",
+          "note": "两个输出各写一次，空段写回零与 kLowest。",
+          "ms": 3800,
+          "events": [
+            {
+              "core": 0,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "note": "写回对数和。",
+              "rows": [
+                {
+                  "read": ["tmp:5"],
+                  "to": "logsumexp:0",
+                  "value": 0.6931471824645996
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 0,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "note": "写回加权和。",
+              "rows": [
+                {
+                  "read": ["acc:0"],
+                  "to": "output:0",
+                  "value": 3
+                }
+              ],
+              "time": [50,100]
+            },
+            {
+              "core": 1,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "note": "写回对数和。",
+              "rows": [
+                {
+                  "read": ["tmp:5"],
+                  "to": "logsumexp:1",
+                  "value": 1.6931471824645996
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 1,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "note": "写回加权和。",
+              "rows": [
+                {
+                  "read": ["acc:0"],
+                  "to": "output:1",
+                  "value": 8
+                }
+              ],
+              "time": [50,100]
+            },
+            {
+              "core": 2,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "note": "空段写回 kLowest，即 FP32 最小有限值。",
+              "rows": [
+                {
+                  "read": ["tmp:0"],
+                  "to": "logsumexp:2",
+                  "value": -3.4028234663852886e+38
+                }
+              ],
+              "time": [0,50]
+            },
+            {
+              "core": 2,
+              "via": ["ub","mte3","l2","gm"],
+              "op": "copy",
+              "note": "空段写回 0。",
+              "rows": [
+                {
+                  "read": ["acc:0"],
+                  "to": "output:2",
+                  "value": 0
+                }
+              ],
+              "time": [50,100]
+            }
+          ]
+        }
+      ],
+      "sources": ["op_kernel/arch22/pyg_ascend_segment_softmax_aggregate.cpp · Init / ProcessGrouped / ProcessTask"]
+    }
+  ]
+}

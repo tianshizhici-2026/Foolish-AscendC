@@ -43,6 +43,7 @@ function resident(plan,lane,arrived) {
 // A physical slot can receive a different tensor in a later loop. Keep
 // the load's logical port for labels and the slot key for capacity/lifetime.
 export function bufferGroups(plan,final) {
+  if (plan.program.groups) return plan.program.groups.map(g=>({...g}))
   const {program,loop,r}=plan
   const {ops,ports,aux,auxPurpose}=program
   const groups=[]
@@ -89,6 +90,7 @@ export function bufferGroups(plan,final) {
 export function bufferSnapshot(plan,lane,overview,time) {
   const {task,op,item,section,block}=lane
   const {loop,program}=plan
+  if (plan.program.groups) return declaredSnapshot(plan,lane,overview,time)
   const final=section==='finish'
   const local=loop.merge && !final
   const arrived=op && time===lane.end
@@ -121,4 +123,36 @@ export function bufferSnapshot(plan,lane,overview,time) {
     section==='leave' || section==='after'?'本轮输入已处理完':written?'本块已写回':''
   const feed={ref:note?null:tile,note}
   return {slots,result,feed}
+}
+
+// Replay at most one copy of each declared action preceding the cursor.
+// Persistent slots survive tile changes. Streaming slots follow the last
+// load, including an in-place overwrite during a later pass.
+function declaredSnapshot(plan,lane,overview,time) {
+  const {program}=plan,{op,task,block}=lane
+  const slots=new Map()
+  const arrived=time===lane.end,written=!!op?.commit && arrived
+  const draining=!!op?.commit && !arrived
+  if (op && !written && !overview) {
+    for (const action of program.sequence) {
+      if (!task.degree && action.pass && !action.commit) continue
+      if (action.when==='stream' && task.resident || action.when==='resident' && !task.resident) continue
+      const current=op.index===action.index
+      if (current && !arrived) break
+      for (const key of action.fills??[]) {
+        const group=program.groups.find(b=>b.key===key)
+        const {port,capacity}=group
+        const count=group.result?task.range.size:group.auxiliary?capacity/4:
+          port.unit*(action.eachEdge?1:block.input.size)
+        slots.set(key,{port,count,bytes:count*(port.size??4),pass:action.pass})
+      }
+      if (current) break
+    }
+  }
+  if (op?.commit) for (const group of program.groups)
+    if (!op.use.includes(group.key)) slots.delete(group.key)
+  const held=slots.has(plan.loop.output.key)
+  const result={held,ref:partitionRef(plan,task.index),id:'段 '+task.segment,range:task.output,
+    state:written?'已写回':draining?'写回中':held?'锁定留存':'待初始化',written,locked:held && !draining}
+  return {slots,result,feed:{ref:tileRef(plan,task,lane.tile)}}
 }

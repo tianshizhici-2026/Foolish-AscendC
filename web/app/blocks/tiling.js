@@ -32,6 +32,12 @@ export function tileDomain(plan,task,final=false) {
   const source=final?task.owned:scan?task.output:task.input
   const begin=byRow?0:source.start
   const length=final?source.size:task.iterations
+  if (plan.segmented) {
+    const axis=domain('段内边','条边',task.tiles,begin,begin+length,
+      k=>plan.slice(task,k).input,r.tile,length?'仅扫描当前 CSR 段，长段按容量切块。':'重复指针形成空段，直接写回。')
+    axis.tensors=plan.loop.inputNames
+    return axis
+  }
   if (!length) return null
   const name=final?'收尾输出':byRow?'行号':scan?'分区内输出':byInput?'分区内输入':'共享输入'
   const desc=final?'合并后再按核切输出，每个 Tile 单独收尾。':
@@ -55,8 +61,8 @@ export function segments(axis,limit=12) {
   const result=[]
   function append(first,end) {
     const range=span(at(first).start,at(end-1).end)
-    result.push({first,end,range,fraction:range.size/axis.total,
-      left:(range.start-axis.begin)/axis.total,
+    result.push({first,end,range,fraction:axis.total?range.size/axis.total:1,
+      left:axis.total?(range.start-axis.begin)/axis.total:0,
       name:end===first+1?String(first+1).padStart(2,'0'):`${first+1}–${end}`})
   }
   for (let k=0;k<head;k++) append(k,k+1)
@@ -67,6 +73,7 @@ export function segments(axis,limit=12) {
 
 export function axisDescription(axis) {
   const {count,total,nominal,tail,unit}=axis
+  if (!total) return '空段 · 无边块'
   if (count===1) return `${n(total)} ${unit} · 1 块`
   if (!tail) return `${n(total)} = ${n(count)} × ${n(nominal)} ${unit}`
   return `${n(total)} = ${n(count-1)} × ${n(nominal)} + ${n(tail)} ${unit}`
@@ -110,6 +117,11 @@ function explain(plan) {
   const budget=`${bytes(p.ub*1024)} − ${bytes(p.versionInfo.reserve)} = ${bytes(p.usable)}`
   const fit=`${bytes(r.used)} ≤ ${bytes(p.usable)}`
   const cores=`min(${n(p.cores)}, ${n(s.inputTiles??s.groups??p.input)}) = ${n(r.blocks)}`
+  if (plan.segmented) return {
+    title:'CSR 分段',budget,raw:`tasks = ${p.n} × ${p.h} = ${p.tasks}`,fit,
+    result:`启动 ${r.blocks} 核 · ${plan.activeCores} 核有任务`,
+    reasoning:`Host 按 N × H 启动，workspace = 0。Kernel 按${r.owner}轮转。每核固定分配 ${bytes(r.used)}，${plan.loop.origin}。`,
+    formula:`max(1, min(${p.tasks}, ${p.cores})) = ${r.blocks} 核`}
   if (r.split==='sweep') return {
     title:'UB 限制输出分区',budget,
     raw:`均分对齐 ${n(s.raw)} → ${n(s.desired)} 项`,

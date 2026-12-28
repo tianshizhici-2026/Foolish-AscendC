@@ -54,6 +54,22 @@ function estimate(root,context) {
   const badge=plan.experimental?'实验条件':'默认分块规则'
   const header=textBox('div',plan.choice.name+key,'estimate-path')
   header.append(textBox('span',badge))
+  if (plan.segmented) {
+    const branch=r.perHead?'ProcessTask 逐头':plan.dispatch.spec.facts.maxDegree>r.tile?'ProcessGrouped 长段分块':'ProcessGrouped 短段驻留'
+    root.replaceChildren(textBox('div',branch,'estimate-path'),textBox('strong',shape(p)),
+      textBox('div',`tasks = ${p.tasks} · 启动 ${r.blocks} 核 · ${plan.activeCores} 核有任务`),
+      textBox('div',`Tile ${r.tile} 边 · ${r.perHead?'Align8(C) = '+r.stride:'H × C = '+p.width}`),
+      textBox('div',`每核 UB ${bytes(r.used)} / ${bytes(p.usable)} · workspace 0 B`),
+      textBox('p',r.summary),textBox('h3','全程逻辑读写 · '+bytes(t.total)),
+      textBox('strong','读 '+bytes(t.reads)+' · 写 '+bytes(t.writes)))
+    for (const [key,v] of Object.entries(t.volumes)) {
+      const line=textBox('div',key,'traffic-line')
+      line.append(textBox('strong',bytes(v)))
+      line.title=integer(v)+' B'
+      root.append(line)
+    }
+    return
+  }
   const owner=`${r.owner}分区 ${integer(r.tasks)} 个 · 启动 ${r.blocks} 核`
   const split=r.split==='balanced'?`每核 ${Math.floor(p.input/r.blocks)} 项 · 余 ${p.input%r.blocks} 项`:
     `每区至多 ${integer(r.chunk)} ${r.unit}`
@@ -96,7 +112,10 @@ export function openSettings(session,apply) {
   const {model,doc,config}=session
   const form=byId('params-form'),dialog=byId('parameters')
   const field=key=>form.elements.namedItem(key)
-  const indexed=model.axis==='indexed'
+  const indexed=model.axis==='indexed',segmented=model.axis==='segmented'
+  form.classList.toggle('segmented',segmented)
+  setText(byId('n-label'),segmented?'节点段数 N':'输出行数 N')
+  setText(byId('c-label'),segmented?'通道数 C':'列数 C')
   const message=byId('params-error'),preview=byId('estimate-body')
   form.classList.toggle('linear',!indexed)
   setText(byId('e-label'),indexed?'输入行数 E':'元素数')
@@ -105,6 +124,10 @@ export function openSettings(session,apply) {
     el.min=String(min)
     el.max=String(max)
     el.step='1'
+  }
+  if (segmented) {
+    field('n').max='4096'
+    field('c').max=String(model.segment.maxChannels)
   }
   function options(key,list) {
     const el=field(key)
@@ -130,25 +153,25 @@ export function openSettings(session,apply) {
       const el=field(key)
       if (key==='broadcast') data[key]=field('rank').value==='repeat'
       else if (key==='rank' && field('rank').value==='repeat') data[key]=2
-      else if (!indexed && ['rank','n','c','self','pattern'].includes(key)) data[key]=value
+      else if (!indexed && !segmented && ['rank','n','c','self','pattern'].includes(key)) data[key]=value
       else if (key==='self') data[key]=el.checked
       else if (key==='tile' && !el.value && !el.validity.badInput) data[key]=0
       else data[key]=typeof value==='number'?(el.value?Number(el.value):NaN):el.value
     }
-    if (!indexed) data.n=data.e
+    if (!indexed && !segmented) data.n=data.e
     return data
   }
   function update() {
     const data=read()
     const policy=doc.hostPolicies[data.version][0]
     const rule=model.strategies[policy.id]
-    const mult=rule.multiple??model.strategies[rule.reuse].multiple
-    setText(byId('tile-help'),`Tile 留空或填 0 时自动确定。自设值须为 ${mult} 的倍数。更改 Tile 或 UB 后显示为实验条件。`)
+    const mult=rule.multiple??model.strategies[rule.reuse]?.multiple
+    setText(byId('tile-help'),segmented?'Host 按 N × H 限定核数。分块大小由 Kernel 决定。':`Tile 留空或填 0 时自动确定。自设值须为 ${mult} 的倍数。更改 Tile 或 UB 后显示为实验条件。`)
     const go=byId('params-apply')
     try {
       const context=compareVersions(doc,model,data)
       const {plan}=context
-      setText(byId('pattern-help'),indexed?plan.map.description+'。i 为输入行号，从 0 开始。':'两路等长输入，按同一偏移切块。')
+      setText(byId('pattern-help'),segmented?'ptr = ['+plan.p.ptr.slice(0,12).join(', ')+(data.n>=12?', …':'')+'] · 重复指针对应空段。':indexed?plan.map.description+'。i 为输入行号，从 0 开始。':'两路等长输入，按同一偏移切块。')
       estimate(preview,context)
       go.disabled=false
       setText(message,'')

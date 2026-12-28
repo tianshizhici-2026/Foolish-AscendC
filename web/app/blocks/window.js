@@ -7,6 +7,7 @@ export function limit(v,max) {
 // Compute one interval of tile iterations in O(1), not one object per tile.
 export function slice(plan,task,first,last=first+1) {
   if (!task || first>=task.tiles || first>=last) return null
+  if (plan.segmented) return plan.slice(task,first,last)
   const {p,r,map}=plan
   const end=Math.min(last,task.tiles)
   const sub=span(first*r.tile,Math.min(task.iterations,end*r.tile))
@@ -28,6 +29,7 @@ export function slice(plan,task,first,last=first+1) {
 export function locate(plan,address,source) {
   const {p,r,map}=plan
   const out=limit(address,p.output-1)
+  if (plan.segmented) return plan.locate(out,source)
   const seq=map.contributors(out,whole(p.input))
   const src=source??(seq.count ? seq.first : 0)
   const id=r.split==='partial' ? Math.floor(src/r.chunk) :
@@ -52,14 +54,14 @@ export function inspect(plan,requested={}) {
   const round=limit(requested.round,plan.lanes[core].rounds-1)
   const focus=plan.task(core,round)
   const tile=limit(requested.tile,focus.tiles-1)
-  const lanes=representatives(plan.r.blocks,core).map(id=>{
+  const lanes=representatives(plan.segmented?plan.activeCores:plan.r.blocks,core).map(id=>{
     const task=plan.task(id,round)
     const block=slice(plan,task,tile)
     return {id,task,block,summary:plan.lanes[id]}
   })
   const selected=lanes.find(l=>l.id===core)
   const {input,output}=selected.block
-  const source=firstHit(plan.map,input,output)
+  const source=plan.segmented?null:firstHit(plan.map,input,output)
   const out=Number.isInteger(requested.out) && requested.out>=output.start && requested.out<output.end ?
     requested.out : source==null ? output.start : plan.map.target(source)
   const point={core,round,tile,out}

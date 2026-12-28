@@ -51,7 +51,40 @@ function contiguous(plan,prop) {
     }}
 }
 
+function segmentAxis(plan,t) {
+  const {p,r}=plan
+  if (t.prop==='output') return regular(t.count,t.unit,'块',r.blocks)
+  if (t.prop==='indices') return regular(t.count,1,'指针')
+  const groups=[]
+  let n=0
+  for (let i=0;i<p.n;i++) {
+    const size=p.ptr[i+1]-p.ptr[i]
+    if (size) groups.push({first:n,begin:p.ptr[i]*t.stride,segment:i})
+    n+=div(size,r.tile)
+  }
+  function before(key,value) {
+    let a=0,b=groups.length-1
+    while (a<b) {
+      const m=Math.ceil((a+b)/2)
+      if (groups[m][key]<=value) a=m
+      else b=m-1
+    }
+    return groups[a]
+  }
+  const step=r.tile*t.stride
+  return {n,unit:'块',start:()=>0,stride:1,group:k=>before('first',k),
+    address(k) {
+      const g=before('first',k)
+      return k>=n?t.count:g.begin+(k-g.first)*step
+    },
+    at(x) {
+      const g=before('begin',x)
+      return Math.min(n-1,g.first+Math.floor((x-g.begin)/step))
+    }}
+}
+
 function axisFor(plan,t) {
+  if (plan.segmented) return segmentAxis(plan,t)
   const {r,p,program,byRow,byInput}=plan
   if (t.prop==='output') {
     return program.commit.section==='leave'?
@@ -65,16 +98,16 @@ function axisFor(plan,t) {
 
 export function gridFor(plan,t,top,height,maxRows) {
   const axis=axisFor(plan,t)
-  const output=t.key===plan.program.commit.at
-  const per=Math.max(1,div(axis.n,16*maxRows))
+  const output=plan.program.commit.targets.includes(t.key)
+  const per=Math.max(1,div(axis.n,(t.compact?8:16)*maxRows))
   const count=div(axis.n,per)
   // When local tiles fit one P per row, line up the restarted T numbers.
   // Unused slots at the row ends never acquire a GM address.
-  const local=output && plan.program.commit.section==='tile' && per===1 &&
+  const local=!t.compact && output && plan.program.commit.section==='tile' && per===1 &&
     plan.activeCores<=maxRows && plan.lanes[0].first.tiles<=11
   const groups=local?plan.lanes.slice(0,plan.activeCores).map(m=>m.first):[]
   const inset=local?64:0
-  const cols=local?Math.max(4,...groups.map(t=>t.tiles)):output?(count<=12?6:count<=24?8:count<=36?12:16):
+  const cols=t.compact?Math.max(6,Math.min(12,count)):local?Math.max(4,...groups.map(t=>t.tiles)):output?(count<=12?6:count<=24?8:count<=36?12:16):
     count<=8?8:count<=12*maxRows?12:16
   const rows=local?groups.length:div(count,cols)
   const gap=rows>2?4:6
