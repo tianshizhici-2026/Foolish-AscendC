@@ -244,7 +244,7 @@ export function explorer({install,clock,pause,chooseStep,replayOne,replayCuts,re
         locateControls(s,focus,open)
         publish(s)
       }:null
-      view=createView(next,chooseStep,detail?undefined:options.lane??saved?.lane,s.selectRun,replayOne,selectTarget)
+      view=createView(next,chooseStep,detail?undefined:options.lane??saved?.lane,s.selectRun,replayOne,selectTarget,detail?context:null)
     }
     setMode(s)
     controls(s,actions)

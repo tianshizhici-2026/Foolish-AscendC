@@ -24,7 +24,7 @@ export function loopPolicy(plan) {
   const setting=source+' = '+integer(r.tile)
   const origin=p.tile?'当前 Tile 来自手动设置。':r.tileSource?
     'Host 常量 '+setting+' · '+r.tileSource.file:setting
-  return {whole,merge,initial,output,inputNames,axis,symbol,action,why,setting,origin,tileName:axis+' Tile'}
+  return {progressUnit:whole?'区':'块',whole,merge,initial,output,inputNames,axis,symbol,action,why,setting,origin,tileName:axis+'小块'}
 }
 
 // Local tiles restart at each task. Shared tiles always belong to the
@@ -41,10 +41,10 @@ export function tileRule(plan,task,final=false) {
 
 export function gridRole(plan,port) {
   const {loop}=plan
-  if (port.key===loop.output.at) return {symbol:loop.symbol,action:loop.action,why:loop.why}
+  if (port.key===loop.output.at) return {symbol:loop.symbol,action:loop.whole?'整区算完再写回':loop.action,why:loop.why}
   if (port.prop==='output')
     return {symbol:loop.symbol,action:'按'+(loop.whole?'区':'块')+'读初值',why:'与最终输出区间一一对应。'}
-  return {symbol:'T',action:plan.byInput?'按核读取':'逐区重读',
+  return {symbol:'T',action:plan.byInput?'按核读取':'每区都要重读',
     why:plan.byInput?'T 在每个输入分区内重新编号。':'每个输出分区都会重读相同的输入块。'}
 }
 

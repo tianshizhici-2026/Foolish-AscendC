@@ -1,6 +1,6 @@
 {
   "schema":"ascendc-blocks/1",
-  "definition":"把 X 和 Y 对应位置的数相加，得到 Z",
+  "definition":"把 X 和 Y 对应位置的数逐个相加，结果写入 Z",
   "axis":"linear",
   "op":"+",
   "types":{"FP32":4},
@@ -35,6 +35,6 @@
       "buffers":[["X","cyan","tile","value"],["Y","violet","tile","value"],["Z","gold","tile","value"]],
       "summary":"输入按核均分。每个块分别读取 X 和 Y，输出写回相同区间。","source":"示例模型 · 均分与有限 Tile"
     },
-    "tail":{"card":{"order":2,"label":"有余数","text":"先均分，前几个核各多处理一项"},"reuse":"even","summary":"前 r 核各多取一项。各块读取 X 和 Y，写回对应的 Z 区间。"}
+    "tail":{"card":{"order":2,"label":"有余数","text":"先均分，前几个核各多处理一项"},"reuse":"even","summary":"先均分，剩下的项依次分给前几个核。每块算完就把结果写回 Z。"}
   }
 }

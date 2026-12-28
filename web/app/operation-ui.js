@@ -1,4 +1,6 @@
 import { byId, setText } from './controls.js'
+import {sourceAddress} from './provenance.js'
+import {emptyGroup,lowest,routeLabel} from './copy.js'
 import { operation } from './operations.js'
 
 const phases = {
@@ -15,10 +17,10 @@ export function instruction(plan,frame) {
   const test=choice?.checks[command.test]
   if (command.link==='input') return ['Host','读取参数',fields(d.inputs),'']
   if (command.link==='enter') return ['Host','核对资源',fields(d.resources),'']
-  if (test) return [`Host · ${choice.name}`,'判断',test.display,test.pass?'条件满足':'未满足']
-  if (command.test!=null) return ['Host','选路',choice.name+'   ·   '+choice.method,'']
-  if (command.to==='decision') return ['Host','继续判断',`${choice.name} → ${d.choices[command.choice+1]?.name ?? ''}`,'']
-  const path=d.choices[d.selected].name
+  if (test) return [`Host · ${routeLabel(choice.name)}`,'判断',test.display,test.pass?'条件满足':'未满足']
+  if (command.test!=null) return ['Host','选路',routeLabel(choice.name)+'   ·   '+choice.method,'']
+  if (command.to==='decision') return ['Host','继续判断',`${routeLabel(choice.name)} → ${routeLabel(d.choices[command.choice+1]?.name ?? '')}`,'']
+  const path=routeLabel(d.choices[d.selected].name)
   const route=[path,d.key==null ? '' : `Tiling Key = ${d.key}`,`BlockDim = ${d.blocks}`].filter(Boolean)
   return ['Host',command.ready?'下发':'选定',route.join('   →   '),fields(d.fields)]
 }
@@ -56,7 +58,7 @@ function showTokens(root,op,pick) {
     el.classList.add(rev.cell.bank.color)
     el.dataset.term=rev.cell.uid
     const role={result:'写入值',key:'寻址',guard:'条件',input:'读取值'}[kind]
-    el.title=`${role} · ${token.name} = ${text} · 在图中标出对应位置`
+    el.title=`${role} · ${sourceAddress(rev.cell)} = ${text} · 在图中标出对应位置`
     return el
   })
   root.replaceChildren(...terms)
@@ -163,7 +165,11 @@ export function bindOperations(canvas,plan,nodes,pick) {
       verb.title=op.title+' · 点击定位到此条完成时'
       setText(effect,op.effect)
       terms=showTokens(expression,op,pick)
-      expression.title=op.title
+      expression.title=[op.title,u.event.code || u.event.step.code,u.event.note].filter(Boolean).join('\n')
+      if (u.dest?.bank.key==='logsumexp' && u.value===lowest) {
+        setText(effect,emptyGroup)
+        effect.title=emptyGroup
+      } else effect.removeAttribute('title')
       replay.title=`慢放 AIV ${u.event.core.number} 的这一条操作，完成后暂停`
     }
     const syncing=frame.step.barrier && !frame.overview && !frame.moving.length &&

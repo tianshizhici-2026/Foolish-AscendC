@@ -1,4 +1,5 @@
-import {byId,setText,routeLabel} from '../controls.js'
+import {routeLabel} from '../copy.js'
+import {byId,setText} from '../controls.js'
 import {planBlocks,preset} from './plan.js'
 import {schedule} from './schedule.js'
 import {inspect} from './window.js'
@@ -57,6 +58,10 @@ function symbol(split) {
   el.innerHTML='<svg viewBox="0 0 28 28" aria-hidden="true"><path d="'+d+'"/></svg>'
   return el
 }
+function routeHint(name,card) {
+  const source=card.label?.startsWith('Process')?card.label:name
+  return card.text?source+' · '+card.text:source
+}
 function routeTab({id,split,name,amount,note,current,title}) {
   const button=node('button','route')
   button.type='button'
@@ -80,7 +85,7 @@ export function elementRoutes(session,open) {
     const {p,r,choice}=plan
     const card=model.strategies[choice.id].card
     const current=routeTab({id:choice.id,split:r.split,name:choice.name,current:true,
-      title:[choice.name+' · '+card.label,card.text,shape(p)+' · '+r.blocks+' 核','返回当前数据块']})
+      title:[routeHint(choice.name,card),choice.name,shape(p)+' · '+r.blocks+' 核','返回当前数据块']})
     current.onclick=()=>open('blocks')
     const info=node('div','projection')
     const {core,round,tile}=selection.point
@@ -108,13 +113,13 @@ export function elementRoutes(session,open) {
     const {card,split}=strategy
     const {facts,emit,selected:id}=spec
     const rule=doc.hostPolicies[spec.policy].find(r=>r.id===id)
-    const name=indexed?rule.name:emit.blocks+'核'
+    const name=indexed?rule.name:emit.blocks+' 核'
     const rank=card.showRank?' · '+facts.rank+'D':''
     const subtitle=indexed?card.label+rank:rule.name
     const size=model.axis==='segmented'?`${facts.n}×${facts.h}×${facts.c}`:indexed?spec.inputs[0][1].split(' FP')[0].replaceAll(' ',''):facts.n+' 项'
     const note=indexed?emit.blocks+' 核'+(facts.includeSelf?' · 含 self':''):entry.cores.map(c=>c.banks[0].size).join(' + ')+' 项'
     const button=routeTab({id,split,name,amount:size,current:i===run,
-      title:[name+' · '+subtitle,card.text,note,entry.hint]})
+      title:[routeHint(rule.name,card),name+' · '+subtitle,note,entry.hint]})
     button.dataset.run=i
     button.onclick=()=>{if (i!==run) selectRun(i)}
     cards.append(button)
@@ -154,17 +159,17 @@ export function bindComparison(timeline,context,change) {
     const {note,hint}=routeNote(route,base,same)
     const rank=route.p.rank?' · '+route.p.rank+'D':''
     const button=routeTab({id,split:route.r.split,name,current,amount:bytes(route.traffic.total),note,
-      title:[name+' · '+(card.label??route.choice.method),card.text,shape(route.p)+' · '+route.p.type+rank,
+      title:[routeHint(name,card),name+' · '+(card.label??route.choice.method),shape(route.p)+' · '+route.p.type+rank,
         route.r.summary,'逻辑读 '+integer(route.traffic.reads)+' B · 写 '+integer(route.traffic.writes)+' B',hint]})
     button.onclick=()=>{if (!current) change(config,route,same)}
     cards.append(button)
   }
   const spent=strip.querySelector('.budget-spent'),fill=strip.querySelector('.budget-meter i')
-  strip.title=`查看读写对比详情 · 读 ${bytes(traffic.reads)} + 写 ${bytes(traffic.writes)} = ${bytes(traffic.total)}\n统计所有核访问 GM 的有效字节数，不代表实际耗时。`
+  strip.title=`总数据搬运量，越少通常越快。点击查看数据搬运量对比 · 读 ${bytes(traffic.reads)} + 写 ${bytes(traffic.writes)} = ${bytes(traffic.total)}\n统计所有核访问 GM 的有效字节数，不代表实际耗时。`
   // Same-budget writeback counts remain available in the inspector.
   const tracks=comparable.map(({plan:item})=>{
     const work=item===plan?timeline.work:schedule(item,inspect(item)).work
-    const title=item.choice.name+(item.p.rank?' · '+item.p.rank+'D':'')
+    const title=routeLabel(item.choice.name)+(item.p.rank?' · '+item.p.rank+'D':'')
     return (time,amount)=>{
       const n=item===plan?work.committed(time):work.atBudget(amount)
       return {title,n,ratio:percent(n,item.p.output),total:item.traffic.total}
@@ -176,7 +181,7 @@ export function bindComparison(timeline,context,change) {
     if (last?.amount!==amount) {
       const ratio=Number(amount)/Number(traffic.total)
       fill.style.transform='scaleX('+Math.min(1,ratio)+')'
-      setText(spent,'已读写 '+bytes(amount)+' · '+percent(amount,traffic.total))
+      setText(spent,'已搬运 '+bytes(amount)+' · '+percent(amount,traffic.total))
       last={amount,tracks:tracks.map(fn=>fn(frame.time,amount))}
     }
     frame.comparison=last

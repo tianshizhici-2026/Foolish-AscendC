@@ -66,8 +66,8 @@ export function blockControls(timeline,choose,loop) {
       }
       const {writeCount}=timeline
       const done=frame.written
-      const value=`写回 ${integer(done)} / ${integer(writeCount)} 个 ${loop.symbol}`
-      setText(counter,`写回 ${integer(done)} / ${integer(writeCount)} ${loop.symbol}`)
+      const value=`已完成 ${integer(done)} / ${integer(writeCount)} ${loop.progressUnit}`
+      setText(counter,value)
       counter.title=value+' · 全部核心的最终输出\n'+loop.why
       const info=event.op?`第 ${event.task.round+1} 轮第 ${event.tile+1} 块 · `:''
       seek.setAttribute('aria-valuetext',overview?'全程总览':finished?'全部写回完成':info+step.name+' · '+value)

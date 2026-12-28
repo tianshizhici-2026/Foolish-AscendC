@@ -33,7 +33,7 @@ for f in source.rglob("*"):
 required = (
     "index.html", "mark.svg", "styles/base.css", "styles/diagram.css",
     "data/catalog.json", "app/main.js", "app/architecture.js", "app/chip.js", "app/diagram.js",
-    "app/controls.js", "app/library.js", "app/motion.js", "app/provenance.js", "app/svg.js",
+    "app/controls.js", "app/copy.js", "app/library.js", "app/motion.js", "app/provenance.js", "app/svg.js",
     "app/execution.js", "app/inactive.js", "app/layout.js", "app/view.js", "app/grid.js",
     "app/dispatch.js", "app/host.js", "styles/host.css",
     "app/operations.js", "app/operation-ui.js", "styles/operations.css",

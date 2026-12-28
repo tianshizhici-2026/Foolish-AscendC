@@ -45,9 +45,9 @@ function coreAction(plan,lane,overview,command) {
   const {op,item,task,block,section}=lane
   const {loop}=plan
   if (!task || section==='idle') return task?'本核完成':'未分配任务'
-  if (plan.segmented) return overview?!task.degree?'空段 · 直接写回':task.resident?'短段驻留':plan.r.perHead?'逐头通用':'长段分块':
+  if (plan.segmented) return overview?!task.degree?'空组 · 直接写回':task.resident?'短组一次读完':plan.r.perHead?'单头逐边算':'长组分批重读':
     op?.verb??'等待下发'
-  if (overview) return plan.byRow?'只搬命中行':loop.whole?'扫完所有 T 再写回':loop.merge?'先算本核最大值':
+  if (overview) return plan.byRow?'只搬命中行':loop.whole?'扫完所有小块再写回':loop.merge?'先算本核最大值':
     plan.program.gate==='dcache'?'逐点扫描同列':plan.r.sizing.remainder?'余量给前几核':'各核等长相加'
   if (command) return '等待下发'
   if (!item || item.skip) return item?'跳过':'等待'
@@ -71,6 +71,8 @@ export function bindLane(canvas,scene,plan,timeline,i) {
   const {id}=visible[i]
   const node=canvas.querySelector(`[data-lane="${id}"]`)
   const processor=node.querySelector('.b-engine'),port=canvas.querySelector(`[data-port="${i}"]`)
+  const tip=document.createElementNS('http://www.w3.org/2000/svg','title')
+  processor.prepend(tip)
   const stream=canvas.querySelector(`[data-stream="${i}"]`)
   const title=port.querySelector('.b-port-act')
   const ub=node.querySelector('.b-ub'),gates=Array.from(node.querySelectorAll('.b-gate'))
@@ -89,6 +91,8 @@ export function bindLane(canvas,scene,plan,timeline,i) {
     if (lastLane===lane && lastEnd===(frame.time===lane.end) && lastOverview===frame.overview && lastDriver===frame.driver) return
     const state=buffer.update(lane,frame)
     const {kind,unit}=state
+    setText(tip,op && !frame.overview && !frame.command ?
+      [op.verb,op.code,op.note].filter(Boolean).join(' · '):plan.choice.name+' · '+plan.r.summary)
     const gate=kind==='write'?'mte3':kind==='load'?(op.gate??program.gate):''
     const inMotion=['compute','load','write'].includes(kind)
     stream.dataset.action=kind
@@ -135,10 +139,10 @@ export function bindLane(canvas,scene,plan,timeline,i) {
     }
     for (const element of gates) toggle(element,'b-active',element.dataset.unit===gate)
     const final=section==='finish'
-    const header=plan.segmented && task?`段 ${task.segment}${task.head==null?' · 全头':' · 头 '+task.head} · ${task.degree} 条边`:final?'收尾写回':task?.range.size?partitionId(task.index)+' · '+plan.r.owner+'分区':'本核无任务'
+    const header=plan.segmented && task?`组 ${task.segment}${task.head==null?' · 全头':' · 头 '+task.head} · ${task.degree} 条边`:final?'收尾写回':task?.range.size?partitionId(task.index)+' · '+plan.r.owner+'分区':'本核无任务'
     const round=task?'第 '+(task.round+1)+' / '+summary.rounds+' 轮':''
     const n=final?visible[i].countFinal:task?.tiles
-    const tag=plan.segmented && !task.degree?'空段':section==='idle'?'完成':n?tileId(final?lane.final:lane.tile)+' / '+integer(n):''
+    const tag=plan.segmented && !task.degree?'空组':section==='idle'?'完成':n?tileId(final?lane.final:lane.tile)+' / '+integer(n):''
     const job=plan.r.split==='balanced' && task?integer(task.range.size)+' 项':round
     fit(ownership,header+'   ·   '+job,303)
     fit(counter,tag,140)

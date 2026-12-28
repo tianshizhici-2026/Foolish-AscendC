@@ -1,6 +1,6 @@
 import { escape, rect, label, path, icon, glyph, centerText, unit, shell } from './svg.js'
 import { motion } from './layout.js'
-import { routeLabel } from './controls.js'
+import { routeLabel } from './copy.js'
 
 const states={hit:'命中',miss:'未通过',skip:'未检查'}
 const widths=value=>[...String(value)].reduce((n,ch)=>n+(ch.codePointAt(0)>255?1:.57),0)
@@ -14,7 +14,7 @@ function fitted(x,y,value,cls,space,size=16,anchor='start') {
 
 function box(id,x,w,cy,name,symbol,rows,badge='') {
   const top=cy-70
-  let body=rect(x,top,w,140,'control-body',12) +
+  let body=(id==='launch'?'<title>TilingData</title>':'')+rect(x,top,w,140,'control-body',12) +
     icon(x+12,top+11,glyph[symbol]) + label(x+45,top+30,name,'host-title') +
     path(`M${x+12} ${top+43}h${w-24}`,'hairline')
   if (badge) {
@@ -29,16 +29,18 @@ function box(id,x,w,cy,name,symbol,rows,badge='') {
   return unit('host',body,`host-box stage-${id}`,id)
 }
 
-function relay(id,x,w,cy,title) {
+function relay(id,x,w,cy,title,source) {
   return unit(id,shell(x,cy-42,w,84,'control-body',10) +
-    icon(x+w/2-12,cy-27,glyph[id])+centerText(x+w/2,cy+23,title,'relay-title'))
+    `<title>${id==='ts'?'STARS / TS':source}</title>`+
+    icon(x+w/2-12,cy-34,glyph[id])+centerText(x+w/2,cy+9,title,'relay-title')+
+    centerText(x+w/2,cy+30,source,'relay-source'))
 }
 
 function decision(item,i,y,brief=false) {
   const shape=path(`M470 ${y-16}l16 16-16 16-16-16Z`,'fork')
   if (!item) return `<g class="candidate vacant">${shape}${rect(505,y-20,400,40,'option-body',9)}</g>`
   const failed=item.checks.find(c=>c.pass===false)
-  const summary=failed && !brief ? failed.short : item.method
+  const summary=failed && !brief ? failed.short : item.id==='atomic'?'原子合并':item.method
   const enabled=!brief && item.example>=0
   const hint=[item.name,item.method,states[item.state],...item.checks.map(check=>
     check.pass===false ? `${check.display}（${check.expected}）` : check.display),
@@ -47,7 +49,7 @@ function decision(item,i,y,brief=false) {
     `role="group" aria-label="${escape(item.name)} · ${states[item.state]}"`
   let art=`<g class="candidate ${item.state}${enabled?' available':''}" data-choice="${i}" tabindex="0" ${attrs}>`+
     `<title>${escape(hint)}</title>` + shape + centerText(470,y+5,i+1,'fork-number')+
-    rect(505,y-20,400,40,'option-body',9)+fitted(518,y+6,routeLabel(item.name),'choice-name',113,17)
+    rect(505,y-20,400,40,'option-body',9)+fitted(518,y+6,routeLabel(item.name).split('·')[0],'choice-name',113,17)
   art+=fitted(635,y+5,summary,'choice-method',enabled?142:183,15)
   art+=centerText(enabled?808:862,y+5,states[item.state],'choice-state')
   if (enabled) art+=rect(842,y-13,53,26,'case-chip',6)+centerText(868,y+5,'换样例','case-link')
@@ -84,14 +86,14 @@ export function hostDiagram(plan,scene,compactBox=null) {
   }
   art+=chosen + link('pcie',[[1187+extra,cy],[1222+extra,cy]]) + link('ts',[[1307+extra,cy],[1341+extra,cy]])
   const drawBox=compactBox??box
-  art+=drawBox('host',15,197+inputExtra,cy,'Host 输入','host',d.inputs) +
-    drawBox('resources',245+inputExtra,181+shift-inputExtra,cy,'硬件资源','aiv',d.resources)
+  art+=drawBox('host',15,197+inputExtra,cy,'① CPU 读取输入','host',d.inputs) +
+    drawBox('resources',245+inputExtra,181+shift-inputExtra,cy,'② 查看核数与缓存','aiv',d.resources)
   let options=''
   for (let i=0;i<d.capacity;i++) options+=decision(d.choices[i],i,row(i),!!compactBox)
   art+=unit('host',shift?`<g transform="translate(${shift} 0)">${options}</g>`:options,'host-choices','decision')
   const badge=d.key==null?'':`Key ${d.key}`
-  art+=drawBox('launch',953+shift,234+extra-shift,cy,'TilingData','tiling',[['blockDim',String(d.blocks)],...d.fields],badge)
-  art+=relay('pcie',1222+extra,85,cy,'PCIe')+relay('ts',1341+extra,99,cy,'STARS / TS')
+  art+=drawBox('launch',953+shift,234+extra-shift,cy,'③ 打包切分参数','tiling',[['blockDim',String(d.blocks)],...d.fields],badge)
+  art+=relay('pcie',1222+extra,85,cy,'下发','PCIe')+relay('ts',1341+extra,99,cy,'任务调度','STARS')
   if (!compactBox) art+=rect(15,detail-19,1425+extra,38,'proof-band',9)+
     label(30,detail+6,'选路依据','proof-label')+path(`M113 ${detail-11}v22`,'proof-rule')+
     `<g class="proof" transform="translate(127 ${detail})"></g>`

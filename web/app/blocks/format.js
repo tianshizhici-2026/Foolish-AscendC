@@ -1,3 +1,5 @@
+import {routeLabel} from '../copy.js'
+
 const formatter=new Intl.NumberFormat('en-US')
 export const integer=n=>formatter.format(n)
 export function short(n) {
@@ -25,7 +27,42 @@ export const outputName=(p,index)=>{
     p.rank?[Math.floor(index/p.c),index%p.c]:[index]
   return p.primary.name+'['+coords.join(', ')+']'
 }
-export const shape=p=>p.ptr?`N ${p.n} · H ${p.h} · C ${p.c} · E ${integer(p.e)}`:p.rank ? `${p.e}×${p.c} → ${p.n}×${p.c}` : `${integer(p.input)} 项`
+export const shape=p=>p.ptr?`${p.n} 组 · ${p.h} 头 · ${p.c} 通道 · ${integer(p.e)} 条边`:
+  p.rank ? `输入 ${p.e}×${p.c} → 输出 ${p.n}×${p.c}` : `共 ${integer(p.input)} 项`
+
+export function blockSummary(plan,tiles,shown) {
+  const {p,r,choice,segmented,byInput,loop}=plan
+  const size=shape(p)+(segmented?'':` (${p.type}${p.rank?' · '+p.rank+'D':''})`)
+  const cores=r.blocks+' 核分工'+(r.blocks>shown?`（图示 ${shown} 核）`:'')
+  const parts=segmented?'任务':!p.rank?'分区':byInput?'输入区':'输出区'
+  const equal=loop.whole || plan.lanes[0].first?.tiles===plan.lanes.at(-1).first?.tiles
+  const scope=equal?'每区':'本区'
+  const step=segmented?`每次最多搬 ${integer(r.tile)} 条边(T)`:
+    `${scope}${loop.whole?'扫':''} ${integer(tiles)} 小块(T)`
+  return `${size} → ${routeLabel(choice.name)} → ${cores} · ${integer(r.tasks)} 份${parts}(P) · ${step}`
+}
+
+export function exampleSummary(d,shown) {
+  const {inputs,fields,facts,blocks}=d
+  const {id,name}=d.choices[d.selected]
+  const cores=blocks+' 核分工'+(blocks>shown?`（图示 ${shown} 核）`:'')
+  const join=(size,work)=>`${size} → ${routeLabel(name)} → ${cores} · ${work}`
+  if (facts?.h && facts.e!=null) {
+    const {n,h,c,e}=facts
+    return join(`${n} 组 · ${h} 头 · ${c} 通道 · ${e} 条边`,id==='task'?'每次算一组中的一个头':'每次算一组的所有头')
+  }
+  if ((id==='even' || id==='tail') && facts?.n && inputs.length>1) {
+    const q=Math.floor(facts.n/blocks),r=facts.n%blocks
+    return join(`共 ${integer(facts.n)} 项 (${inputs[1][1]})`,`每核 ${q} 项`+(r?`，前 ${r} 核各多 1 项`:''))
+  }
+  if (facts?.rank && inputs.length>1 && fields.length>1 && inputs[0][1].includes(' FP')) {
+    const [src,type]=inputs[0][1].replaceAll(' × ','×').split(' ')
+    const out=inputs[1][1].replaceAll(' × ','×')
+    return join(`输入 ${src} → 输出 ${out} (${type} · ${facts.rank}D)`,
+      `每区最多 ${fields[0][1]} · 每块最多 ${fields[1][1]} ${id==='rows'?'个行号':'项'}`)
+  }
+  return join(inputs.map(pair=>pair.join(' ')).join(' · '),fields.map(pair=>pair.join(' ')).join(' · '))
+}
 export const shortRange=(a,b,unit)=>`第 ${a+1}${a+1===b?'':'–'+b} ${unit}`
 export function comparison(plan,other) {
   if (!other) return ''

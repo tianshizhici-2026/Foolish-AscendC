@@ -1,6 +1,15 @@
 import { displayed, format, lineage, snapshot } from './execution.js'
 
-export const address = cell => `${cell.bank.name}[${cell.coordinate??cell.index}]`
+export const sourceAddress = cell => `${cell.bank.name}[${cell.coordinate??cell.index}]`
+const localNames=new Map([['acc','累加'],['mask','命中'],['xLocal','X'],['yLocal','Y'],['zLocal','Z']])
+const temporary=new Map([['乘积','加权值'],['α','权重'],['sum','分母'],['max','最大打分'],['ln','对数'],['lse','对数和']])
+export function address(cell) {
+  const {name,owner}=cell.bank
+  if (owner==null) return sourceAddress(cell)
+  const index=cell.coordinate??cell.index
+  if (name==='tmp' && temporary.has(index)) return temporary.get(index)
+  return `${localNames.get(name)??name}[${index}]`
+}
 const neutral = new Map([['max',-Infinity],['min',Infinity],['+',0],['×',1]])
 const infix = new Set(['+', '−', '×', '÷', '='])
 

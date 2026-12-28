@@ -6,7 +6,7 @@ import { symbolFor } from './operations.js'
 import { inactiveDiagram } from './inactive.js'
 import { layout } from './layout.js'
 import { memoryShell, cacheShell, bufferTitle, engine, processorRow } from './chip.js'
-import { rect, label, path, centerText, unit, fitted, escape } from './svg.js'
+import { rect, label, path, centerText, unit, fitted, tensorTag, escape } from './svg.js'
 
 const marker = (key, content, cls = '') => `<g class="${cls}" data-ref="${key}">${content}</g>`
 const chipParts = new Set(['gm','l2','mte2','mte3','dcache','ub','scalar','vector'])
@@ -55,9 +55,11 @@ function globalMemory(gm) {
   for (const r of gm.rows) {
     const {top,h,bank,grid,index}=r
     const output=bank.output
+    const source=bank.detail.match(/^[xyz]Gm\b/)?.[0]
+    const detail=source?bank.detail.replace(source,bank.size+' 项'):bank.detail
     body+=`<g class="b-bank ${bank.color}${output?' gm-result':''}" data-bank="${escape(bank.name)}">`+
-      rect(30,top,526,h,'b-bank-bg',10)+fitted(44,top+23,bank.name,'tensor-tag',175,11)+
-      fitted(542,top+22,bank.detail,'bytes',296,9,'end')+wells(grid,'gm')
+      (source?`<title>${escape(bank.detail)}</title>`:'')+rect(30,top,526,h,'b-bank-bg',10)+tensorTag(44,top+23,bank.name)+
+      fitted(542,top+22,detail,'bytes',292,9,'end')+wells(grid,'gm')
     for (const cell of bank.cells) {
       const [cx,cy]=grid.pos(cell.i)
       const y=cy+grid.h/2+(h<80?13:19)
@@ -151,8 +153,9 @@ function engines(c) {
 }
 
 function sign(x,y,symbol,cls,limit=33,h=24) {
-  const w=Math.min(limit,Math.max(h,symbol.length*10+8))
-  const fit=symbol.length*9>w-5 ? ` textLength="${w-6}" lengthAdjust="spacingAndGlyphs"` : ''
+  const width=[...symbol].reduce((total,ch)=>total+(ch.codePointAt(0)>255?15:10),0)
+  const w=Math.min(limit,Math.max(h,width+8))
+  const fit=width>w-5 ? ` textLength="${w-6}" lengthAdjust="spacingAndGlyphs"` : ''
   return `<g class="op-sign ${cls}">`+rect(x-w/2,y-h/2,w,h,'sign-bg',6)+
     centerText(x,y+5.5,symbol,'operator').replace('<text ',`<text${fit} `)+'</g>'
 }
@@ -222,9 +225,11 @@ function calculation(c,scene) {
 function core(c,scene) {
   const y=c.y+24
   const name=`AIV ${c.number}`
-  const head=`<g class="unit-${c.id}">`+rect(815,y-16,102,32,'b-core-hit',8)+
+  const work=c.note.replace('stride ','每行对齐 ')
+    .replace(/^offset (\d+) · len (\d+)$/,(_,start,n)=>`从下标 ${start} 开始 · 共 ${n} 项`)
+  const head=`<g class="unit-${c.id}"><title>${escape(c.note)}</title>`+rect(815,y-16,102,32,'b-core-hit',8)+
     rect(815,y-11,5,22,'tl-core-marker',2)+fitted(867,y+7,name,'core-title',87,12,'middle')+
-    fitted(932,y+6,c.note,'b-ownership',433,10)+'</g>'
+    fitted(932,y+6,work,'b-ownership',433,10)+'</g>'
   const chip=`<g data-op-core="${c.id}" class="op-chip off" role="button" tabindex="0"><title></title>`+
     rect(1393,y-16,248,31,'chip-outline',7)+rect(1393,y-16,81,31,'chip-label',7)+
     centerText(1434,y+5,'','chip-verb')+centerText(1557,y+5.5,'','chip-formula')+'</g>'

@@ -36,6 +36,7 @@
 #flow .bank { fill: white; stroke: #d6e2f0; }
 #flow .selected .bank { stroke: #a0b9dd; }
 #flow .bank-caption,#flow .tensor-tag { font: 700 var(--caption-size,18px) var(--mono); fill: var(--tone); }
+#flow .tensor-meaning { font: 500 15px sans-serif; fill: #748398; }
 #flow .bytes, #flow .index { font: 14px var(--mono); fill: #667c95; }
 #flow .lane-index { cursor: pointer; }
 #flow .lane-index:hover .index, #flow .lane-index.focus .index { fill: var(--accent); font-weight: 700; }

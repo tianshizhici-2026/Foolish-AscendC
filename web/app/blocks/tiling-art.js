@@ -8,7 +8,7 @@ import {partitionId,tileId} from './identities.js'
 export const track={x:408,w:792,outer:44,inner:150,h:35}
 export const rack={x:1244,y:48,h:43,pitch:49,start:1335,step:60}
 export const capacity={x:35,w:330,y:70}
-export const apiPositions=[209,627,1097,1632]
+export const apiPositions=[275,627,1097,1632]
 export const colorFor=(timeline,core)=>{
   const i=timeline.visible.findIndex(m=>m.id===core)
   return i<0?'remote':'unit-'+i
@@ -65,8 +65,8 @@ function apiStrip() {
     ['准备','workspaceSize + executor','按需提供工作区'],
     ['执行','aclnnXxx','workspace · executor · stream']
   ]
-  let art=rect(15,8,1641,47,'api-bg',10)+label(33,38,'aclnn','api-name')+
-    label(105,37,'调用示意','api-note')+path('M188 17v29','hairline')
+  let art=rect(15,8,1641,47,'api-bg',10)+label(29,38,'aclnn','api-name')+
+    label(99,37,'框架调用（了解即可）','api-note')+path('M251 17v29','hairline')
   for (let i=0;i<3;i++) {
     const x=apiPositions[i],end=apiPositions[i+1]
     const [step,name,desc]=labels[i]
@@ -76,7 +76,7 @@ function apiStrip() {
       'api-step')
     if (i<2) art+=path(`M${end-22} 30h12m-5-5 5 5-5 5`,'api-arrow')
   }
-  return '<g class="api-flow">'+art+rect(209,50,0,3,'api-progress',1.5)+'</g>'
+  return '<g class="api-flow">'+art+rect(apiPositions[0],50,0,3,'api-progress',1.5)+'</g>'
 }
 
 // A slot can summarize multiple adjacent logical cuts. It remains clickable
@@ -117,7 +117,7 @@ function ruler(plan,timeline,axis,outer) {
     [plan.loop.origin,axis.description,plan.loop.why]
   return `<g class="tl-ruler" data-ruler="${name}">`+
     title(hint.join('\n'))+
-    label(track.x,y,outer?axis.name:axis.name+' Tile','tl-heading')+
+    label(track.x,y,outer?axis.name:axis.name+'小块','tl-heading')+
     end(track.x+track.w,y,summary,'tl-equation')+
     `<g class="tl-strip">${rulerArt(model,plan,timeline,axis,outer)}</g>`+
     label(track.x,y+73,'','tl-description')+
@@ -167,8 +167,8 @@ function budgetArt(plan,timeline) {
   const {sizing,packet}=model
   const desc=`${sizing.reasoning}\n${sizing.formula}\n${plan.r.parts.map(v=>v.name+' '+n(v.bytes)+' B').join('\n')}\n${packet.source}`
   const {x,w,y}=capacity
-  let art=label(x,30,'Tiling','tl-title')+
-    fitted(114,29,sizing.title,'tl-subtitle',128,8.5)+
+  let art=label(x,30,'切分方案','tl-title')+
+    fitted(129,29,sizing.title,'tl-subtitle',112,9.3)+
     button('data-replay-cuts=""','从 UB 计算开始重放切分，到下发参数时暂停',
       rect(248,9,117,29,'tl-link-bg',7)+centerText(306,29,'↻ 重放切分','tl-jump-text'),'tl-jump')
   art+=label(x,59,'每核 UB','tl-subtitle')+end(365,59,'','tl-budget')+

@@ -8,9 +8,9 @@ import {states} from './gm-grid.js'
 // Keep presentation independent of the DOM. Each panel is a projection of the
 // existing plan and current frame, never a second simulation or a replay log.
 export const topics={
-  step:'本步详情',api:'aclnn 调用示意',host:'Host 选路',budget:'UB 切分依据',split:'分区与块',
+  step:'本步详情',api:'aclnn 框架调用（了解即可）',host:'Host 选路',budget:'UB 切分依据',split:'分区与块',
   packet:'下发参数',gm:'GM 数据',l2:'L2 与搬运',core:'核内循环',ub:'UB 暂存',
-  compute:'核内操作',traffic:'读写与进度'
+  compute:'核内操作',traffic:'数据搬运量对比'
 }
 const has=v=>v!=null && v!==''
 const exact=v=>n(v)+' B'
@@ -28,7 +28,9 @@ function card(title,note,rows=[],...sources) {
 function step(plan,timeline,frame,lane) {
   const {r,p,loop,choice,dispatch,program}=plan
   const c=frame.command
-  if (frame.overview) return card(choice.name,loop.why,[
+  const strategy=plan.model.strategies[choice.id].card
+  const strategyName=[choice.name,strategy?.label].filter(Boolean).join(' · ')
+  if (frame.overview) return card(strategyName,loop.why,[
     ['版本',p.versionInfo.name],['输入规模',shape(p)],['选路',plan.experimental?'实验参数':'自动选路'],
     ['Tiling Key',plan.key],['启动核数',r.blocks],['分区 P',n(timeline.host.model.primary.count)],
     ['每个 T 至多',n(r.tile)+' '+program.unit],['写回次数',n(timeline.writeCount)],
@@ -61,7 +63,7 @@ function step(plan,timeline,frame,lane) {
     kind!=='sync' && [op.count?'访问次数':'处理项数',n(item.count)],
     transfer && ['本次读写',exact(item.volume)],
     (item.detail!==interval(item.range) && !op.count) && ['细节',item.detail],
-    item.note!==note && ['操作说明',item.note],['指令',op.code]
+    item.note!==note && ['操作说明',item.note],['指令',op.code],['执行策略',strategyName]
   ],r.source,choice.source)
 }
 
@@ -224,7 +226,7 @@ function traffic(context,timeline,frame) {
     rows.push(['AIV '+i+' · '+t.workLabel,n(v)+' '+t.workUnit+' · '+n(plan.lanes[i].rounds)+' 轮'])
   }
   const note=frame.comparison?'按相同的 GM 读写字节数比较最终输出写回比例。代表样例不跨输入比较。':'统计全程逻辑访问量。'
-  return card('逻辑读写与进度',note+'不计缓存、总线补齐或同步开销，不能据此推算耗时。',rows)
+  return card('数据搬运量对比',note+'不计缓存、总线补齐或同步开销，不能据此推算耗时。',rows)
 }
 
 export function inspectComponent(context,timeline,scene,frame,subject={}) {
@@ -237,7 +239,7 @@ export function inspectComponent(context,timeline,scene,frame,subject={}) {
       const actions=host.commands.filter(c=>c.phase==='api')
       const selected=actions[subject.api??frame.command?.api]
       const steps=selected?[selected,...actions.filter(c=>c!==selected)]:actions
-      return card('aclnn · 调用示意',selected?.note??'展示两段式接口的参数交接。实际接口封装未随源码提供。',
+      return card('aclnn 框架调用（了解即可）',selected?.note??'展示两段式接口的参数交接。实际接口封装未随源码提供。',
         steps.flatMap(c=>[[c.verb,c.code],['参数',c.formula]]))
     }
     case 'host': return decisions(plan,subject.choice,subject.surface)

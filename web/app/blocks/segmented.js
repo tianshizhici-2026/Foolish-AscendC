@@ -135,7 +135,7 @@ export function segmentedPlan(doc,model,raw,ports) {
   const spec=model.segment
   const degrees=ptr.slice(1).map((end,i)=>end-ptr[i])
   const cap=Math.min(spec.tileCap,Math.floor(spec.tileValues/width))
-  const facts={n,h,c,width,tasks,maxDegree:Math.max(...degrees),tile:cap}
+  const facts={n,h,c,e,width,tasks,maxDegree:Math.max(...degrees),tile:cap}
   const choice=matchingChoice(doc.hostPolicies[p.version],facts)
   const def=model.strategies[choice.id]
   const perHead=def.split==='heads',tile=perHead?spec.headTile:cap
@@ -207,9 +207,9 @@ export function segmentedPlan(doc,model,raw,ports) {
     note:'Host 下发 N × H 个任务。Kernel 依据头数和通道数选路，按每段实际度数决定是否驻留。'}
   const dispatch=dispatchFor({hostPolicies:doc.hostPolicies,runs:[]},{dispatch:dispatchSpec},null,Math.min(activeCores,3),0)
   dispatch.spec=dispatchSpec
-  const loop={whole:true,merge:false,output:p.primary,axis:'段内边',tileName:'段内边 Tile',symbol:'P',
+  const loop={progressUnit:perHead && h>1?'份任务':'组',whole:true,merge:false,output:p.primary,axis:'组内边',tileName:'组内边块',symbol:'P',
     inputNames:Object.values(ports).filter(t=>t.prop==='input').map(t=>t.name).join('、'),
-    action:'段末写回',why:'每个分区只扫描自己的 CSR 边，完成全部 Pass 后一次提交所有输出。',
+    action:'算完写回',why:'每份任务只读本组的边，算完再一起写回两个结果。',
     setting:'Tile = '+tile,origin:perHead?'kScoreTile = '+tile:
       `min(${spec.tileCap}, ⌊${spec.tileValues} / ${width}⌋) = ${tile}`}
   return {segmented:true,doc,model,p,r,choice,dispatch,program,loop,map,traffic,activeCores,lanes,task,taskSpan,slice,locate}

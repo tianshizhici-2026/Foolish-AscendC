@@ -1,3 +1,5 @@
+import {meanings} from './copy.js'
+
 const escape = str => String(str).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
   .replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 const rect = (x, y, w, h, cls, round = 8) =>
@@ -8,6 +10,11 @@ export function fitted(x,y,value,cls,width,pitch,anchor='start') {
   const result=label(x,y,value,cls,anchor)
   const size=[...String(value)].reduce((n,ch)=>n+(ch.codePointAt(0)>255?1.7:1),0)*pitch
   return size<=width ? result : result.replace('<text ',`<text textLength="${width}" lengthAdjust="spacingAndGlyphs" `)
+}
+export function tensorTag(x,y,name) {
+  const meaning=meanings.get(name)
+  if (!meaning) return fitted(x,y,name,'tensor-tag',102,11)
+  return `<text x="${x}" y="${y}" class="tensor-tag">${escape(name)}<tspan dx="8" class="tensor-meaning">${escape(meaning)}</tspan></text>`
 }
 const path = (d, cls) => `<path d="${d}" class="${cls}"/>`
 const icon = (x, y, lines) =>

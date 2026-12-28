@@ -9,7 +9,7 @@ import {bindLegend} from './legend.js'
 import {blockControls} from './playback.js'
 import {bindComparison} from './comparison.js'
 import {inspect,locate,locateInput} from './window.js'
-import {outputName,integer,shape} from './format.js'
+import {outputName,blockSummary} from './format.js'
 
 // Keep the cache ports, gates and wires on one coordinate system during
 // focus changes. Only the row transforms change, never the hardware viewBox.
@@ -43,15 +43,10 @@ export function createBlockView(timeline,context,handlers,switching=false) {
   redraw(scene,switching)
   const {p,r}=plan
   const summary=byId('plan-summary'),bar=bindPlan()
-  const tiles=selection.selected.task.tiles
-  const count=r.blocks>timeline.visible.length?`${r.blocks} 核（图示 ${timeline.visible.length} 核）`:`${r.blocks} 核`
-  const scope=plan.loop.whole?'每区扫描':'本区'
   function summarize(n) {
-    if (plan.segmented) return setText(summary,
-      `${shape(p)} · ${p.type}   →   ${plan.choice.name}   →   ${count} · ${plan.activeCores} 核有任务   /   ${r.tasks} 个 P   /   Tile ${r.tile} 边`)
-    setText(summary,`${shape(p)} · ${p.type}${p.rank?' · '+p.rank+'D':''}   →   ${plan.choice.name}   →   ${count}   /   ${integer(r.tasks)} 个分区 P   /   ${scope} ${integer(n)} 块 T`)
+    setText(summary,blockSummary(plan,n,timeline.visible.length))
   }
-  summarize(tiles)
+  summarize(selection.selected.task.tiles)
   setText(byId('flow-description'),[plan.doc.name,plan.choice.name,r.summary,plan.loop.why,
     '点击分核与切分查看 Host 选路、UB 预算和任务分配。点击副核展开 UB 和计算通道，点击看具体数值追踪当前输出。',
     '点击 GM 格子或核内进度定位。Shift 加点击输出格查看写回。上下键换核，左右键慢放。'].join('。'))

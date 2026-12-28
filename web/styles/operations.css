@@ -130,6 +130,7 @@
   text-overflow: ellipsis;
   overflow: hidden;
 }
+#op-effect[title] {font-size:.9em;max-width:40%}
 #op-effect:empty { display: none; }
 #op-phase { margin-left: auto; color: #63748a; font-size: .94em; }
 #replay-op {

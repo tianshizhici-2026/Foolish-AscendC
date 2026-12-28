@@ -127,13 +127,14 @@ function bindBank(canvas,t,plan) {
     if (grid.output) {
       const {done,compute,writing}=state.totals
       const mark=t.role.symbol
-      const progress=`已写回 ${integer(done)} / ${integer(grid.axis.n)}`
+      const unit=plan.loop.progressUnit
+      const progress=`已完成 ${integer(done)} / ${integer(grid.axis.n)} ${unit}`
       if (t.compact) {
-        caption=writing?'写回中 · '+integer(writing)+' P':progress+' P'
+        caption=writing?'写回中 · '+integer(writing)+' '+unit:progress
         return line()
       }
       textFit(mini,progress,153,8.1)
-      textFit(complete,progress+' 个 '+mark,245)
+      textFit(complete,progress,245)
       textFit(inflight,[compute && `计算中 ${integer(compute)}`,writing && `写回中 ${integer(writing)}`].filter(Boolean).join('  ·  '),238)
       let x=44
       for (const {key,rect,title} of shares) {
@@ -158,8 +159,8 @@ function bindBank(canvas,t,plan) {
     } else {
       if (t.compact) {
         caption=current?(current.op.gate==='scalar'?'逐点读':'搬入')+' · '+bytes(current.item.volume):
-          plan.segmented && t.prop==='indices'?'CSR · 每格 '+grid.per+' 项':
-          '每格 ≤ '+grid.per+' '+t.role.symbol+' · '+bytes(plan.traffic.volumes?.[t.key]??t.count*t.size)
+          plan.segmented && t.prop==='indices'?'每格 '+grid.per+' 项':
+          (grid.per===1?'每格 1':'每格 ≤ '+grid.per)+' 小块(T) · '+bytes(plan.traffic.volumes?.[t.key]??t.count*t.size)
         return line()
       }
       caption=state.scan?'逐列标量访问':state.shared?'本轮共享输入':''

@@ -96,7 +96,7 @@ function describe(plan,lane,frame,state) {
   }
   if (frame.command) return answer('等待下发','Host 正在分核与切分','数据尚未进入 UB')
   if (op.lines) {
-    const title=op.kind==='compute'?`Pass ${op.pass} · ${op.code}`:op.label+' · '+bytes(item.volume)
+    const title=op.kind==='compute'?`第 ${op.pass} 步 · ${op.label}`:op.label+' · '+bytes(item.volume)
     return [title,...op.lines.map(s=>template(s,program.ports))]
   }
   if (item.skip) return answer('跳过搬运','本次无有效数据','不占用输入槽')
@@ -126,7 +126,7 @@ function describe(plan,lane,frame,state) {
   if (section==='before') return answer('初始化 · '+count+' 项','初始化局部累加结果','设置初值与'+(program.auxPurpose??'标记'))
   if (section==='finish') return answer('收尾 · '+count+' 项',['检查 ',badge(program.auxPurpose??'标记','mint')],
     ['未命中保留 ',tensor(ports.find(t=>t.prop==='output'))])
-  if (!p.rank) return answer('逐通道 · '+count+' 项',[out(loop.output.name+'['+tile+']'),' ='],binary('['+tile+']'))
+  if (!p.rank) return answer('逐项相加 · '+count+' 项',[out(loop.output.name+'['+tile+']'),' ='],binary('['+tile+']'))
   if (scan) return answer('命中 '+short(block.hits)+' 项',['逐项比对 ',tensor(index),' == p'],
     ['命中取 ',tensor(source),' 更新 '+operator])
   if (op.range==='indices') return answer('筛行 · 检查 '+count+' 行',
@@ -149,5 +149,5 @@ export function formula(plan,lane,frame,state) {
   const [title,a,b]=describe(plan,lane,frame,state)
   const first=!plan.program.groups && plan.loop.whole && !plan.byRow && !plan.p.self && state.kind==='compute' && lane.block.hits
   return fitted(1405,221,title,'math-title',221,9.6)+line(256,a)+line(289,b)+
-    (first?label(1405,320,'首次取 '+Object.values(plan.p.ports).find(t=>t.prop==='input').name,'math-note'):'')
+    (first?fitted(1405,320,'首次命中直接填入','math-note',82,9):'')
 }

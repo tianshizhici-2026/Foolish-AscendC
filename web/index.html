@@ -29,7 +29,7 @@
       <span id="definition"></span>
     </div>
     <div class="mode-switch" id="modes" role="group" aria-label="观察粒度" hidden>
-      <button id="mode-blocks" type="button" title="按调度分区和 Tile 回放">数据块</button>
+      <button id="mode-blocks" type="button" title="按分区和小块回放">数据块</button>
       <button id="mode-element" type="button" title="切换到内置小样例，观察具体数值">元素<small id="example-hint"></small></button>
     </div>
     <div class="block-options" id="block-options" hidden>
@@ -46,7 +46,7 @@
     </button>
   </header>
 
-  <section id="overview-bar" aria-label="切换路径与查看逻辑读写">
+  <section id="overview-bar" aria-label="切换分核方式与查看数据搬运量">
     <div id="routes" role="group" aria-label="路径对比"></div>
     <div id="metrics">
       <button id="work-compare" type="button" aria-controls="inspector">
@@ -281,14 +281,14 @@
             <label class="indexed dimensions"><span id="n-label">输出行数 N</span><input type="number" name="n" required></label>
             <label class="segments">注意力头 H<input type="number" name="h" min="1" required></label>
             <label class="indexed dimensions"><span id="c-label">列数 C</span><input type="number" name="c" required></label>
-            <label class="segments degree-field">每段度数（一个统一值或按段用逗号分隔）<input type="text" name="degrees" placeholder="2,2,0"></label>
+            <label class="segments degree-field">每组边数（填一个数，或用逗号分隔各组）<input type="text" name="degrees" placeholder="2,2,0"></label>
             <label>数据类型<select name="type"></select></label>
             <label class="indexed">索引形状<select name="rank">
               <option value="2">二维 · 分列偏移</option><option value="repeat">二维 · 同行同值</option><option value="1">一维 · 每行一个</option>
             </select></label>
             <label class="indexed">索引分布<select name="pattern"></select></label>
           </div>
-          <label class="indexed check"><input type="checkbox" name="self"> 将 self 纳入归约（include_self）</label>
+          <label class="indexed check"><input type="checkbox" name="self"> 让原始底值 self 一起比较大小（include_self）</label>
           <p id="pattern-help"></p>
           <h3>调度条件</h3>
           <div class="fields">
@@ -300,7 +300,7 @@
           <p id="tile-help"></p>
         </div>
         <div id="estimate" class="params-section" aria-live="polite">
-          <h3>Host 选路预览</h3>
+          <h3>分核方式预览</h3>
           <div id="estimate-body"></div>
           <p>按有效载荷累计 GM 逻辑读写，假设输入和输出不共用地址。未推断 L2 命中、带宽或运行时间。</p>
         </div>

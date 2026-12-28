@@ -1,6 +1,6 @@
 {
   "schema": "ascendc-blocks/1",
-  "definition":"按 index 把同列的 src 分组，每组取最大值写入 out",
+  "definition":"按 index 指定的目标行把 src 归类，每组取最大值写进 out（未命中保留 self）",
   "exampleHint":"看 8 个数演示",
   "axis": "indexed",
   "op": "max",
@@ -45,7 +45,7 @@
   ],
   "strategies": {
     "atomic": {
-      "card":{"order":3,"label":"输入分核 · 跨核合并","text":"各核先算局部最大值，再在 GM 原子合并"},
+      "card":{"order":3,"label":"输入分核 · 跨核合并","text":"各核先算局部累加结果，再在 GM 原子合并"},
       "split":"partial", "keys":[1,4,5], "tile":2048, "multiple":64, "owner":"输入", "unit":"项",
       "tileSource":{"name":"kInputTile","file":"optimized/op_host/scatter_reduce_policy.h:16"},
       "fact":"atomicBytes", "auxBytes":8,"workspacePerOutput":["value",4,4],
@@ -88,7 +88,7 @@
       "source":"optimized/op_kernel/scatter_reduce.cpp:214–501"
     },
     "rows": {
-      "card":{"order":2,"label":"整行分组","showRank":true,"text":"先筛行号，只搬命中行，向量批算"},
+      "card":{"order":2,"label":"整行分组","showRank":true,"text":"1D 索引，先筛行号只搬命中行，向量批算"},
       "split":"rows", "keys":[12,13,14], "tile":1024, "multiple":64, "owner":"输出行", "unit":"行",
       "tileSource":{"name":"kIndexTile","file":"optimized/op_host/scatter_reduce_policy.h:17"},
       "fact":"rowBytes", "vectorWidth":64,

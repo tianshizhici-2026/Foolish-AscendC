@@ -1,4 +1,4 @@
-import {escape,rect,label,path,unit,centerText,fitted} from '../svg.js'
+import {escape,rect,label,path,unit,centerText,fitted,tensorTag} from '../svg.js'
 import {memoryShell} from '../chip.js'
 import {integer} from './format.js'
 import {gm,gridFor,states} from './gm-grid.js'
@@ -95,13 +95,14 @@ function bank(t) {
   const full=BigInt(count)*BigInt(size)
   const {output,per,axis}=grid
   const mark=role?.symbol??axis.unit
-  const scale=per===1?`每格 1 ${mark}`:`每格 ≤ ${integer(per)} ${mark}`
+  const unit=mark==='P'?'区(P)':mark==='T'?'小块(T)':mark
+  const scale=per===1?`每格 1 ${unit}`:`每格 ≤ ${integer(per)} ${unit}`
   const summary=`${role?.action??(integer(axis.n)+' '+axis.unit)} · ${scale}`
   const desc=[`${name} · ${shape} · ${integer(full)} B`,`${integer(axis.n)} ${mark} · ${scale}`,
     role?.why,'格子按地址从左到右、从上到下排列。点格子可跳到对应位置。'].filter(Boolean).join('\n')
   if (t.compact) return `<g class="b-bank gm-bank dense-bank ${tone}${output?' gm-result':''}" data-bank="${key}"><title>${escape(desc)}</title>`+
-    rect(30,y,526,height,'b-bank-bg',10)+fitted(44,y+23,name,'tensor-tag',135,11)+
-    fitted(187,y+22,shape,'bytes',152,9)+end(542,y+22,'','gm-scale')+
+    rect(30,y,526,height,'b-bank-bg',10)+tensorTag(44,y+23,name)+
+    fitted(238,y+22,shape,'bytes',104,9)+end(542,y+22,'','gm-scale')+
     `<g class="gm-matrix show-parts" data-grid="${key}">`+grid.slots.map(s=>gridCell(t,s)).join('')+'</g>'+
     '<g class="gm-raw off">'+rect(gm.left,y+30,gm.width,height-38,'gm-raw-body',6)+'</g></g>'
   const headings=grid.headings.map(({task,y,h,w})=>{
@@ -115,8 +116,8 @@ function bank(t) {
   const rawY=y+36,rawH=height-61
   return `<g class="b-bank gm-bank ${tone}${output?' gm-result':''}" data-bank="${key}"><title>${escape(desc)}</title>`+
     rect(30,y,526,height,'b-bank-bg',10)+
-    fitted(44,titleY,name,'tensor-tag',output?101:206,10.4)+
-    fitted(542,titleY,summary,'gm-scale',224,8.8,'end')+
+    tensorTag(44,titleY,name)+
+    fitted(542,titleY,summary,'gm-scale',231,9.3,'end')+
     (output?stateCounts():'')+
     `<g class="gm-matrix${few?' few-tiles':''}${mark==='P' && grid.count<=12?' show-parts':''}" data-grid="${key}" role="group" aria-label="${escape(name)} 数据块">`+
       headings+grid.slots.map(s=>gridCell(t,s)).join('')+'</g>'+
@@ -127,7 +128,7 @@ function bank(t) {
 
 export function sharedMemory(plan,banks) {
   const atomic=plan.loop.merge
-  const footer=plan.segmented?'相邻指针定段 · 权重留在核内 · 段末写回':atomic?'全核原子合并 Atomic  ·  全核同步 SyncAll':
+  const footer=plan.segmented?'相邻 ptr 定每组边界 · 权重不落 GM · 算完写回':atomic?'各核合并最大值，等所有核完成再写回':
     plan.byRow?'只搬命中行  ·  整组写回':
     plan.program.gate==='dcache'?'逐点读取  ·  仅命中时取源值':
     plan.loop.whole?'每个分区扫完全部输入再写回':'按地址连续读写  ·  每块独立写回'

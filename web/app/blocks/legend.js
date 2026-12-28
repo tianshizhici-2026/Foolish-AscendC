@@ -61,10 +61,10 @@ export function bindLegend(canvas,scene,context,timeline) {
   const {grid}=outputBank
   const omitted=plan.r.blocks-timeline.visible.length
   const others=byId('legend-omitted')
-  setText(byId('legend-units'),integer(grid.axis.n)+' 个 '+plan.loop.symbol)
+  setText(byId('legend-units'),integer(grid.axis.n)+' '+plan.loop.progressUnit)
   setText(byId('legend-write'),plan.loop.action)
   const rule=byId('legend-rule')
-  setText(rule,plan.loop.whole?'P 留在 UB，T 逐块换入':plan.loop.merge?'P 分输入，合并后分 T 写回':'P 内再切 T，每个 T 单独写回')
+  setText(rule,plan.loop.whole?'结果留在缓存，分批读输入':plan.loop.merge?'输入分核，合并后分块写回':'分区再切小块，逐块写回')
   rule.title=plan.loop.why+'\n'+plan.loop.origin
   status.title=grid.per===1?'按输出块统计 · 空位不计入总数':
     `每格合并至多 ${integer(grid.per)} 块，以下数量按实际块数统计。同一格可包含多种状态。`

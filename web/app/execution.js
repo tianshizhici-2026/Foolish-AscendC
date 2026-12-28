@@ -1,3 +1,4 @@
+import { lowest } from './copy.js'
 import { hardware } from './architecture.js'
 import { gridProfile } from './grid.js'
 import { commandSequence, dispatchFor } from './dispatch.js'
@@ -9,7 +10,7 @@ export const format = v => v == null ? '·' : v === -Infinity ? '−∞' :
 export const displayed = rev => {
   const v=rev?.value
   if (rev?.cell?.bank.decimals!=null && Number.isFinite(v)) {
-    if (v===-Math.fround(3.402823466e38)) return 'kLowest'
+    if (v===lowest) return rev.cell.bank.key==='logsumexp'?'-∞(空)':'极小值'
     return String(+v.toFixed(rev.cell.bank.decimals))
   }
   return format(v)

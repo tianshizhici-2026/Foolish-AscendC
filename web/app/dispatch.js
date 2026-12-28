@@ -106,7 +106,7 @@ export function dispatchFor(doc,run,route,count,sample) {
   const emit=spec.emit
   requireValue(emit && Number.isInteger(emit.blocks) && emit.blocks>=count,'下发核数少于展示的逻辑核数')
   if (emit.key!=null) requireValue(Number.isSafeInteger(emit.key) && emit.key>=0,'无效的 Tiling Key')
-  return {capacity,selected,choices,inputs:fields(spec.inputs,3,facts),resources:fields(spec.resources,3,facts),
+  return {capacity,selected,choices,facts,inputs:fields(spec.inputs,3,facts),resources:fields(spec.resources,3,facts),
     resourceNote:spec.resourceNote ? text(spec.resourceNote,130) : '',
     blocks:emit.blocks,key:emit.key,fields:fields(emit.fields,2,facts),note:text(spec.note,130)}
 }

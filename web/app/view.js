@@ -1,3 +1,4 @@
+import { blockSummary, exampleSummary } from './blocks/format.js'
 import { byId, setText, bindPlan, playbackControls } from './controls.js'
 import { diagram } from './diagram.js'
 import { bindHost } from './host.js'
@@ -5,7 +6,8 @@ import { operationState } from './operations.js'
 import { bindOperations } from './operation-ui.js'
 import { activePanel } from './layout.js'
 import { clamp, displayed, snapshot } from './execution.js'
-import { address, describe, traceTarget, mergeSummary } from './provenance.js'
+import { emptyGroup, lowest } from './copy.js'
+import { sourceAddress, address, describe, traceTarget, mergeSummary } from './provenance.js'
 import { commandAt, positions, transfers, packetLayer, operandAt, resultAt } from './motion.js'
 
 const all = (canvas,q) => Array.from(canvas.querySelectorAll(q))
@@ -154,13 +156,17 @@ function bindings(canvas, plan, scene) {
       toggle(el,'present',!!rev)
       const value = rev ? displayed(rev) : ''
       setText(text,value)
-      if (value.length*11.5>t.maxWidth) {
+      const placeholder=rev?.value===lowest && cell.bank.decimals!=null
+      if (placeholder || value.length*11.5>t.maxWidth) {
         text.setAttribute('textLength',t.maxWidth)
         text.setAttribute('lengthAdjust','spacingAndGlyphs')
       } else text.removeAttribute('textLength')
       const phase = overview && until<time && rev!==snapshot(cell) ? '计算阶段 · ' : ''
       const loc = t.ub ? `格 ${String(el.dataset.slot).padStart(2,'0')} · ` : ''
-      setText(title,history ? `L2 · ${address(cell)}  ${value}` : phase+loc+describeCell(cell,rev))
+      const hint=history ? `L2 · ${address(cell)}  ${value}` : phase+loc+describeCell(cell,rev)
+      const source=sourceAddress(cell)
+      const note=placeholder?(cell.bank.key==='logsumexp'?emptyGroup:'最大打分的初值（源码 kLowest）'):''
+      setText(title,[hint,source!==address(cell)?source:'',note].filter(Boolean).join('\n'))
     }
     for (const {core,text} of meters) {
       const count=occupancy[core], total=scene.cores[core].grids.ub.capacity
@@ -244,7 +250,7 @@ function status(frame, trace, finished, plan) {
   byId('instruction').title=[byId('instruction').textContent,choice?.source,...plan.sources].filter(Boolean).join('\n')
 }
 
-export function createView(plan, chooseStep, initialLane, selectRun, replayOne, onTarget) {
+export function createView(plan, chooseStep, initialLane, selectRun, replayOne, onTarget, projection) {
   const scene=diagram(plan)
   transfers(scene)
   const traces=plan.targets.map(traceTarget)
@@ -256,14 +262,8 @@ export function createView(plan, chooseStep, initialLane, selectRun, replayOne, 
   const bar=bindPlan()
   const d=plan.dispatch
   const shown=scene.cores.length
-  const count=d.blocks+' 核'+(d.blocks!==shown?`（图示 ${shown} 核）`:'')
-  const size=d.inputs.map(([name,value])=>name+' '+value.replaceAll(' × ','×')).join(' · ')
-  const fields=d.fields.map(([name,value])=>{
-    if (name==='chunk') return '每区最多 '+value
-    if (name==='tile') return '每块最多 '+value+(d.choices[d.selected].id==='rows'?' 个行号':' 项')
-    return name+' '+value
-  }).join('   /   ')
-  setText(byId('plan-summary'),`${size}   →   ${d.choices[d.selected].name}   →   ${count}   /   ${fields}`)
+  setText(byId('plan-summary'),projection?
+    blockSummary(projection.plan,projection.selection.selected.task.tiles,shown):exampleSummary(d,shown))
   byId('hardware').setAttribute('viewBox',scene.viewBox)
   byId('inactive-hardware').innerHTML=scene.unused
   byId('drawing').innerHTML=scene.art

@@ -17,6 +17,7 @@ const same = (a,b) => Object.is(a?.value,b?.value)
 export function symbolFor(u) {
   if (!u.dest) return '?'
   if (u.event.op==='copy') return '←'
+  if (u.event.op==='fill' || u.event.op==='mask') return verbs.get(u.event.op)
   return u.event.op
 }
 

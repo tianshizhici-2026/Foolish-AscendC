@@ -1,3 +1,4 @@
+import {routeLabel} from '../copy.js'
 import {byId,setText} from '../controls.js'
 import {patterns} from './regions.js'
 import {limits,planBlocks,versionIssue,preset} from './plan.js'
@@ -52,15 +53,16 @@ function estimate(root,context) {
   const {p,r,traffic:t}=plan
   const key=plan.key==null?'':`  ·  Key ${plan.key}`
   const badge=plan.experimental?'实验条件':'默认分块规则'
-  const header=textBox('div',plan.choice.name+key,'estimate-path')
+  const header=textBox('div',routeLabel(plan.choice.name)+key,'estimate-path')
+  header.title=plan.choice.name
   header.append(textBox('span',badge))
   if (plan.segmented) {
-    const branch=r.perHead?'ProcessTask 逐头':plan.dispatch.spec.facts.maxDegree>r.tile?'ProcessGrouped 长段分块':'ProcessGrouped 短段驻留'
-    root.replaceChildren(textBox('div',branch,'estimate-path'),textBox('strong',shape(p)),
-      textBox('div',`tasks = ${p.tasks} · 启动 ${r.blocks} 核 · ${plan.activeCores} 核有任务`),
-      textBox('div',`Tile ${r.tile} 边 · ${r.perHead?'Align8(C) = '+r.stride:'H × C = '+p.width}`),
-      textBox('div',`每核 UB ${bytes(r.used)} / ${bytes(p.usable)} · workspace 0 B`),
-      textBox('p',r.summary),textBox('h3','全程逻辑读写 · '+bytes(t.total)),
+    header.title+=' · '+r.card.label+' · tasks = '+p.tasks+' · Tile = '+r.tile
+    root.replaceChildren(header,textBox('strong',shape(p)),
+      textBox('div',`${r.tasks} 份任务 · 启动 ${r.blocks} 核 · ${plan.activeCores} 核有任务`),
+      textBox('div',`每次最多搬 ${r.tile} 条边 · ${r.perHead?'每行对齐 '+r.stride:'每条边 '+p.width+' 项'}`),
+      textBox('div',`每核缓存占用 ${bytes(r.used)} / ${bytes(p.usable)} · 无需额外工作区`),
+      textBox('p',r.summary),textBox('h3','总数据搬运量 · '+bytes(t.total)),
       textBox('strong','读 '+bytes(t.reads)+' · 写 '+bytes(t.writes)))
     for (const [key,v] of Object.entries(t.volumes)) {
       const line=textBox('div',key,'traffic-line')
@@ -73,19 +75,20 @@ function estimate(root,context) {
   const owner=`${r.owner}分区 ${integer(r.tasks)} 个 · 启动 ${r.blocks} 核`
   const split=r.split==='balanced'?`每核 ${Math.floor(p.input/r.blocks)} 项 · 余 ${p.input%r.blocks} 项`:
     `每区至多 ${integer(r.chunk)} ${r.unit}`
-  const live=`${split} · Tile ${integer(r.tile)}${r.split==='rows'?' 行号':' 项'}`
+  const live=`${split} · 每块最多 ${integer(r.tile)}${r.split==='rows'?' 行号':' 项'}`
   const usage=`每核 UB ${bytes(r.used)} / ${bytes(p.usable)} 可用 · ${percent(r.used,p.usable)}`
   const source=textBox('p',r.source,'estimate-source')
   source.title=r.source
-  const title=strategies.length>1?'相同目标映射的逻辑读写':'预计逻辑读写'
+  const title=strategies.length>1?'相同目标下的数据搬运量':'预计数据搬运量'
   root.replaceChildren(header,textBox('strong',shape(p)),textBox('div',owner),textBox('div',live),
     textBox('div',usage),textBox('p',r.summary),source,textBox('h3',title))
   const list=strategies.map(s=>s.plan)
   const max=Math.max(...list.map(it=>Number(it.traffic.total)))
   for (const item of list) {
     const stats=item.traffic
-    const label=(plan.model.versions.length>1?item.p.versionInfo.name+' · ':'')+item.choice.name+(item.p.rank?` · ${item.p.rank}D`:'')
+    const label=(plan.model.versions.length>1?item.p.versionInfo.name+' · ':'')+routeLabel(item.choice.name)+(item.p.rank?` · ${item.p.rank}D`:'')
     const row=textBox('div',label,'traffic-line')
+    row.title=item.choice.name
     row.classList.toggle('current',item===plan)
     row.append(textBox('strong',bytes(stats.total)))
     const bar=textBox('div','','traffic-bar')
@@ -114,7 +117,7 @@ export function openSettings(session,apply) {
   const field=key=>form.elements.namedItem(key)
   const indexed=model.axis==='indexed',segmented=model.axis==='segmented'
   form.classList.toggle('segmented',segmented)
-  setText(byId('n-label'),segmented?'节点段数 N':'输出行数 N')
+  setText(byId('n-label'),segmented?'组数 N':'输出行数 N')
   setText(byId('c-label'),segmented?'通道数 C':'列数 C')
   const message=byId('params-error'),preview=byId('estimate-body')
   form.classList.toggle('linear',!indexed)
@@ -166,7 +169,7 @@ export function openSettings(session,apply) {
     const policy=doc.hostPolicies[data.version][0]
     const rule=model.strategies[policy.id]
     const mult=rule.multiple??model.strategies[rule.reuse]?.multiple
-    setText(byId('tile-help'),segmented?'Host 按 N × H 限定核数。分块大小由 Kernel 决定。':`Tile 留空或填 0 时自动确定。自设值须为 ${mult} 的倍数。更改 Tile 或 UB 后显示为实验条件。`)
+    setText(byId('tile-help'),segmented?'启动的核数最多为组数乘以头数。算子会自动决定每批读多少条边。':`Tile 留空或填 0 时自动确定。自设值须为 ${mult} 的倍数。更改 Tile 或 UB 后显示为实验条件。`)
     const go=byId('params-apply')
     try {
       const context=compareVersions(doc,model,data)

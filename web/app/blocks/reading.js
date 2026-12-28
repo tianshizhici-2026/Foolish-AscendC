@@ -1,3 +1,4 @@
+import {routeLabel} from '../copy.js'
 import {byId,setText} from '../controls.js'
 import {instruction} from '../operation-ui.js'
 import {partitionId,tileId} from './identities.js'
@@ -9,7 +10,7 @@ function planning(plan,frame) {
   const c=frame.command,d=plan.dispatch
   const choice=d.choices[c.choice]
   const test=choice?.checks[c.test]
-  const name=choice?.name??plan.choice.name
+  const name=routeLabel(choice?.name??plan.choice.name)
   if (c.phase==='api') return ['api','aclnn · 示意',c.verb,[
     '先确认这次计算需要多少工作区。','准备好工作区和执行器。','把执行请求提交到指定的流。'
   ][c.api]]
@@ -27,31 +28,31 @@ function planning(plan,frame) {
     const note=c.finalFit?`每个分区最多 ${integer(plan.r.chunk)} ${plan.r.unit}，尾区按实际长度处理。`:
       trial?trial.pass?'这个分区能放入 UB，继续确定可用上限。':'当前分区放不进 UB，需要缩小。':
       '先扣除预留空间，再计算每个核能用的容量。'
-    return ['tiling','Tiling',c.verb,note]
+    return ['tiling','切分',c.verb,note]
   }
-  if (c.phase==='cut') return ['tiling','Tiling',c.verb,`沿${plan.r.owner}划出分区 P，确定每轮由一个核负责的范围。`]
-  if (c.phase==='assign') return ['tiling','Tiling','分给各核',c.formula+'。这里只分配任务，数据仍在 GM。']
+  if (c.phase==='cut') return ['tiling','切分',c.verb,`沿${plan.r.owner}划出分区 P，确定每轮由一个核负责的范围。`]
+  if (c.phase==='assign') return ['tiling','切分','分给各核',c.formula+'。这里只分配任务，数据仍在 GM。']
   if (c.phase==='tiles' || c.phase==='finalTiles') {
     const line=c.phase==='finalTiles'?'合并完成后，每个核把负责的输出切成收尾块。':
       plan.loop.whole?`每个输出分区都要重新遍历全部${plan.loop.axis}块。`:
       `在当前分区里切出${plan.loop.axis}块 T，每次处理一块。`
-    return ['tiling','Tiling',c.verb,line]
+    return ['tiling','切分',c.verb,line]
   }
   if (c.phase==='packet') return ['launch','Host',c.verb,c.ready?
-    '确认额外工作区的需求，准备启动。':'把分区长度、块大小等参数写进 TilingData。']
-  return ['launch','Host','启动',`选择 ${plan.choice.name}，各核按切分参数领取自己的工作。`]
+    '确认额外工作区的需求，准备启动。':'把分区长度和块大小打包，准备下发给各核。']
+  return ['launch','Host','启动',`选择 ${routeLabel(plan.choice.name)}，各核按切分参数领取自己的工作。`]
 }
 
 export function stageCue(plan,frame) {
-  if (plan.segmented && frame.overview) return ['overview',plan.choice.name,'执行原理',plan.r.summary]
+  if (plan.segmented && frame.overview) return ['overview',routeLabel(plan.choice.name),'执行原理',plan.r.summary]
   if (plan.segmented && frame.command) {
     const c=frame.command
     return ['host',c.phase==='decision'?'Kernel 选路':'Host',c.verb??'分核与切分',c.note??plan.dispatch.note]
   }
-  if (frame.overview) return ['overview',plan.choice.name,plan.experimental?'实验方案':'执行原理',
+  if (frame.overview) return ['overview',routeLabel(plan.choice.name),plan.experimental?'实验方案':'执行原理',
     plan.program.gate==='dcache'?'每算一个输出，都要逐个检查同列索引。命中时才读源值，结果暂存后写回。':
     plan.byRow?'每个核负责一组输出行。先查行号，只搬命中的源行，再用向量一次算一批。':
-    plan.loop.whole?'每个核在 UB 锁定一段输出 P，轮流读入输入块 T，扫完才写回。':
+    plan.loop.whole?'每个核把自己的输出区留在缓存里，分批读完所有输入，再写回结果。':
     plan.loop.merge?'各核分头读输入，先在核内取最大值，再把局部累加结果合并到全局显存。':plan.r.summary]
   if (frame.command) return planning(plan,frame)
   const {event,time}=frame
@@ -64,7 +65,7 @@ export function stageCue(plan,frame) {
   if (plan.segmented) {
     const action=op.label
     const extra=(op.eachEdge?'边 '+(block.input.start+event.edge)+' · ':'')+
-      (task.resident && op.pass>1 && !op.commit?'驻留复用 · ':'')
+      (task.resident && op.pass>1 && !op.commit?'复用缓存 · ':'')
     return send(action,extra+item.note)
   }
   if (item.skip) return send('跳过','当前范围没有需要搬运的数据。')

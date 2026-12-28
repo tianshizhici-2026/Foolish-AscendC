@@ -1,8 +1,8 @@
 {
   "schema":"ascendc-blocks/1",
   "axis":"segmented",
-  "definition":"按 CSR 节点段对 logits 做 Softmax，再对 messages 加权求和输出 output 与 logsumexp",
-  "exampleHint":"看 3 段演示",
+  "definition":"按 ptr 把边分成多组，组内先按打分(logits)算权重，再把消息(messages)加权求和",
+  "exampleHint":"看 3 组演示",
   "op":"+",
   "types":{"FP32":4},
   "indexBytes":8,
@@ -17,10 +17,10 @@
   "host":{"fields":[["edges","e"],["segments","n"],["heads","h"],["channels","c"],["tasks","tasks"]],"fieldType":"uint32_t"},
   "defaults":{"n":6,"h":8,"c":16,"cores":3,"type":"FP32","degrees":"2,2,0,14,14,16","version":"forward"},
   "presets":[
-    {"name":"合批 · 短段驻留","route":"resident"},
-    {"name":"合批 · 长段分块","route":"tiled","degrees":"40,2,0,2,2,2"},
-    {"name":"逐头 · 非 8 倍数头","route":"task","h":4,"c":32},
-    {"name":"含空段 · 两条边心算","route":"resident","n":3,"degrees":"2,2,0"}
+    {"name":"短组一次读完","route":"resident"},
+    {"name":"长组分批重读","route":"tiled","degrees":"40,2,0,2,2,2"},
+    {"name":"单头逐边算","route":"task","h":4,"c":32},
+    {"name":"含空组 · 两条边心算","route":"resident","n":3,"degrees":"2,2,0"}
   ],
   "versions":[{"id":"forward","name":"前向融合","reserve":0,"workspace":"zero","source":"op_host/arch22/segment_softmax_aggregate_tiling.cpp · Tiling"}],
   "segment":{"ub":192,"maxChannels":4096,"alignChannels":8,"tileCap":32,"tileValues":8192,"headTile":256,
@@ -40,59 +40,59 @@
       {"key":"output","name":"输出累加","short":"累加","result":true,"parts":[["accBuf_",16384]],"purpose":"锁定留存至段末"}
     ],
     "program":{
-      "overview":["三遍融合 · 权重留在 UB","{logits} → Max → Exp 和","{权重:mint} × {messages} → {acc:gold}"],
-      "stages":["读边分数","求 Max","求 Exp 和","搬消息","加权累加","写回双输出"],
+      "overview":["三步算出加权和","用 {logits} 算出每条边的权重","{权重:mint} × {messages} → {累加:gold}"],
+      "stages":["读边分数","找最大值","算分母","搬消息","加权累加","写回双输出"],
       "enter":[
         {"load":"ptr","stage":0,"gate":"scalar","fills":["aux","output"],"code":"GetValue · Duplicate",
-         "label":"读取段边界","lines":["{ptr} → [起点, 终点)","清零 {acc:gold}，初始化最大值"],
-         "note":"每个工作单元读取两个 INT64 段指针。空段跳过三遍计算，直接写回 0 与 kLowest。"}
+         "label":"读取组边界","lines":["{ptr} → [起点, 终点)","清零 {累加值:gold}，设好初值"],
+         "note":"读相邻两个 ptr，确定本组有哪些边。两个值相等就是空组。"}
       ],
       "passes":[
         [
-          {"load":"logits","stage":0,"fills":["logits"],"code":"LoadScores","label":"读边分数","lines":["把 {logits} 搬入 UB","逐块扫描本段边"],
-           "note":"所有头连续搬入 scoreBuf_。本段能放入一块时，后两遍直接复用该槽。",
-           "perHead":{"eachEdge":true,"gate":"scalar","fills":[],"code":"GetValue","lines":["逐点读取 {logits}","直接送入 Scalar"],"note":"逐头按 H 跨度逐点读分数，第一遍直接求标量最大值，不填充 scoreBuf_。"}},
-          {"compute":"aux","stage":1,"use":["logits","aux"],"unit":"vector","code":"Max","label":"求段最大值",
-           "lines":["① 扫 {logits}，求段内最大","{max:mint} = Max(max, {logits})"],
+          {"load":"logits","stage":0,"fills":["logits"],"code":"LoadScores","label":"读边分数","lines":["把 {logits} 搬入 UB","分批读本组的边"],
+           "note":"一次能读完本组打分时，后两步可以直接用缓存里的值。",
+           "perHead":{"eachEdge":true,"gate":"scalar","fills":[],"code":"GetValue","lines":["逐点读取 {logits}","直接送入 Scalar"],"note":"每次只读当前头的一个打分，和目前的最大值比较。"}},
+          {"compute":"aux","stage":1,"use":["logits","aux"],"unit":"vector","code":"Max","label":"找本组最大打分",
+           "lines":["逐个比较 {logits}","留下 {最高打分:mint}"],
            "note":"每个头独立保留最大分数。此时 messages 还没有搬入。",
            "perHead":{"eachEdge":true,"unit":"scalar","use":["aux"],"code":"Scalar max"}}
         ],
         [
           {"load":"logits","when":"stream","stage":2,"fills":["logits"],"code":"LoadScores","label":"重读分数",
-           "lines":["② 重读 {logits}","覆盖上一块分数"],"note":"本段不驻留，第二遍重新读入分数，准备减去最大值。",
+           "lines":["② 重读 {logits}","覆盖上一块分数"],"note":"重新读入打分，准备减去最高分。",
            "perHead":{"gate":"scalar","code":"FillExp · GetValue"}},
-          {"compute":"aux","stage":2,"use":["logits","aux"],"fills":["logits"],"unit":"vector","code":"Sub · Exp · Add","label":"求 Exp 和",
-           "lines":["② 算归一化分母","{sum:mint} += Exp({logits} − max)"],
-           "note":"减去最大值后原位计算 Exp，再按头累加分母。中间量留在核内。",
-           "perHead":{"code":"FillExp · Scalar sum","note":"逐点减最大值，Vector 计算 Exp，Scalar 累加本头的分母。"}}
+          {"compute":"aux","stage":2,"use":["logits","aux"],"fills":["logits"],"unit":"vector","code":"Sub · Exp · Add","label":"算归一化分母",
+           "lines":["打分先减去最高分","指数值相加 → {分母:mint}"],
+           "note":"每个打分减去最高分后取指数。把这些指数值加起来，就是计算权重的分母。",
+           "perHead":{"code":"FillExp · Scalar sum","note":"逐个打分减去最高分，取指数，再把结果相加。"}}
         ],
         [
           {"load":"logits","when":"stream","stage":3,"fills":["logits"],"code":"LoadScores","label":"再次重读",
            "lines":["③ 重读 {logits}","分母 {sum:mint} 仍留在核内"],"note":"第三遍重读本块分数，下一步重新计算 Exp。",
            "perHead":{"gate":"scalar","code":"FillExp · GetValue"}},
-          {"compute":"logits","when":"stream","stage":3,"unit":"vector","use":["logits","aux"],"code":"Exponentiate","label":"重算 Exp",
-           "lines":["③ 覆盖分数槽","{exp:violet} = Exp({logits} − max)"],"note":"重算当前块的指数，避免把中间权重写入 GM。","perHead":{"code":"FillExp · Exp"}},
+          {"compute":"logits","when":"stream","stage":3,"unit":"vector","use":["logits","aux"],"code":"Exponentiate","label":"重算指数",
+           "lines":["用指数值覆盖原打分","{exp:violet} = Exp({logits} − max)"],"note":"重算当前块的指数，避免把中间权重写入 GM。","perHead":{"code":"FillExp · Exp"}},
           {"load":"messages","stage":3,"fills":["messages"],"code":"DataCopyPad","label":"搬消息",
            "lines":["③ 搬入 {messages}","准备乘以 {权重:mint}"],"note":"按边连续搬入所有头的消息，分数槽中的 Exp 可直接参与计算。",
            "perHead":{"eachEdge":true,"note":"MTE2 逐边搬入当前头的 C 个通道，UB 补零到 Align8(C)，GM 只计有效字节。"}},
-          {"compute":"output","eachEdge":true,"stage":4,"unit":"vector","use":["logits","messages","aux","output"],"fills":["aux"],"code":"Div · Gather · Mul · Add","label":"融合加权累加",
-           "lines":["③ 融合加权累加（不落 GM）","{acc:gold} += ({exp:violet} / {sum:mint}) × {messages}"],
-           "note":"按头计算 alpha = exp / sum，广播到各通道。累加结果锁在 UB，权重不落 GM。",
-           "perHead":{"code":"Muls · Add","note":"Scalar 求 alpha，Vector 用 Muls / Add 逐边加权累加，权重不落 GM。"}}
+          {"compute":"output","eachEdge":true,"stage":4,"unit":"vector","use":["logits","messages","aux","output"],"fills":["aux"],"code":"Div · Gather · Mul · Add","label":"按权重加权累加",
+           "lines":["权重 = 指数值 ÷ 分母","{累加:gold} += {权重:mint} × {messages}"],
+           "note":"每条边的权重乘以它的消息，再把结果加起来。权重只留在核内。",
+           "perHead":{"code":"Muls · Add","label":"逐边加权累加","note":"逐条读消息，乘以当前边的权重，再把结果加到本组的总和里。"}}
         ]
       ],
       "leave":[
         {"write":["output","logsumexp"],"stage":5,"commit":true,"use":["output","aux"],"code":"Log · Add · DataCopyPad","label":"写回双输出",
-         "lines":["写回 {output} 与 {logsumexp} → GM","{acc:gold} 与 {max + ln(sum):rose}"],
+         "lines":["写回 {output} 与 {logsumexp} → GM","{加权和:gold} 与 {max + ln(sum):rose}"],
          "note":"段末经 MTE3 先写 output，再写 logsumexp = max + ln(sum)。两个输出各写一次。",
-         "empty":{"lines":["空段 · 跳过三遍计算","{output} = 0，{logsumexp} = kLowest"],"note":"空段不计算 Log。写回全零消息与有限下界 kLowest（FP32 最小有限值）。"},
+         "empty":{"lines":["空组 · 跳过计算","{output} = 0，{logsumexp} = -∞(空)"],"note":"空组没有边，写回 0 和极小值占位（源码 kLowest）。"},
          "perHead":{"write":["logsumexp","output"],"code":"StoreLse · DataCopyPad","note":"逐头先经 StoreLse 写回 max + ln(sum)，再写回 C 个通道的累加值。"}}
       ]
     }
   },
   "strategies":{
-    "resident":{"split":"segments","card":{"order":1,"label":"ProcessGrouped","text":"logits 只搬一次，三遍复用 UB，所有头连续搬运"},"summary":"短段分数驻留，第二遍原位计算 Exp，第三遍直接复用。"},
-    "tiled":{"split":"segments","card":{"order":2,"label":"ProcessGrouped","text":"超长段分块，后两遍重读 logits，第三遍重算 Exp"},"summary":"长段按块重读，短段仍驻留。每段独立判断，仅读取本段边。"},
-    "task":{"split":"heads","card":{"order":3,"label":"ProcessTask","text":"按段和头分核，逐点读分数，逐边搬消息并累加"},"summary":"每头独立处理。Scalar 读分数，MTE2 逐边搬消息，Vector 做 Muls / Add。"}
+    "resident":{"split":"segments","card":{"order":1,"label":"ProcessGrouped","text":"短段驻留，logits 只搬一次进 UB，三遍原地复用"},"summary":"每组打分只读一次，先找最大值，再算分母，最后按权重累加消息。"},
+    "tiled":{"split":"segments","card":{"order":2,"label":"ProcessGrouped","text":"长段分块，超 UB 边界后两遍需重读 logits"},"summary":"一组打分放不下时就分批读，算分母和加权求和时各重读一次。短组仍只读一次。"},
+    "task":{"split":"heads","card":{"order":3,"label":"ProcessTask","text":"按组与头分核，逐点读分数、逐边搬消息"},"summary":"每个头单独处理。先逐个读打分，再一条边一条边地读消息、加权求和。"}
   }
 }

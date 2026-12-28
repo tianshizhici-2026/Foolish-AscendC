@@ -64,7 +64,7 @@ function linearProbe(plan,w) {
       do { id='ub'+i++ } while (names.has(id))
     }
     names.add(id)
-    return {...local(id,t.tone,n),caption:t.name+(outputs.includes(t)?' 输出':'')}
+    return {...local(id,t.tone,n),name:t.name,caption:t.name+(outputs.includes(t)?' 输出':'')}
   })
   const ref=(port,j)=>banks[ports.indexOf(port)].id+':'+j
   const steps=[step('Host','Tiling',plan.r.summary,2400),

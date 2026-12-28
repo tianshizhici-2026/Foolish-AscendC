@@ -1,22 +1,23 @@
 // A generated flow/1 trace contains physical GM offsets and FP32 values,
 // including the values of intermediate writes. Only the displayed head
 // and channel are projected. They are independent reductions in the kernel.
+import {emptyGroup,lowest} from '../copy.js'
+
 const f=Math.fround
-const lowest=-f(3.402823466e38)
 const dma=['gm','l2','mte2','ub'],scalar=['gm','l2','scalar']
 const vector=['ub','vector','ub'],control=['ub','scalar','ub'],store=['ub','mte3','l2','gm']
 const from=(key,i)=>key+':'+i
 const local=(id,caption,color,size,indices)=>({id,caption,color,size,indices})
 const phases=[
-  ['分核与切分','Tiling','Host 按 N × H 启动，Kernel 按段或逐头轮转。'],
-  ['读取段边界','GetValue · Duplicate','相邻指针相等表示空段。清零 acc，最大值初始化为 kLowest。'],
-  ['求 Max','Max','各头只在自己的 CSR 边区间取最大值。'],
-  ['求 Exp','Exp(logits − max)','减最大值再计算 Exp，防止指数溢出。'],
+  ['分核与切分','Tiling','CPU 按组数和头数分派任务，各核轮流领取。'],
+  ['读取组边界','GetValue · Duplicate','相邻 ptr 相等就是空组。先把累加值清零，把最大打分设为极小值。'],
+  ['找最大值','Max','每个头只在本组的边里找最高打分。'],
+  ['算指数','Exp(logits − max)','减最大值再计算 Exp，防止指数溢出。'],
   ['求和','Add','累加指数，得到 Softmax 分母。'],
   ['归一化','Div','分数指数除以本头的分母。权重只在核内流动。'],
   ['加权累加','Mul / Muls · Add','搬入消息后乘以 alpha，逐边累加。'],
-  ['求对数和','max + Log(sum)','空段保留 kLowest。ln 2 约为 0.69，1 + ln 2 约为 1.69。'],
-  ['写回双输出','DataCopyPad','两个输出各写一次，空段写回零与 kLowest。']
+  ['求对数和','max + Log(sum)','空组保留极小值。ln 2 约为 0.69，1 + ln 2 约为 1.69。'],
+  ['写回双输出','DataCopyPad',emptyGroup]
 ]
 
 function bank(plan,key) {
@@ -71,14 +72,14 @@ export function softmaxRun(plan,points) {
     const aux=['max','sum','α','乘积','ln','lse']
     const banks=[local('score','logits','violet',size),local('msg','messages','cyan',size),
       local('tmp','辅助缓冲','mint',aux.length,aux),local('acc','输出累加','gold',1)]
-    cores.push({number:point.core,note:`段 ${s} · 头 ${head} · 通道 ${ch} · ${d?d+' 条边':'空段'}`,banks})
+    cores.push({number:point.core,note:`组 ${s} · 头 ${head} · 通道 ${ch} · ${d?d+' 条边':'空组'}`,banks})
     const trace=steps.map(()=>[])
     function emit(phase,via,op,read,to,value,note,controls) {
       trace[phase].push({core,via,op,note,rows:[{read,to,value,controls}]})
     }
     const copy=(phase,via,a,b,v,note)=>emit(phase,via,'copy',[a],b,v,note)
-    trace[1].push({core,via:scalar,op:'check',note:'读取相邻 CSR 段指针，确定当前头的边区间。',rows:[{read:[left,right]}]})
-    const init=(dest,v)=>emit(1,vector,'fill',[],dest,v,'核内初始化，空段也必须生成两个输出。',[left,right])
+    trace[1].push({core,via:scalar,op:'check',note:'读相邻两个 ptr，找到本组的第一条边和结束位置。',rows:[{read:[left,right]}]})
+    const init=(dest,v)=>emit(1,vector,'fill',[],dest,v,'核内初始化，空组也必须生成两个输出。',[left,right])
     init('acc:0',0)
     init('tmp:0',lowest)
     if (d) init('tmp:1',0)
@@ -130,10 +131,10 @@ export function softmaxRun(plan,points) {
       for (const v of group) {
         const phase=v.i?6:5
         const m=from('msg',v.i)
-        emit(phase,maxUnit,'÷',[slots(v),'tmp:1'],'tmp:2',alpha,'alpha = exp / sum，中间权重不写入 GM。')
+        emit(phase,maxUnit,'÷',[slots(v),'tmp:1'],'tmp:2',alpha,'用每条边的指数值除以总和得到权重，权重只留在核内。')
         if (taskPath) copy(6,dma,v.m,m,v.message,'本头按边搬入 C 个通道，补零到 Align8(C)。')
         const weighted=f(alpha*v.message)
-        emit(6,vector,'×',['tmp:2',m],'tmp:3',weighted,'当前边的 alpha 乘以消息值。')
+        emit(6,vector,'×',['tmp:2',m],'tmp:3',weighted,'当前边的权重乘以消息值。')
         acc=f(acc+weighted)
         emit(6,vector,'+',['acc:0','tmp:3'],'acc:0',acc,'将当前边的加权消息加入输出累加器。')
       }
@@ -145,8 +146,8 @@ export function softmaxRun(plan,points) {
       emit(7,vector,'ln',['tmp:1'],'tmp:4',log,'自然对数 ln(sum)，ln 2 约为 0.69。')
       emit(7,maxUnit,'+',['tmp:0','tmp:4'],'tmp:5',result,'logsumexp = max + ln(sum)，保留 FP32 值。')
     }
-    const writeOut=()=>copy(8,store,'acc:0',out,acc,d?'写回加权和。':'空段写回 0。')
-    const writeLse=()=>copy(8,store,d?'tmp:5':'tmp:0',lse,result,d?'写回对数和。':'空段写回 kLowest，即 FP32 最小有限值。')
+    const writeOut=()=>copy(8,store,'acc:0',out,acc,d?'写回加权和。':'空组写回 0。')
+    const writeLse=()=>copy(8,store,d?'tmp:5':'tmp:0',lse,result,d?'写回对数和。':emptyGroup)
     if (taskPath) {writeLse();writeOut()} else {writeOut();writeLse()}
     for (const [j,events] of trace.entries()) events.forEach((event,k)=>{
       event.time=[k*100/events.length,(k+1)*100/events.length]
@@ -165,11 +166,11 @@ export function softmaxRun(plan,points) {
   }
   // Reserve enough of the proportional rail for every chapter label.
   for (const step of steps) step.ms=Math.min(5200,Math.max(3800,step.ms))
-  if (!steps[3].events.length) steps[4].name='求 Exp 和'
+  if (!steps[3].events.length) steps[4].name='算分母'
   for (const step of steps) if (!step.events.length && step!==steps[0]) step.ms=0
   return {label:plan.choice.name,dynamic:true,primary:'acc',decimals:2,meta:'FP32 · 单头单通道投影',
     hint:omitted?`合成输入 · 折叠 ${omitted} 条同分、零消息边，全部计入分母。`:
-      '投影一个头和通道。显示两位小数，ln 2 ≈ 0.69。空段写回 0 和 kLowest。',
+      '只看一个头、一个通道。空组没有边，写回 0 和极小值占位。',
     expression:'output = Σ (exp / sum) × messages',dispatch:plan.dispatch.spec,
     tensors:Object.values(tensors),cores,steps:steps.filter(s=>s.ms),sources:[r.source]}
 }

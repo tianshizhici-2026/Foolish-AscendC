@@ -21,7 +21,7 @@ function accumulation(el,box,lane,time) {
     const n=lane.task.degree
     const done=lane.accumulated+(lane.reducing && time===lane.end?(lane.edge==null?lane.block.input.size:1):0)
     el.querySelector('.acc-done').setAttribute('width',n?(box.w-24)*done/n:0)
-    return n?'已累加 '+integer(done)+'/'+integer(n)+' 边':'空段 · 保留零值'
+    return n?'已累加 '+integer(done)+'/'+integer(n)+' 边':'空组 · 保留零值'
   }
   const n=lane.task?.tiles??0
   const done=n && lane.section!=='idle'?lane.tile+Number(time>=lane.tileEnd):0
@@ -179,7 +179,7 @@ function declaredCaption(plan,lane,frame,state,box,snapshot,progress) {
     else if (held) status=reused?'驻留复用 · UB':repeated?'重读 · 已覆盖':read?'读取中':'已就位'
     else if (!held) {
       const next=plan.program.sequence.find(a=>a.load===key && a.fills?.includes(key))
-      if (next?.pass>1) status='Pass '+next.pass+' 搬入'
+      if (next?.pass>1) status='第 '+next.pass+' 步搬入'
     }
   } else if (held) status=update?'更新中':'核内留存'
   if (draining) status='写回中'

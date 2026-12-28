@@ -16,6 +16,7 @@
 #flow .stage-launch.waiting .fact-value { visibility: hidden; }
 #flow .stage-launch.waiting .control-body { fill: #fafbfd; stroke: #ccd8e7; }
 #flow .relay-title { font-size: 16px; fill: #304c72; font-weight: 620; }
+#flow .relay-source { font: 14px var(--mono); fill: #637897; }
 #flow .host-flow .branch { --ink-line: #7a95b9; pointer-events: none; }
 #flow .host-flow .branch.hit { --ink-line: var(--pass-line); }
 #flow .host-flow .branch.miss { --ink-line: #cf9156; }

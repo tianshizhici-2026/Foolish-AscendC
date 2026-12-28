@@ -89,7 +89,7 @@
       "primary": "acc",
       "decimals": 2,
       "meta": "FP32 · 单头单通道投影",
-      "hint": "投影一个头和通道。显示两位小数，ln 2 ≈ 0.69。空段写回 0 和 kLowest。",
+      "hint": "只看一个头、一个通道。空组没有边，写回 0 和极小值占位。",
       "expression": "output = Σ (exp / sum) × messages",
       "dispatch": {
         "policy": "forward",
@@ -98,6 +98,7 @@
           "n": 3,
           "h": 8,
           "c": 16,
+          "e": 4,
           "width": 128,
           "tasks": 24,
           "maxDegree": 2,
@@ -190,7 +191,7 @@
       "cores": [
         {
           "number": 0,
-          "note": "段 0 · 头 0 · 通道 0 · 2 条边",
+          "note": "组 0 · 头 0 · 通道 0 · 2 条边",
           "banks": [
             {
               "id": "score",
@@ -221,7 +222,7 @@
         },
         {
           "number": 1,
-          "note": "段 1 · 头 0 · 通道 0 · 2 条边",
+          "note": "组 1 · 头 0 · 通道 0 · 2 条边",
           "banks": [
             {
               "id": "score",
@@ -252,7 +253,7 @@
         },
         {
           "number": 2,
-          "note": "段 2 · 头 0 · 通道 0 · 空段",
+          "note": "组 2 · 头 0 · 通道 0 · 空组",
           "banks": [
             {
               "id": "score",
@@ -286,21 +287,21 @@
         {
           "name": "分核与切分",
           "code": "Tiling",
-          "note": "Host 按 N × H 启动，Kernel 按段或逐头轮转。",
+          "note": "CPU 按组数和头数分派任务，各核轮流领取。",
           "ms": 3800,
           "events": []
         },
         {
-          "name": "读取段边界",
+          "name": "读取组边界",
           "code": "GetValue · Duplicate",
-          "note": "相邻指针相等表示空段。清零 acc，最大值初始化为 kLowest。",
+          "note": "相邻 ptr 相等就是空组。先把累加值清零，把最大打分设为极小值。",
           "ms": 3800,
           "events": [
             {
               "core": 0,
               "via": ["gm","l2","scalar"],
               "op": "check",
-              "note": "读取相邻 CSR 段指针，确定当前头的边区间。",
+              "note": "读相邻两个 ptr，找到本组的第一条边和结束位置。",
               "rows": [
                 {
                   "read": ["ptr:0","ptr:1"]
@@ -312,7 +313,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -327,7 +328,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -342,7 +343,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -357,7 +358,7 @@
               "core": 1,
               "via": ["gm","l2","scalar"],
               "op": "check",
-              "note": "读取相邻 CSR 段指针，确定当前头的边区间。",
+              "note": "读相邻两个 ptr，找到本组的第一条边和结束位置。",
               "rows": [
                 {
                   "read": ["ptr:1","ptr:2"]
@@ -369,7 +370,7 @@
               "core": 1,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -384,7 +385,7 @@
               "core": 1,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -399,7 +400,7 @@
               "core": 1,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -414,7 +415,7 @@
               "core": 2,
               "via": ["gm","l2","scalar"],
               "op": "check",
-              "note": "读取相邻 CSR 段指针，确定当前头的边区间。",
+              "note": "读相邻两个 ptr，找到本组的第一条边和结束位置。",
               "rows": [
                 {
                   "read": ["ptr:2","ptr:3"]
@@ -426,7 +427,7 @@
               "core": 2,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -441,7 +442,7 @@
               "core": 2,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -455,9 +456,9 @@
           ]
         },
         {
-          "name": "求 Max",
+          "name": "找最大值",
           "code": "Max",
-          "note": "各头只在自己的 CSR 边区间取最大值。",
+          "note": "每个头只在本组的边里找最高打分。",
           "ms": 3800,
           "events": [
             {
@@ -575,7 +576,7 @@
           ]
         },
         {
-          "name": "求 Exp",
+          "name": "算指数",
           "code": "Exp(logits − max)",
           "note": "减最大值再计算 Exp，防止指数溢出。",
           "ms": 3800,
@@ -796,7 +797,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "÷",
-              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "note": "用每条边的指数值除以总和得到权重，权重只留在核内。",
               "rows": [
                 {
                   "read": ["score:0","tmp:1"],
@@ -838,7 +839,7 @@
               "core": 1,
               "via": ["ub","vector","ub"],
               "op": "÷",
-              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "note": "用每条边的指数值除以总和得到权重，权重只留在核内。",
               "rows": [
                 {
                   "read": ["score:0","tmp:1"],
@@ -860,7 +861,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "×",
-              "note": "当前边的 alpha 乘以消息值。",
+              "note": "当前边的权重乘以消息值。",
               "rows": [
                 {
                   "read": ["tmp:2","msg:0"],
@@ -888,7 +889,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "÷",
-              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "note": "用每条边的指数值除以总和得到权重，权重只留在核内。",
               "rows": [
                 {
                   "read": ["score:1","tmp:1"],
@@ -902,7 +903,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "×",
-              "note": "当前边的 alpha 乘以消息值。",
+              "note": "当前边的权重乘以消息值。",
               "rows": [
                 {
                   "read": ["tmp:2","msg:1"],
@@ -930,7 +931,7 @@
               "core": 1,
               "via": ["ub","vector","ub"],
               "op": "×",
-              "note": "当前边的 alpha 乘以消息值。",
+              "note": "当前边的权重乘以消息值。",
               "rows": [
                 {
                   "read": ["tmp:2","msg:0"],
@@ -958,7 +959,7 @@
               "core": 1,
               "via": ["ub","vector","ub"],
               "op": "÷",
-              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "note": "用每条边的指数值除以总和得到权重，权重只留在核内。",
               "rows": [
                 {
                   "read": ["score:1","tmp:1"],
@@ -972,7 +973,7 @@
               "core": 1,
               "via": ["ub","vector","ub"],
               "op": "×",
-              "note": "当前边的 alpha 乘以消息值。",
+              "note": "当前边的权重乘以消息值。",
               "rows": [
                 {
                   "read": ["tmp:2","msg:1"],
@@ -1001,7 +1002,7 @@
         {
           "name": "求对数和",
           "code": "max + Log(sum)",
-          "note": "空段保留 kLowest。ln 2 约为 0.69，1 + ln 2 约为 1.69。",
+          "note": "空组保留极小值。ln 2 约为 0.69，1 + ln 2 约为 1.69。",
           "ms": 3800,
           "events": [
             {
@@ -1065,7 +1066,7 @@
         {
           "name": "写回双输出",
           "code": "DataCopyPad",
-          "note": "两个输出各写一次，空段写回零与 kLowest。",
+          "note": "空组没有边，写回 0 和极小值占位（源码 kLowest）",
           "ms": 3800,
           "events": [
             {
@@ -1128,7 +1129,7 @@
               "core": 2,
               "via": ["ub","mte3","l2","gm"],
               "op": "copy",
-              "note": "空段写回 0。",
+              "note": "空组写回 0。",
               "rows": [
                 {
                   "read": ["acc:0"],
@@ -1142,7 +1143,7 @@
               "core": 2,
               "via": ["ub","mte3","l2","gm"],
               "op": "copy",
-              "note": "空段写回 kLowest，即 FP32 最小有限值。",
+              "note": "空组没有边，写回 0 和极小值占位（源码 kLowest）",
               "rows": [
                 {
                   "read": ["tmp:0"],
@@ -1163,7 +1164,7 @@
       "primary": "acc",
       "decimals": 2,
       "meta": "FP32 · 单头单通道投影",
-      "hint": "投影一个头和通道。显示两位小数，ln 2 ≈ 0.69。空段写回 0 和 kLowest。",
+      "hint": "只看一个头、一个通道。空组没有边，写回 0 和极小值占位。",
       "expression": "output = Σ (exp / sum) × messages",
       "dispatch": {
         "policy": "forward",
@@ -1172,6 +1173,7 @@
           "n": 3,
           "h": 8,
           "c": 512,
+          "e": 6,
           "width": 4096,
           "tasks": 24,
           "maxDegree": 4,
@@ -1264,7 +1266,7 @@
       "cores": [
         {
           "number": 0,
-          "note": "段 0 · 头 0 · 通道 0 · 4 条边",
+          "note": "组 0 · 头 0 · 通道 0 · 4 条边",
           "banks": [
             {
               "id": "score",
@@ -1295,7 +1297,7 @@
         },
         {
           "number": 1,
-          "note": "段 1 · 头 0 · 通道 0 · 2 条边",
+          "note": "组 1 · 头 0 · 通道 0 · 2 条边",
           "banks": [
             {
               "id": "score",
@@ -1326,7 +1328,7 @@
         },
         {
           "number": 2,
-          "note": "段 2 · 头 0 · 通道 0 · 空段",
+          "note": "组 2 · 头 0 · 通道 0 · 空组",
           "banks": [
             {
               "id": "score",
@@ -1360,21 +1362,21 @@
         {
           "name": "分核与切分",
           "code": "Tiling",
-          "note": "Host 按 N × H 启动，Kernel 按段或逐头轮转。",
+          "note": "CPU 按组数和头数分派任务，各核轮流领取。",
           "ms": 3800,
           "events": []
         },
         {
-          "name": "读取段边界",
+          "name": "读取组边界",
           "code": "GetValue · Duplicate",
-          "note": "相邻指针相等表示空段。清零 acc，最大值初始化为 kLowest。",
+          "note": "相邻 ptr 相等就是空组。先把累加值清零，把最大打分设为极小值。",
           "ms": 3800,
           "events": [
             {
               "core": 0,
               "via": ["gm","l2","scalar"],
               "op": "check",
-              "note": "读取相邻 CSR 段指针，确定当前头的边区间。",
+              "note": "读相邻两个 ptr，找到本组的第一条边和结束位置。",
               "rows": [
                 {
                   "read": ["ptr:0","ptr:1"]
@@ -1386,7 +1388,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -1401,7 +1403,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -1416,7 +1418,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -1431,7 +1433,7 @@
               "core": 1,
               "via": ["gm","l2","scalar"],
               "op": "check",
-              "note": "读取相邻 CSR 段指针，确定当前头的边区间。",
+              "note": "读相邻两个 ptr，找到本组的第一条边和结束位置。",
               "rows": [
                 {
                   "read": ["ptr:1","ptr:2"]
@@ -1443,7 +1445,7 @@
               "core": 1,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -1458,7 +1460,7 @@
               "core": 1,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -1473,7 +1475,7 @@
               "core": 1,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -1488,7 +1490,7 @@
               "core": 2,
               "via": ["gm","l2","scalar"],
               "op": "check",
-              "note": "读取相邻 CSR 段指针，确定当前头的边区间。",
+              "note": "读相邻两个 ptr，找到本组的第一条边和结束位置。",
               "rows": [
                 {
                   "read": ["ptr:2","ptr:3"]
@@ -1500,7 +1502,7 @@
               "core": 2,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -1515,7 +1517,7 @@
               "core": 2,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -1529,9 +1531,9 @@
           ]
         },
         {
-          "name": "求 Max",
+          "name": "找最大值",
           "code": "Max",
-          "note": "各头只在自己的 CSR 边区间取最大值。",
+          "note": "每个头只在本组的边里找最高打分。",
           "ms": 5120,
           "events": [
             {
@@ -1705,7 +1707,7 @@
           ]
         },
         {
-          "name": "求 Exp",
+          "name": "算指数",
           "code": "Exp(logits − max)",
           "note": "减最大值再计算 Exp，防止指数溢出。",
           "ms": 3800,
@@ -2150,7 +2152,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "÷",
-              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "note": "用每条边的指数值除以总和得到权重，权重只留在核内。",
               "rows": [
                 {
                   "read": ["score:0","tmp:1"],
@@ -2192,7 +2194,7 @@
               "core": 1,
               "via": ["ub","vector","ub"],
               "op": "÷",
-              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "note": "用每条边的指数值除以总和得到权重，权重只留在核内。",
               "rows": [
                 {
                   "read": ["score:0","tmp:1"],
@@ -2214,7 +2216,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "×",
-              "note": "当前边的 alpha 乘以消息值。",
+              "note": "当前边的权重乘以消息值。",
               "rows": [
                 {
                   "read": ["tmp:2","msg:0"],
@@ -2242,7 +2244,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "÷",
-              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "note": "用每条边的指数值除以总和得到权重，权重只留在核内。",
               "rows": [
                 {
                   "read": ["score:1","tmp:1"],
@@ -2256,7 +2258,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "×",
-              "note": "当前边的 alpha 乘以消息值。",
+              "note": "当前边的权重乘以消息值。",
               "rows": [
                 {
                   "read": ["tmp:2","msg:1"],
@@ -2396,7 +2398,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "÷",
-              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "note": "用每条边的指数值除以总和得到权重，权重只留在核内。",
               "rows": [
                 {
                   "read": ["score:2","tmp:1"],
@@ -2410,7 +2412,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "×",
-              "note": "当前边的 alpha 乘以消息值。",
+              "note": "当前边的权重乘以消息值。",
               "rows": [
                 {
                   "read": ["tmp:2","msg:2"],
@@ -2438,7 +2440,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "÷",
-              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "note": "用每条边的指数值除以总和得到权重，权重只留在核内。",
               "rows": [
                 {
                   "read": ["score:3","tmp:1"],
@@ -2452,7 +2454,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "×",
-              "note": "当前边的 alpha 乘以消息值。",
+              "note": "当前边的权重乘以消息值。",
               "rows": [
                 {
                   "read": ["tmp:2","msg:3"],
@@ -2480,7 +2482,7 @@
               "core": 1,
               "via": ["ub","vector","ub"],
               "op": "×",
-              "note": "当前边的 alpha 乘以消息值。",
+              "note": "当前边的权重乘以消息值。",
               "rows": [
                 {
                   "read": ["tmp:2","msg:0"],
@@ -2508,7 +2510,7 @@
               "core": 1,
               "via": ["ub","vector","ub"],
               "op": "÷",
-              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "note": "用每条边的指数值除以总和得到权重，权重只留在核内。",
               "rows": [
                 {
                   "read": ["score:1","tmp:1"],
@@ -2522,7 +2524,7 @@
               "core": 1,
               "via": ["ub","vector","ub"],
               "op": "×",
-              "note": "当前边的 alpha 乘以消息值。",
+              "note": "当前边的权重乘以消息值。",
               "rows": [
                 {
                   "read": ["tmp:2","msg:1"],
@@ -2551,7 +2553,7 @@
         {
           "name": "求对数和",
           "code": "max + Log(sum)",
-          "note": "空段保留 kLowest。ln 2 约为 0.69，1 + ln 2 约为 1.69。",
+          "note": "空组保留极小值。ln 2 约为 0.69，1 + ln 2 约为 1.69。",
           "ms": 3800,
           "events": [
             {
@@ -2615,7 +2617,7 @@
         {
           "name": "写回双输出",
           "code": "DataCopyPad",
-          "note": "两个输出各写一次，空段写回零与 kLowest。",
+          "note": "空组没有边，写回 0 和极小值占位（源码 kLowest）",
           "ms": 3800,
           "events": [
             {
@@ -2678,7 +2680,7 @@
               "core": 2,
               "via": ["ub","mte3","l2","gm"],
               "op": "copy",
-              "note": "空段写回 0。",
+              "note": "空组写回 0。",
               "rows": [
                 {
                   "read": ["acc:0"],
@@ -2692,7 +2694,7 @@
               "core": 2,
               "via": ["ub","mte3","l2","gm"],
               "op": "copy",
-              "note": "空段写回 kLowest，即 FP32 最小有限值。",
+              "note": "空组没有边，写回 0 和极小值占位（源码 kLowest）",
               "rows": [
                 {
                   "read": ["tmp:0"],
@@ -2713,7 +2715,7 @@
       "primary": "acc",
       "decimals": 2,
       "meta": "FP32 · 单头单通道投影",
-      "hint": "投影一个头和通道。显示两位小数，ln 2 ≈ 0.69。空段写回 0 和 kLowest。",
+      "hint": "只看一个头、一个通道。空组没有边，写回 0 和极小值占位。",
       "expression": "output = Σ (exp / sum) × messages",
       "dispatch": {
         "policy": "forward",
@@ -2722,6 +2724,7 @@
           "n": 3,
           "h": 1,
           "c": 1,
+          "e": 4,
           "width": 1,
           "tasks": 3,
           "maxDegree": 2,
@@ -2814,7 +2817,7 @@
       "cores": [
         {
           "number": 0,
-          "note": "段 0 · 头 0 · 通道 0 · 2 条边",
+          "note": "组 0 · 头 0 · 通道 0 · 2 条边",
           "banks": [
             {
               "id": "score",
@@ -2845,7 +2848,7 @@
         },
         {
           "number": 1,
-          "note": "段 1 · 头 0 · 通道 0 · 2 条边",
+          "note": "组 1 · 头 0 · 通道 0 · 2 条边",
           "banks": [
             {
               "id": "score",
@@ -2876,7 +2879,7 @@
         },
         {
           "number": 2,
-          "note": "段 2 · 头 0 · 通道 0 · 空段",
+          "note": "组 2 · 头 0 · 通道 0 · 空组",
           "banks": [
             {
               "id": "score",
@@ -2910,21 +2913,21 @@
         {
           "name": "分核与切分",
           "code": "Tiling",
-          "note": "Host 按 N × H 启动，Kernel 按段或逐头轮转。",
+          "note": "CPU 按组数和头数分派任务，各核轮流领取。",
           "ms": 3800,
           "events": []
         },
         {
-          "name": "读取段边界",
+          "name": "读取组边界",
           "code": "GetValue · Duplicate",
-          "note": "相邻指针相等表示空段。清零 acc，最大值初始化为 kLowest。",
+          "note": "相邻 ptr 相等就是空组。先把累加值清零，把最大打分设为极小值。",
           "ms": 3800,
           "events": [
             {
               "core": 0,
               "via": ["gm","l2","scalar"],
               "op": "check",
-              "note": "读取相邻 CSR 段指针，确定当前头的边区间。",
+              "note": "读相邻两个 ptr，找到本组的第一条边和结束位置。",
               "rows": [
                 {
                   "read": ["ptr:0","ptr:1"]
@@ -2936,7 +2939,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -2951,7 +2954,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -2966,7 +2969,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -2981,7 +2984,7 @@
               "core": 1,
               "via": ["gm","l2","scalar"],
               "op": "check",
-              "note": "读取相邻 CSR 段指针，确定当前头的边区间。",
+              "note": "读相邻两个 ptr，找到本组的第一条边和结束位置。",
               "rows": [
                 {
                   "read": ["ptr:1","ptr:2"]
@@ -2993,7 +2996,7 @@
               "core": 1,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -3008,7 +3011,7 @@
               "core": 1,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -3023,7 +3026,7 @@
               "core": 1,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -3038,7 +3041,7 @@
               "core": 2,
               "via": ["gm","l2","scalar"],
               "op": "check",
-              "note": "读取相邻 CSR 段指针，确定当前头的边区间。",
+              "note": "读相邻两个 ptr，找到本组的第一条边和结束位置。",
               "rows": [
                 {
                   "read": ["ptr:2","ptr:3"]
@@ -3050,7 +3053,7 @@
               "core": 2,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -3065,7 +3068,7 @@
               "core": 2,
               "via": ["ub","vector","ub"],
               "op": "fill",
-              "note": "核内初始化，空段也必须生成两个输出。",
+              "note": "核内初始化，空组也必须生成两个输出。",
               "rows": [
                 {
                   "read": [],
@@ -3079,9 +3082,9 @@
           ]
         },
         {
-          "name": "求 Max",
+          "name": "找最大值",
           "code": "Max",
-          "note": "各头只在自己的 CSR 边区间取最大值。",
+          "note": "每个头只在本组的边里找最高打分。",
           "ms": 3800,
           "events": [
             {
@@ -3143,7 +3146,7 @@
           ]
         },
         {
-          "name": "求 Exp",
+          "name": "算指数",
           "code": "Exp(logits − max)",
           "note": "减最大值再计算 Exp，防止指数溢出。",
           "ms": 3840,
@@ -3476,7 +3479,7 @@
               "core": 0,
               "via": ["ub","scalar","ub"],
               "op": "÷",
-              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "note": "用每条边的指数值除以总和得到权重，权重只留在核内。",
               "rows": [
                 {
                   "read": ["score:0","tmp:1"],
@@ -3574,7 +3577,7 @@
               "core": 1,
               "via": ["ub","scalar","ub"],
               "op": "÷",
-              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "note": "用每条边的指数值除以总和得到权重，权重只留在核内。",
               "rows": [
                 {
                   "read": ["score:0","tmp:1"],
@@ -3610,7 +3613,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "×",
-              "note": "当前边的 alpha 乘以消息值。",
+              "note": "当前边的权重乘以消息值。",
               "rows": [
                 {
                   "read": ["tmp:2","msg:0"],
@@ -3638,7 +3641,7 @@
               "core": 0,
               "via": ["ub","scalar","ub"],
               "op": "÷",
-              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "note": "用每条边的指数值除以总和得到权重，权重只留在核内。",
               "rows": [
                 {
                   "read": ["score:1","tmp:1"],
@@ -3666,7 +3669,7 @@
               "core": 0,
               "via": ["ub","vector","ub"],
               "op": "×",
-              "note": "当前边的 alpha 乘以消息值。",
+              "note": "当前边的权重乘以消息值。",
               "rows": [
                 {
                   "read": ["tmp:2","msg:1"],
@@ -3708,7 +3711,7 @@
               "core": 1,
               "via": ["ub","vector","ub"],
               "op": "×",
-              "note": "当前边的 alpha 乘以消息值。",
+              "note": "当前边的权重乘以消息值。",
               "rows": [
                 {
                   "read": ["tmp:2","msg:0"],
@@ -3736,7 +3739,7 @@
               "core": 1,
               "via": ["ub","scalar","ub"],
               "op": "÷",
-              "note": "alpha = exp / sum，中间权重不写入 GM。",
+              "note": "用每条边的指数值除以总和得到权重，权重只留在核内。",
               "rows": [
                 {
                   "read": ["score:1","tmp:1"],
@@ -3764,7 +3767,7 @@
               "core": 1,
               "via": ["ub","vector","ub"],
               "op": "×",
-              "note": "当前边的 alpha 乘以消息值。",
+              "note": "当前边的权重乘以消息值。",
               "rows": [
                 {
                   "read": ["tmp:2","msg:1"],
@@ -3793,7 +3796,7 @@
         {
           "name": "求对数和",
           "code": "max + Log(sum)",
-          "note": "空段保留 kLowest。ln 2 约为 0.69，1 + ln 2 约为 1.69。",
+          "note": "空组保留极小值。ln 2 约为 0.69，1 + ln 2 约为 1.69。",
           "ms": 3800,
           "events": [
             {
@@ -3857,7 +3860,7 @@
         {
           "name": "写回双输出",
           "code": "DataCopyPad",
-          "note": "两个输出各写一次，空段写回零与 kLowest。",
+          "note": "空组没有边，写回 0 和极小值占位（源码 kLowest）",
           "ms": 3800,
           "events": [
             {
@@ -3920,7 +3923,7 @@
               "core": 2,
               "via": ["ub","mte3","l2","gm"],
               "op": "copy",
-              "note": "空段写回 kLowest，即 FP32 最小有限值。",
+              "note": "空组没有边，写回 0 和极小值占位（源码 kLowest）",
               "rows": [
                 {
                   "read": ["tmp:0"],
@@ -3934,7 +3937,7 @@
               "core": 2,
               "via": ["ub","mte3","l2","gm"],
               "op": "copy",
-              "note": "空段写回 0。",
+              "note": "空组写回 0。",
               "rows": [
                 {
                   "read": ["acc:0"],
