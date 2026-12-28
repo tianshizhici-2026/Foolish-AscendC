@@ -1,5 +1,6 @@
 import { escape, rect, label, path, icon, glyph, centerText, unit, shell } from './svg.js'
 import { motion } from './layout.js'
+import { routeLabel } from './controls.js'
 
 const states={hit:'命中',miss:'未通过',skip:'未检查'}
 const widths=value=>[...String(value)].reduce((n,ch)=>n+(ch.codePointAt(0)>255?1:.57),0)
@@ -46,7 +47,7 @@ function decision(item,i,y,brief=false) {
     `role="group" aria-label="${escape(item.name)} · ${states[item.state]}"`
   let art=`<g class="candidate ${item.state}${enabled?' available':''}" data-choice="${i}" tabindex="0" ${attrs}>`+
     `<title>${escape(hint)}</title>` + shape + centerText(470,y+5,i+1,'fork-number')+
-    rect(505,y-20,400,40,'option-body',9)+fitted(518,y+6,item.name,'choice-name',113,17)
+    rect(505,y-20,400,40,'option-body',9)+fitted(518,y+6,routeLabel(item.name),'choice-name',113,17)
   art+=fitted(635,y+5,summary,'choice-method',enabled?142:183,15)
   art+=centerText(enabled?808:862,y+5,states[item.state],'choice-state')
   if (enabled) art+=rect(842,y-13,53,26,'case-chip',6)+centerText(868,y+5,'换样例','case-link')

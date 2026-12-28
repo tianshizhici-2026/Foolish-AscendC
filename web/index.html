@@ -49,23 +49,29 @@
   <section id="overview-bar" aria-label="切换路径与查看逻辑读写">
     <div id="routes" role="group" aria-label="路径对比"></div>
     <div id="metrics">
-      <div id="work-compare" aria-label="全程逻辑读写量与当前进度"></div>
+      <button id="work-compare" type="button" aria-controls="inspector">
+        <span class="budget-spent"></span>
+        <span class="budget-meter" aria-hidden="true"><i></i></span>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>
+      </button>
       <div class="trace-key" aria-label="当前高亮的数据流方向">
-        <span><i class="move-key"></i>搬入</span><span><i class="plan-key"></i>核内计算</span><span><i class="write-key"></i>写回</span>
+        <span><i class="move-key"></i>搬入</span><span><i class="plan-key"></i>计算</span><span><i class="write-key"></i>写回</span>
       </div>
     </div>
     <div id="element-tools">
       <span class="metadata" id="metadata"></span>
       <div class="mode-switch" id="element-source" role="group" aria-label="元素回放来源" hidden>
         <button type="button" data-source="examples">内置样例</button>
-        <button type="button" data-source="detail">当前输出投影</button>
+        <button type="button" data-source="detail" title="追踪当前数据块的输出">当前投影</button>
       </div>
       <div class="core-picker" id="paths"></div>
       <div class="core-picker" id="samples" hidden></div>
-      <div class="element-key" aria-label="数值格图例">
-        <span><i class="computing"></i>计算中</span><span><i class="busy"></i>读写中</span>
-        <span><i class="arrival"></i>刚到达</span><span><i class="related"></i>关联数据</span>
-        <span><i class="target"></i>追踪目标</span>
+      <div class="element-key" role="group" aria-label="数值格图例">
+        <i class="computing" role="img" aria-label="计算中" title="计算中"></i>
+        <i class="busy" role="img" aria-label="读写中" title="读写中"></i>
+        <i class="arrival" role="img" aria-label="刚到达" title="刚到达"></i>
+        <i class="related" role="img" aria-label="关联数据" title="关联数据"></i>
+        <i class="target" role="img" aria-label="追踪目标" title="追踪目标"></i>
       </div>
       <div class="trace">
         <span class="trace-hint" id="trace-owner"></span>

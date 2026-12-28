@@ -43,6 +43,9 @@ function createSteps(timeline, chooseStep) {
 
 export { byId, setText, createSteps }
 
+// Keep the distinguishing part of grouped path names in both selectors.
+export const routeLabel = name => name.split(' · ').at(-1)
+
 // Block loops and element traces share one clock and one transport.
 export function playbackControls(plan,chooseStep) {
   const strips=createSteps(plan,chooseStep)

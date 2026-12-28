@@ -129,6 +129,7 @@ export function bindInspector(canvas,scene,context,timeline,signal,refresh) {
   },{signal})
   byId('inspect-clear').addEventListener('click',leave,{signal})
   byId('inspect-step').addEventListener('click',current,{signal})
+  byId('work-compare').addEventListener('click',()=>show({kind:'traffic'}),{signal})
   panel.addEventListener('legendclose',()=>{hover=null;leave()},{signal})
   leave()
   return {draw,over,activate}

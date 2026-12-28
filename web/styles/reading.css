@@ -85,6 +85,12 @@ body[data-mode=blocks] #target-fields label {display:none}
 .inspect-source+.inspect-source {margin-top:4px}
 #block-legend:not(.inspecting) .inspect-note {font-size:12.5px}
 #block-legend:not(.inspecting) .inspect-row {padding:3px 0}
+@container workbench (max-height:740px) {
+  #block-legend.inspecting .inspect-row {padding-block:2px;line-height:1.4}
+  .inspect-select {padding-block:2px 4px}
+  .inspect-note {line-height:1.4}
+  .inspect-source {margin-top:5px;padding:5px}
+}
 @container workbench (max-height:630px) {
   #block-legend {--row:28px;--section:7px;--pad:11px}
   #block-legend .legend-ref {padding-block:2px}

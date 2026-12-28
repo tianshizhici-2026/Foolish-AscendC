@@ -1,4 +1,4 @@
-import {byId,setText} from '../controls.js'
+import {byId,setText,routeLabel} from '../controls.js'
 import {planBlocks,preset} from './plan.js'
 import {schedule} from './schedule.js'
 import {inspect} from './window.js'
@@ -57,15 +57,15 @@ function symbol(split) {
   el.innerHTML='<svg viewBox="0 0 28 28" aria-hidden="true"><path d="'+d+'"/></svg>'
   return el
 }
-function routeCard(id,split,name,subtitle,detail,amount,note,current,different=false) {
+function routeTab({id,split,name,amount,note,current,title}) {
   const button=node('button','route')
+  button.type='button'
   button.dataset.route=id
   button.setAttribute('aria-pressed',String(current))
-  const heading=node('span','route-name',name)
-  heading.append(node('small','route-type',subtitle))
-  const money=node('span','route-cost',amount)
-  money.append(node('small',different?'different':'saving',note))
-  button.append(symbol(split),heading,node('span','route-detail',detail),money)
+  button.title=title.filter(Boolean).join('\n')
+  button.append(symbol(split),node('span','route-name',routeLabel(name)))
+  if (amount) button.append(node('span','route-cost',amount))
+  if (note) button.append(node('small',note.increase?'route-delta increase':'route-delta',note.text))
   return button
 }
 
@@ -79,16 +79,17 @@ export function elementRoutes(session,open) {
     const {plan,selection}=context
     const {p,r,choice}=plan
     const card=model.strategies[choice.id].card
-    const current=routeCard(choice.id,r.split,choice.name,card.label,card.text,shape(p),r.blocks+' 核',true)
-    current.title='返回当前数据块'
+    const current=routeTab({id:choice.id,split:r.split,name:choice.name,current:true,
+      title:[choice.name+' · '+card.label,card.text,shape(p)+' · '+r.blocks+' 核','返回当前数据块']})
     current.onclick=()=>open('blocks')
     const info=node('div','projection')
     const {core,round,tile}=selection.point
-    const origin=node('strong','',`AIV ${core}  ·  第 ${round+1} 轮  ·  T${String(tile+1).padStart(2,'0')}`)
+    info.title=projection.hint
+    const origin=node('strong','',`AIV ${core} · 第 ${round+1} 轮 · T${String(tile+1).padStart(2,'0')}`)
     const back=node('button','','返回数据块 ↗')
+    back.type='button'
     back.onclick=current.onclick
-    const detail=projection.hint.replace(projection.summary+'。','')
-    info.append(origin,node('span','saving',projection.summary),back,node('span','route-detail',detail))
+    info.append(origin,node('span','',projection.summary),back)
     cards.append(current,info)
     return
   }
@@ -107,76 +108,59 @@ export function elementRoutes(session,open) {
     const {card,split}=strategy
     const {facts,emit,selected:id}=spec
     const rule=doc.hostPolicies[spec.policy].find(r=>r.id===id)
-    const name=indexed?rule.name:emit.blocks+' 核'
+    const name=indexed?rule.name:emit.blocks+'核'
     const rank=card.showRank?' · '+facts.rank+'D':''
     const subtitle=indexed?card.label+rank:rule.name
-    const size=model.axis==='segmented'?`N ${facts.n} · H ${facts.h} · C ${facts.c}`:indexed?spec.inputs[0][1].split(' FP')[0].replaceAll(' ',''):facts.n+' 项'
+    const size=model.axis==='segmented'?`${facts.n}×${facts.h}×${facts.c}`:indexed?spec.inputs[0][1].split(' FP')[0].replaceAll(' ',''):facts.n+' 项'
     const note=indexed?emit.blocks+' 核'+(facts.includeSelf?' · 含 self':''):entry.cores.map(c=>c.banks[0].size).join(' + ')+' 项'
-    const button=routeCard(id,split,name,subtitle,card.text,size,note,i===run,i!==run)
+    const button=routeTab({id,split,name,amount:size,current:i===run,
+      title:[name+' · '+subtitle,card.text,note,entry.hint]})
     button.dataset.run=i
-    button.title=entry.hint
     button.onclick=()=>{if (i!==run) selectRun(i)}
     cards.append(button)
   }
 }
 
-function saving(plan,base) {
-  const a=plan.traffic.total,b=base.traffic.total
-  return a===b?'读写量相同':a<b?'省 '+percent(b-a,b):'多 '+percent(a-b,b)
+// A segmented preset has its own CSR input. Count rereads within that
+// plan, never a difference between two independent presets.
+function routeNote(route,base,same) {
+  const {p,traffic}=route
+  if (route.segmented) {
+    const score=Object.values(p.ports).find(t=>t.prop==='input')
+    const extra=traffic.volumes[score.key]-BigInt(score.count*score.size)
+    const note=extra>0n && !route.r.perHead?{text:'+'+bytes(extra),increase:true}:null
+    const detail=extra>0n?'重读 +'+bytes(extra):'只读一遍'
+    return {note,hint:`${score.name} ${bytes(traffic.volumes[score.key])} · ${detail}（独立工况）`}
+  }
+  if (!same) return {hint:'切换时载入代表样例，不参与当前输入对比。'}
+  const a=traffic.total,b=base.traffic.total
+  if (route===base || a===b) return {}
+  const text=a<b?'省'+percent(b-a,b):'多'+percent(a-b,b)
+  return {note:{text,increase:a>b},hint:'与 '+base.choice.name+' 相比，逻辑读写量'+text}
 }
-const scale=p=>p.rank?p.e+'×'+p.c:integer(p.input)+' 项'
-const cost=plan=>plan.choice.name+' '+bytes(plan.traffic.total)
 
 export function bindComparison(timeline,context,change) {
   const {plan}=context
   const {traffic}=plan
   const choices=routeChoices(context)
-  // Compare distinct routes in card order, independent of the active card.
+  // Keep the comparison baseline stable when switching between tabs.
   const comparable=choices.filter(item=>item.same)
   const base=comparable[0].plan
-  const compare=comparable.length>1
   const cards=byId('routes'),strip=byId('work-compare')
   cards.replaceChildren()
-  let progress
   for (const {plan:route,config,same,card} of choices) {
     const current=route===plan
     const {name,id}=route.choice
-    const rank=card.showRank?' · '+route.p.rank+'D':''
-    const note=route.segmented?
-      `E ${integer(route.p.e)} · ${Object.values(route.p.ports).filter(t=>t.prop==='input').slice(0,1).map(t=>t.name+' '+bytes(route.traffic.volumes[t.key])).join('')}`:
-      !same?'另一样例 · '+scale(route.p):!compare?scale(route.p):
-      base===route?'基准':saving(route,base)
-    const button=routeCard(id,route.r.split,name,(card.label??route.choice.method)+rank,
-      card.text??route.r.summary,bytes(route.traffic.total),note,current,!same)
-    if (current) {
-      progress=node('i','route-progress')
-      button.append(progress)
-    }
-    button.title=[shape(route.p)+' · '+route.p.type+(route.p.rank?' · '+route.p.rank+'D':''),
-      route.r.summary,'逻辑读 '+integer(route.traffic.reads)+' B · 写 '+integer(route.traffic.writes)+' B',
-      route.segmented?'各卡为独立工况，悬停查看有效载荷。':!same?'当前输入无法命中，切换时载入代表样例。此卡总量不参与本次对比。':
-      current?'当前路径':'保持目标映射和输出位置，重新执行 Host 选路。'].join('\n')
+    const {note,hint}=routeNote(route,base,same)
+    const rank=route.p.rank?' · '+route.p.rank+'D':''
+    const button=routeTab({id,split:route.r.split,name,current,amount:bytes(route.traffic.total),note,
+      title:[name+' · '+(card.label??route.choice.method),card.text,shape(route.p)+' · '+route.p.type+rank,
+        route.r.summary,'逻辑读 '+integer(route.traffic.reads)+' B · 写 '+integer(route.traffic.writes)+' B',hint]})
     button.onclick=()=>{if (!current) change(config,route,same)}
     cards.append(button)
   }
-  const title=node('strong','budget-label','全程逻辑读写')
-  title.title='图例与详情中可查看各核读写明细。统计所有核访问 GM 的有效字节数，不代表实际耗时。'
-  const text=node('span','budget-text')
-  if (plan.segmented) {
-    const {p,r}=plan
-    const score=Object.values(p.ports).find(t=>t.prop==='input')
-    const extra=traffic.volumes[score.key]-BigInt(score.count*score.size)
-    text.append('读 '+bytes(traffic.reads)+' + 写 '+bytes(traffic.writes)+' = '+bytes(traffic.total),
-      node('strong','saving',extra?score.name+' 重读 +'+bytes(extra):score.name+' 只读一遍'))
-  } else if (compare) {
-    const target=plan===base?comparable[1].plan:plan
-    text.append(cost(base)+' → '+cost(target),node('strong','saving',saving(target,base)))
-  } else {
-    text.append(plan.choice.name+' · '+scale(plan.p)+' · 读 '+bytes(traffic.reads)+' + 写 '+bytes(traffic.writes)+' = '+bytes(traffic.total))
-  }
-  const bar=node('span','budget-meter'),fill=node('i',''),spent=node('span','budget-spent')
-  bar.append(fill)
-  strip.replaceChildren(title,text,bar,spent)
+  const spent=strip.querySelector('.budget-spent'),fill=strip.querySelector('.budget-meter i')
+  strip.title=`查看读写对比详情 · 读 ${bytes(traffic.reads)} + 写 ${bytes(traffic.writes)} = ${bytes(traffic.total)}\n统计所有核访问 GM 的有效字节数，不代表实际耗时。`
   // Same-budget writeback counts remain available in the inspector.
   const tracks=comparable.map(({plan:item})=>{
     const work=item===plan?timeline.work:schedule(item,inspect(item)).work
@@ -191,7 +175,7 @@ export function bindComparison(timeline,context,change) {
     const amount=timeline.work.spent(frame.time)
     if (last?.amount!==amount) {
       const ratio=Number(amount)/Number(traffic.total)
-      progress.style.transform=fill.style.transform='scaleX('+Math.min(1,ratio)+')'
+      fill.style.transform='scaleX('+Math.min(1,ratio)+')'
       setText(spent,'已读写 '+bytes(amount)+' · '+percent(amount,traffic.total))
       last={amount,tracks:tracks.map(fn=>fn(frame.time,amount))}
     }
