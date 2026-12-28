@@ -183,5 +183,18 @@ export function bindLegend(canvas,scene,context,timeline) {
   canvas.addEventListener('pointerout',e=>over(e.relatedTarget),{signal})
   canvas.addEventListener('focusin',e=>{if(e.target.matches(':focus-visible')) over(e.target)},{signal})
   canvas.addEventListener('focusout',()=>over(null),{signal})
-  return {draw,activate:inspector.activate,dispose:()=>controller.abort()}
+  // A locked partition or tile can be different from the current frame.
+  // Rebuild it from its coordinates, without retaining the old plan's task.
+  function snapshot() {
+    const locked=pin?.task ? {kind:pin.kind,first:pin.first,end:pin.end,final:pin.final,
+      core:pin.task.core,round:pin.task.round} : pin
+    return {open:!panel.hidden,locked,subject:inspector.subject,scrollTop:panel.scrollTop}
+  }
+  function restore({locked,subject}) {
+    if (locked?.kind==='part') pin=partitionRef(plan,locked.first,locked.end)
+    else if (locked?.kind==='tile') pin=tileRef(plan,plan.task(locked.core,locked.round),locked.first,locked.end,locked.final)
+    else pin=locked
+    if (subject) inspector.show(subject)
+  }
+  return {draw,snapshot,restore,activate:inspector.activate,dispose:()=>controller.abort()}
 }

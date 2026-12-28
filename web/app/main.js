@@ -68,23 +68,43 @@ window.addEventListener('resize', () => {
 })
 
 function clock() {
-  return {time,overview,lane:view?.lane(),scrollTop:viewport.scrollTop}
+  return {time,overview,lane:view.lane(),scrollTop:viewport.scrollTop,
+    planExpanded:view.bar.expanded,debugOpen:!debug.hidden,
+    targetOpen:targetToggle.getAttribute('aria-expanded')==='true',legend:view.legend?.snapshot()}
 }
 function origin() { return timeline.program?0n:0 }
 function bounded(value,end=timeline.duration) {
   const t=timeline.program && typeof value!=='bigint'?BigInt(Math.round(value)):value
   return t<origin()?origin():t>end?end:t
 }
-function install(next,nextView,{same,preserve:preserveTime,saved,top,initial,where,values}) {
+function restorePanels(saved) {
+  debug.hidden=!saved?.debugOpen
+  el('debug-toggle').setAttribute('aria-expanded',String(!debug.hidden))
+  targetToggle.setAttribute('aria-expanded',String(!!saved?.targetOpen))
+  // The first draw follows Host automatically. Manual expansion and the
+  // scroll position must win after the drawing has its final dimensions.
+  if (saved) view.bar.expand(saved.planExpanded)
+  measure()
+  viewport.scrollTop=saved?.scrollTop??0
+  if (saved?.legend) el('block-legend').scrollTop=saved.legend.scrollTop
+}
+function restoreProjection(saved) {
+  pause()
+  if (saved) {
+    overview=saved.overview
+    time=bounded(saved.time)
+  }
+  paint()
+  if (saved) restorePanels(saved)
+}
+function install(next,nextView,{saved,initial,where,values,panels=saved}) {
   const resume=where==='core' && playing && !scrub && !review && next.program
-  if (same && next.steps.length === timeline.steps.length &&
-      next.steps.every((s,i) => s.name===timeline.steps[i].name && s.duration===timeline.steps[i].duration))
-    preserveTime = true
   pause()
   view?.dispose?.()
   view = nextView
   timeline = next
-  setLegend(!!timeline.program)
+  setLegend(!!timeline.program,panels?.legend?.open)
+  if (panels?.legend) view.legend?.restore(panels.legend)
   el('repeat').hidden=!timeline.program
   showRate()
   if (saved) {
@@ -93,25 +113,23 @@ function install(next,nextView,{same,preserve:preserveTime,saved,top,initial,whe
   } else if (initial!=null) {
     overview=false
     time=bounded(initial)
-  } else if (!preserveTime) {
+  } else {
     overview = true
     time = origin()
-  } else time = bounded(time)
+  }
   el('toggle').disabled=false
   el('seek').disabled=false
-  measure()
-  if (!saved && top) viewport.scrollTop=0
   if (resume) {
     playing=true
     lastTick=performance.now()
     animation=requestAnimationFrame(tick)
   }
   paint()
-  if (values) {
+  restorePanels(panels)
+  if (!saved && values) {
     const core=el('drawing').querySelector('.core')
     if (core) viewport.scrollTop+=core.getBoundingClientRect().top-viewport.getBoundingClientRect().top-8
   }
-  if (saved) viewport.scrollTop=saved.scrollTop
 }
 function pause() {
   cancelAnimationFrame(animation)
@@ -395,4 +413,4 @@ targetToggle.onclick=()=>{
   targetToggle.setAttribute('aria-expanded',String(open))
   if (open) el('out-offset').focus()
 }
-library(explorer({install,clock,pause:()=>{pause();paint()},chooseStep:seekTo,replayOne,replayCuts,replayRound}))
+library(explorer({install,clock,restoreProjection,pause:()=>{pause();paint()},chooseStep:seekTo,replayOne,replayCuts,replayRound}))

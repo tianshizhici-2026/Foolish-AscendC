@@ -1,3 +1,4 @@
+import {sameConfig} from '../view-memory.js'
 import {routeLabel} from '../copy.js'
 import {byId,setText} from '../controls.js'
 import {planBlocks,preset} from './plan.js'
@@ -14,7 +15,7 @@ function node(tag,cls,label) {
 
 // Prefer the current mapping, including explicitly equivalent index layouts.
 // A preset is only a proposal. Host must actually select the advertised path.
-export function routeChoices({plan,strategies}) {
+export function routeChoices({plan,strategies},remembered) {
   const {model,doc}=plan
   const options=new Map()
   for (const {id} of model.versions) {
@@ -23,6 +24,13 @@ export function routeChoices({plan,strategies}) {
       const card=model.strategies[rule.id].card??{}
       let target=strategies.find(x=>x.plan===plan && plan.choice.id===rule.id)
         ??strategies.find(x=>x.plan.choice.id===rule.id)
+      // Show the traffic for the input that clicking the tab will restore.
+      // A saved custom shape must not enter the same-input comparison.
+      const config=rule.id===plan.choice.id?null:remembered?.(rule.id)
+      if (config && (!target || !sameConfig(config,target.config))) {
+        options.set(rule.id,{plan:planBlocks(doc,model,config),config,same:false,card,restored:true})
+        continue
+      }
       const same=!!target
       if (!target) {
         const cases=model.presets.map((entry,i)=>({entry,i})).filter(x=>x.entry.route===rule.id)
@@ -76,8 +84,8 @@ function routeTab({id,split,name,amount,note,current,title}) {
 
 // Examples select complete traces. A projected window stays attached to
 // its block plan and never substitutes a differently shaped sample.
-export function elementRoutes(session,open) {
-  const {model,mode,doc,run,sample,selectRun,projection,context}=session
+export function elementRoutes(session,open,selectRun) {
+  const {model,mode,doc,run,sample,projection,context}=session
   const cards=byId('routes')
   cards.replaceChildren()
   if (mode==='detail') {
@@ -128,7 +136,7 @@ export function elementRoutes(session,open) {
 
 // A segmented preset has its own CSR input. Count rereads within that
 // plan, never a difference between two independent presets.
-function routeNote(route,base,same) {
+function routeNote(route,base,same,restored) {
   const {p,traffic}=route
   if (route.segmented) {
     const score=Object.values(p.ports).find(t=>t.prop==='input')
@@ -137,26 +145,26 @@ function routeNote(route,base,same) {
     const detail=extra>0n?'重读 +'+bytes(extra):'只读一遍'
     return {note,hint:`${score.name} ${bytes(traffic.volumes[score.key])} · ${detail}（独立工况）`}
   }
-  if (!same) return {hint:'切换时载入代表样例，不参与当前输入对比。'}
+  if (!same) return {hint:restored?'恢复上次输入，不参与当前输入对比。':'切换时载入代表样例，不参与当前输入对比。'}
   const a=traffic.total,b=base.traffic.total
   if (route===base || a===b) return {}
   const text=a<b?'省'+percent(b-a,b):'多'+percent(a-b,b)
   return {note:{text,increase:a>b},hint:'与 '+base.choice.name+' 相比，逻辑读写量'+text}
 }
 
-export function bindComparison(timeline,context,change) {
+export function bindComparison(timeline,context,change,remembered) {
   const {plan}=context
   const {traffic}=plan
-  const choices=routeChoices(context)
+  const choices=routeChoices(context,remembered)
   // Keep the comparison baseline stable when switching between tabs.
   const comparable=choices.filter(item=>item.same)
   const base=comparable[0].plan
   const cards=byId('routes'),strip=byId('work-compare')
   cards.replaceChildren()
-  for (const {plan:route,config,same,card} of choices) {
+  for (const {plan:route,config,same,card,restored} of choices) {
     const current=route===plan
     const {name,id}=route.choice
-    const {note,hint}=routeNote(route,base,same)
+    const {note,hint}=routeNote(route,base,same,restored)
     const rank=route.p.rank?' · '+route.p.rank+'D':''
     const button=routeTab({id,split:route.r.split,name,current,amount:bytes(route.traffic.total),note,
       title:[routeHint(name,card),name+' · '+(card.label??route.choice.method),shape(route.p)+' · '+route.p.type+rank,

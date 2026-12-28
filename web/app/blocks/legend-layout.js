@@ -26,8 +26,8 @@ export function legendLayout() {
     else if (!unlock.hidden) unlock.click()
     else close()
   })
-  return enabled=>{
+  return (enabled,open=false)=>{
     toggle.hidden=!enabled
-    if (!enabled) display(false)
+    display(enabled && open)
   }
 }

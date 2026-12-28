@@ -37,7 +37,7 @@ required = (
     "app/execution.js", "app/inactive.js", "app/layout.js", "app/view.js", "app/grid.js",
     "app/dispatch.js", "app/host.js", "styles/host.css",
     "app/operations.js", "app/operation-ui.js", "styles/operations.css",
-    "styles/blocks.css", "app/explorer.js", "app/blocks/session.js",
+    "styles/blocks.css", "app/explorer.js", "app/view-memory.js", "app/blocks/session.js",
     "app/blocks/settings.js", "app/blocks/format.js", "app/blocks/regions.js",
     "app/blocks/plan.js", "app/blocks/window.js", "app/blocks/traffic.js",
     "app/blocks/schedule.js", "app/blocks/memory.js", "app/blocks/diagram.js",

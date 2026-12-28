@@ -51,7 +51,7 @@ export function createBlockView(timeline,context,handlers,switching=false) {
     '点击分核与切分查看 Host 选路、UB 预算和任务分配。点击副核展开 UB 和计算通道，点击看具体数值追踪当前输出。',
     '点击 GM 格子或核内进度定位。Shift 加点击输出格查看写回。上下键换核，左右键慢放。'].join('。'))
   const play=blockControls(timeline,chooseStep,plan.loop)
-  const compare=bindComparison(timeline,context,handlers.compare)
+  const compare=bindComparison(timeline,context,handlers.compare,handlers.remembered)
   const host=bindHost(canvas,plan,null,timeline.host.model.packet)
   const planning=bindTiling(canvas,scene,plan,timeline,handlers)
   const lanes=timeline.visible.map((_,i)=>bindLane(canvas,scene,plan,timeline,i))
@@ -219,7 +219,7 @@ export function createBlockView(timeline,context,handlers,switching=false) {
     const core=scene.cores[frame.driver]
     return core.y+core.h/2
   }
-  return {draw,jump,playFrom:()=>bar.expanded?0n:timeline.launched+1n,dispose:legend.dispose,lane:()=>live.point.core,
+  return {draw,bar,legend,jump,playFrom:()=>bar.expanded?0n:timeline.launched+1n,dispose:legend.dispose,lane:()=>live.point.core,
     shift:d=>focus({core:(live.point.core+d+plan.activeCores)%plan.activeCores},'core'),
     height:scene.height,activeBottom:scene.height}
 }

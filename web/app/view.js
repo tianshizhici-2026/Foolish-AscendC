@@ -387,5 +387,5 @@ export function createView(plan, chooseStep, initialLane, selectRun, replayOne, 
     const core=scene.cores[current?.core.id]
     return core ? core.y+core.h/2 : (scene.gm.y+scene.gm.h/2)
   }
-  return {draw,lane:()=>lane,shift:delta=>select(lane+delta),height:scene.height,activeBottom:scene.activeBottom}
+  return {draw,bar,lane:()=>lane,shift:delta=>select(lane+delta),height:scene.height,activeBottom:scene.activeBottom}
 }

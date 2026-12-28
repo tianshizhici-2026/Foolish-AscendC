@@ -125,6 +125,7 @@ export function bindPlan() {
   expand(false)
   toggle.onclick=()=>expand(!expanded)
   return {
+    expand,
     get expanded(){return expanded},
     follow({command,time,overview,playing}) {
       const host=!!command

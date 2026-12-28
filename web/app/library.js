@@ -1,5 +1,6 @@
 import { inspectRecord } from './execution.js'
-import { byId, picker } from './controls.js'
+import { byId } from './controls.js'
+import { viewMemory } from './view-memory.js'
 
 const limit = 1024 * 1024
 async function read(path) {
@@ -20,7 +21,7 @@ function showError(error) {
   message.append(close)
 }
 
-export async function library(render) {
+export async function library({enter,pause,exportRecord}) {
   const menu=byId('operator'), local=byId('local-file')
   const records=new Map()
   let active
@@ -32,35 +33,24 @@ export async function library(render) {
     menu.value=active?.id ?? ''
     menu.disabled=false
   }
-  function controls() {
-    if (!active) return
-    const {id,doc,run,sample}=active
-    picker(byId('paths'),doc.selector ?? '路径',active.model?null:doc.runs,run,i=>open(id,i,sample))
-    picker(byId('samples'),doc.sampleLabel ?? '样例',doc.samples,sample,i=>open(id,run,i))
-    menu.value=id
-  }
-  function open(id,run,sample,params) {
-    const {doc,model}=records.get(id)
-    run ??= doc.default ?? 0
-    sample ??= doc.defaultSample ?? 0
-    let exporting
+  function open(id,params) {
+    const entry=records.get(id)
+    const {doc,model}=entry
     byId('notice').hidden=true
     try {
-      const same=active?.id===id
-      exporting=render(doc,run,sample,same,same && active.run===run,i=>open(id,i,sample),
-        {id,model,params,report:showError})
+      entry.memory ??= viewMemory()
+      enter({id,doc,model,memory:entry.memory,report:showError},params)
     } catch (error) {
-      controls()
       showError(error)
       return false
     }
-    active={id,doc,model,run,sample,exporting}
-    controls()
+    active={id,doc}
     return true
   }
   // Only fetch the chosen record. Adding more operators increases the
   // catalog length, not the number of traces downloaded on first load.
   async function load(id,params) {
+    if (active) pause()
     menu.disabled=true
     try {
       const entry=records.get(id)
@@ -70,11 +60,7 @@ export async function library(render) {
         try { entry.model=await read(entry.blocks) }
         catch (error) { warning=error }
       }
-      const readIndex=(name,items)=>{
-        const str=params?.get(name)
-        return /^\d+$/.test(str) && items?.[+str] ? +str : undefined
-      }
-      if (open(id,readIndex('run',entry.doc.runs),readIndex('sample',entry.doc.samples),params) && warning)
+      if (open(id,params) && warning)
         showError(warning)
     } catch (error) { showError(error) }
     finally { options() }
@@ -85,7 +71,7 @@ export async function library(render) {
       menu.value=active?.id ?? ''
       if (id==='import:') local.click()
       else {
-        const doc=active.exporting?.()??active.doc
+        const doc=exportRecord()
         const json=new Blob([JSON.stringify(doc,null,2)],{type:'application/json'})
         const data=json.size<=limit ? json : new Blob([JSON.stringify(doc)],{type:'application/json'})
         const link=document.createElement('a')
@@ -102,6 +88,7 @@ export async function library(render) {
     const file=local.files[0]
     local.value=''
     if (!file) return
+    if (active) pause()
     try {
       if (file.size>limit) throw Error('请将数据记录控制在 1 MiB 以内')
       const doc=inspectRecord(JSON.parse(await file.text()))

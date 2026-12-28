@@ -1,4 +1,4 @@
-import {byId,setText} from './controls.js'
+import {byId,picker,setText} from './controls.js'
 import {compile} from './execution.js'
 import {createView} from './view.js'
 import {elementRoutes} from './blocks/comparison.js'
@@ -15,10 +15,6 @@ const pressed=(el,yes)=>el.setAttribute('aria-pressed',String(yes))
 function setMode(session) {
   const {mode,model}=session
   const blocks=mode==='blocks',samples=mode==='examples'
-  if (document.body.dataset.mode!==mode) {
-    byId('debug-panel').hidden=true
-    byId('debug-toggle').setAttribute('aria-expanded','false')
-  }
   document.body.dataset.mode=mode
   document.body.dataset.axis=model?.axis??''
   setText(byId('definition'),model?.definition??'')
@@ -131,9 +127,11 @@ function locateControls(session,focus,open) {
   btn.onclick=()=>open(detail?'blocks':'detail')
 }
 function controls(session,actions) {
-  const {model,mode}=session
+  const {model,mode,doc,run,sample}=session
+  const {focus,open,change,pause,selectRun}=actions
+  picker(byId('paths'),doc.selector ?? '路径',model?null:doc.runs,run,selectRun)
+  picker(byId('samples'),doc.sampleLabel ?? '样例',mode==='examples'?doc.samples:null,sample,i=>selectRun(run,i))
   if (!model) return
-  const {focus,open,change,pause}=actions
   byId('mode-element').onclick=()=>{if (mode==='blocks') open('examples')}
   byId('mode-blocks').onclick=()=>{if (mode!=='blocks') open('blocks')}
   for (const btn of byId('element-source').children) {
@@ -148,30 +146,47 @@ function controls(session,actions) {
     openSettings(session,change)
   }
   if (mode!=='examples') locateControls(session,focus,open)
-  if (mode!=='blocks') elementRoutes(session,open)
+  if (mode!=='blocks') elementRoutes(session,open,selectRun)
 }
 
-// One session per open operator. The detail and block views hold separate
-// playheads but share their plan, actual output offset and synthetic data.
-export function explorer({install,clock,pause,chooseStep,replayOne,replayCuts,replayRound}) {
+function readIndex(params,name,items,fallback) {
+  const value=params?.get(name)
+  return /^\d+$/.test(value) && items?.[+value] ? +value : fallback??0
+}
+
+export function explorer({install,clock,restoreProjection,pause,chooseStep,replayOne,replayCuts,replayRound}) {
   let current,linkTimer
+  function save() {
+    if (current) current.memory.save(current,clock())
+  }
   function render(s,options={}) {
-    const {mode,doc,run,sample,context}=s
-    const saved=options.values?null:options.saved??s.clocks[mode]
+    const {mode,doc,run,sample,context,memory}=s
+    const saved=options.position?options.saved:memory.restore(s)
     let next,view,initial
     const handle=fn=>(...args)=>{
       try { return fn(...args) }
       catch (error) { s.report(error) }
     }
-    const open=handle((next,values=false)=>{
-      s.clocks[mode]=clock()
-      if (mode==='blocks' && next==='examples') {
+    const selectRun=handle((index,column=sample)=>{
+      save()
+      render({...s,mode:'examples',run:index,sample:column})
+    })
+    const open=handle((target,values=false)=>{
+      save()
+      // Match the block strategy only on first entry. Thereafter the last
+      // element run and column are an independent navigation choice.
+      if (mode==='blocks' && target==='examples' && !memory.visitedExamples) {
         const selected=context.plan.choice.id
         const matches=r=>(r.windows?.[sample]?.dispatch??r.dispatch)?.selected===selected
         const i=doc.runs.findIndex(matches)
-        if (i>=0 && !matches(doc.runs[run])) return s.selectRun(i)
+        if (i>=0 && !matches(doc.runs[run])) return render({...s,mode:target,run:i})
       }
-      render({...s,mode:next},{values})
+      let nextContext=s.context
+      if (target==='blocks') {
+        const point=memory.route(context.plan.choice.id)?.point
+        if (point) nextContext={...context,selection:inspect(context.plan,point)}
+      }
+      render({...s,context:nextContext,mode:target},{values})
     })
     const focus=handle((point,where,instant)=>{
       const previous=s.context.selection.point
@@ -181,16 +196,20 @@ export function explorer({install,clock,pause,chooseStep,replayOne,replayCuts,re
         if (where==='core') return
         return view.jump(selection,where,instant)
       }
-      const keep=instant!=null?{...clock(),time:instant,overview:false}:
-        mode==='blocks' && where==='core'?clock():null
-      render({...s,context:{...context,selection},clocks:{}},{where,saved:keep,position:true})
+      const next={...s,context:{...context,selection}}
+      if (mode==='detail') {
+        save()
+        return render(next,{values:true})
+      }
+      const panels=clock()
+      const keep=instant!=null?{...panels,time:instant,overview:false}:where==='core'?panels:null
+      render(next,{where,saved:keep,panels,position:true})
     })
     let lastPublished=-Infinity
     function visit(selection,playing) {
       const position=s.context.selection.point
       if (Object.keys(position).some(key=>position[key]!==selection.point[key])) {
         s.context={...s.context,selection}
-        delete s.clocks.detail
         locateControls(s,focus,open)
       }
       const now=performance.now()
@@ -205,17 +224,27 @@ export function explorer({install,clock,pause,chooseStep,replayOne,replayCuts,re
       }
     }
     const change=config=>{
-      const compared=prepare(doc,s.model,config)
-      render({...s,config,context:compared,mode:'blocks',clocks:{}},{top:true})
+      const next=prepare(doc,s.model,config)
+      save()
+      const id=next.plan.choice.id
+      const panels=memory.configure(id,config)
+      const point=memory.route(id)?.point
+      if (point) next.selection=inspect(next.plan,point)
+      render({...s,config,context:next,mode:'blocks'},{panels})
     }
     const compare=handle((config,sourcePlan,same)=>{
-      if (!same) return change(config)
-      const {point,local}=s.context.selection
-      const spot=locate(sourcePlan,point.out,local.count?local.first:undefined)
+      save()
+      let spot=memory.route(sourcePlan.choice.id)?.point
+      if (!spot && same) {
+        const {point,local}=s.context.selection
+        spot=locate(sourcePlan,point.out,local.count?local.first:undefined)
+      }
       const next=prepare(doc,s.model,config,spot)
-      render({...s,config,context:next,clocks:{}},{top:true})
+      render({...s,config,context:next})
     })
-    const actions={open,focus,visit,change,compare,chooseStep,replayOne,replayCuts,replayRound,pause}
+    const actions={open,selectRun,focus,visit,change,compare,remembered:id=>memory.route(id)?.config,
+      chooseStep,replayOne,replayCuts,replayRound,pause}
+    s.projection=null
     if (mode==='blocks') {
       next=schedule(context.plan,context.selection)
       const {point}=context.selection
@@ -227,7 +256,7 @@ export function explorer({install,clock,pause,chooseStep,replayOne,replayCuts,re
       const detail=mode==='detail'
       s.projection=detail?probe(context.plan,context.selection):null
       next=detail?compile(s.projection.record):compile(doc,run,sample)
-      if (detail && options.values) {
+      if (detail && !saved && options.values) {
         const {core}=context.selection.point
         const local=next.events.filter(e=>e.core.number===core && !e.via.includes('gm'))
         const math=context.plan.segmented?local.findLast(e=>e.updates[0].dest?.bank.key==='acc'):local.find(e=>e.op===context.plan.model.op &&
@@ -239,12 +268,14 @@ export function explorer({install,clock,pause,chooseStep,replayOne,replayCuts,re
         const old=s.context.selection.point
         if (context.plan.segmented && lane>0) return
         if (out===old.out) return
+        save()
         s.context={...s.context,selection:inspect(s.context.plan,{...old,out})}
+        restoreProjection(memory.restore(s))
         s.projection.record.focus=lane
         locateControls(s,focus,open)
         publish(s)
       }:null
-      view=createView(next,chooseStep,detail?undefined:options.lane??saved?.lane,s.selectRun,replayOne,selectTarget,detail?context:null)
+      view=createView(next,chooseStep,detail?undefined:saved?.lane,selectRun,replayOne,selectTarget,detail?context:null)
     }
     setMode(s)
     controls(s,actions)
@@ -253,15 +284,16 @@ export function explorer({install,clock,pause,chooseStep,replayOne,replayCuts,re
     current=s
     publish(s)
   }
-  return (doc,run,sample,same,preserve,selectRun,source)=>{
-    const {model,params,report}=source
-    const session={...source,doc,run,sample,selectRun,mode:'examples',clocks:{}}
-    if (same && current) {
-      Object.assign(session,{config:current.config,context:current.context,clocks:current.clocks})
-      delete session.clocks.examples
-    } else if (model) {
+  function enter(source,params) {
+    save()
+    const {doc,model,memory,report}=source
+    const last=memory.last
+    const run=last?.run??readIndex(params,'run',doc.runs,doc.default)
+    const sample=last?.sample??readIndex(params,'sample',doc.samples,doc.defaultSample)
+    const session={...source,run,sample,mode:'examples'}
+    if (model) {
       try {
-        const {mode,config,point}=readLink(model,params)
+        const {mode,config,point}=last?.config?last:readLink(model,params)
         Object.assign(session,{mode,config,context:prepare(doc,model,config,point)})
       } catch (error) {
         const config=preset(model)
@@ -270,13 +302,12 @@ export function explorer({install,clock,pause,chooseStep,replayOne,replayCuts,re
         report(error)
       }
     }
-    const sameExamples=same && current?.mode==='examples'
-    render(session,{same:sameExamples,preserve:sameExamples&&preserve,top:!same,
-      lane:sameExamples?clock().lane:undefined})
-    return ()=>{
-      if (current.mode==='examples') return doc
-      if (current.mode==='detail') return current.projection.record
-      return probe(current.context.plan,current.context.selection).record
-    }
+    render(session)
   }
+  function exportRecord() {
+    if (current.mode==='examples') return current.doc
+    if (current.mode==='detail') return current.projection.record
+    return probe(current.context.plan,current.context.selection).record
+  }
+  return {enter,pause,exportRecord}
 }
