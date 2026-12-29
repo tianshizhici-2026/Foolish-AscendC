@@ -64,6 +64,11 @@
 #workbench :is(.remote,[data-lane="remote"]) { --paint:#4a607f; --tint:#e2eaf4; }
 #flow .tl-core-marker, #flow .gm-owner, #flow .tl-part-owner { fill:var(--paint); pointer-events:none; }
 #flow .tl-board .inner-color { --paint:#106587; --tint:#dff1fa; }
+#flow .tl-relation { pointer-events:none; }
+#flow .tl-zoom-fill { fill:#2057c8; fill-opacity:.07; }
+#flow .tl-zoom-edges { fill:none; stroke:#2057c8; stroke-opacity:.52; stroke-width:1.8; }
+#flow .tl-shared-bg { fill:#fff; stroke:#cad9e9; stroke-width:1.4; }
+#flow .tl-shared-text { fill:#385575; font-size:16px; font-weight:560; }
 #flow .tl-blank, #flow .tl-rest { fill:#eef3f9; }
 #flow .tl-blank { stroke:#dae5f1; stroke-width:1.25; }
 #flow .tl-whole { font-size:16.5px; font-weight:580; fill:#58728c; }

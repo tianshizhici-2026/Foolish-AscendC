@@ -78,10 +78,10 @@ function ruler(root,plan,timeline,outer) {
     knife=strip.querySelector('.tl-knife')
     whole=strip.querySelector('.tl-whole')
     rest=strip.querySelector('.tl-rest')
-    fit(heading,(outer?'P':'T')+' · '+axis.name+' '+axis.tensors,515)
-    fit(equation,n(axis.count)+(outer?' 个分区':' 个块'),250)
+    fit(heading,(outer?'P':'T')+' · '+axis.name+' '+axis.tensors,284)
+    fit(equation,n(axis.count)+(outer?' 个分区':' 个块'),122)
     const end='定位'+(axis.tail?outer?'尾区':'尾块':outer?'末区':'末块')+' ↗'
-    fit(jumpText,end,156)
+    fit(jumpText,end,104)
     jump.setAttribute('aria-label',end+' '+interval(axis.last))
   }
   function update({started,cut,issued,current,note}) {
@@ -102,7 +102,7 @@ function ruler(root,plan,timeline,outer) {
       const name=outer?partitionId(b.first,end):tileId(b.first,end)
       note=`${name}  ·  ${n(b.range.size)} ${axis.unit}`
     }
-    fit(desc,note,600)
+    fit(desc,note,208)
   }
   function sweep(c) {
     const b=parts[c.part]
@@ -125,6 +125,27 @@ function ruler(root,plan,timeline,outer) {
     return left
   }
   return {configure,update,sweep,index,axis:()=>axis}
+}
+
+function bindRelation(root,primary) {
+  const group=root.querySelector('.tl-relation')
+  const nested=group.dataset.relation==='nested'
+  const fill=group.querySelector('.tl-zoom-fill'),edges=group.querySelector('.tl-zoom-edges')
+  const {x,w,outer,inner,h}=track
+  const bottom=outer+h
+  let last
+  function update(visible,k) {
+    show(group,visible)
+    if (!visible || !nested || k===last) return
+    // Use the logical interval even when a display slot groups several P's.
+    const {start,end}=primary.at(k)
+    const left=x+w*(start-primary.begin)/primary.total
+    const right=x+w*(end-primary.begin)/primary.total
+    fill.setAttribute('d',`M${left} ${bottom}H${right}L${x+w} ${inner}H${x}Z`)
+    edges.setAttribute('d',`M${left} ${bottom}L${x} ${inner}M${right} ${bottom}L${x+w} ${inner}`)
+    last=k
+  }
+  return {nested,update}
 }
 
 function assignment(root,plan,timeline) {
@@ -288,6 +309,7 @@ export function bindTiling(canvas,scene,plan,timeline,handlers) {
   const assign=assignment(root,plan,timeline)
   const outer=ruler(root,plan,timeline,true)
   const inner=ruler(root,plan,timeline,false)
+  const relation=bindRelation(root,primary)
   const memory=prepareMemory(canvas,scene,plan,timeline)
   outer.configure(primary)
   inner.configure(tileDomain(plan,timeline.visible[chosen].first))
@@ -327,9 +349,9 @@ export function bindTiling(canvas,scene,plan,timeline,handlers) {
       inner.configure(axis)
       const j=finalTask?lane.final??0:lane.tile
       const before=now<=sections.tiles.begin
-      const nested=(plan.segmented || !plan.loop.whole) && !finalTask && !before
+      relation.update(!before && !finalTask,k)
       const note=before?'等待核内切分':finalTask?'合并后按输出块收尾':
-        nested?`只在 ${partitionId(task.index)} 内切块`:'每个分区都要遍历这些块'
+        relation.nested?`只在 ${partitionId(task.index)} 内切块`:'每个分区都要遍历这些块'
       inner.update({started:!before,cut:['tiles','finalTiles'].includes(phase)?c:null,
         current:c?-1:j,note,issued:Infinity})
       if (c || lastPhase || frame.overview!==lastOverview) memory(now,c,primary,axis,issued,frame.overview)
@@ -359,7 +381,13 @@ export function bindTiling(canvas,scene,plan,timeline,handlers) {
       else if (task!=null || part!=null || last==='primary') {
         const k=task!=null?+task:outer.index(part,ratio)
         const core=k%plan.r.blocks
-        if (core<plan.activeCores) handlers.focus({core,round:Math.floor(k/plan.r.blocks),tile:0})
+        if (core<plan.activeCores) {
+          handlers.focus({core,round:Math.floor(k/plan.r.blocks),tile:0})
+          // A same-core seek follows the Kernel and collapses the Host panel.
+          // Keep the originating ruler visible just as a core switch does.
+          if (root.isConnected && canvas.querySelector('#plan-panel').inert)
+            canvas.querySelector('#plan-toggle').click()
+        }
       } else {
         const lane=frame.lanes[chosen],round=lane.task.round
         const tile=inner.index(slice,ratio)

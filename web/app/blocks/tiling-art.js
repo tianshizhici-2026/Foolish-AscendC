@@ -109,20 +109,32 @@ export function rulerArt(model,plan,timeline,axis,outer) {
   return art
 }
 
+function rulerRelation(plan) {
+  // Segmented loops retain a whole result but only read the current segment.
+  const nested=plan.segmented || !plan.loop.whole
+  const mid=track.x+track.w/2,y=(track.outer+track.h+track.inner)/2
+  const art=nested?path('','tl-zoom-fill')+path('','tl-zoom-edges'):
+    path(`M${track.x} ${y}h${track.w}`,'hairline')+
+    rect(mid-152,y-15,304,30,'tl-shared-bg',15)+
+    centerText(mid,y+5.5,'独立输入 · 每个 P 都要扫完下面全部 T','tl-shared-text')
+  return `<g class="tl-relation off" data-relation="${nested?'nested':'shared'}">${art}</g>`
+}
+
 function ruler(plan,timeline,axis,outer) {
   const {host:{model}}=timeline
-  const name=outer?'primary':'inner',y=outer?29:136
+  // Keep both captions outside the fan, even for the first and last P.
+  const name=outer?'primary':'inner',y=outer?27:208
   const summary=outer?primaryDescription(plan,axis):axisDescription(axis)
   const hint=outer?[model.sizing.reasoning,model.sizing.formula,model.packet.source]:
     [plan.loop.origin,axis.description,plan.loop.why]
   return `<g class="tl-ruler" data-ruler="${name}">`+
     title(hint.join('\n'))+
     label(track.x,y,outer?axis.name:axis.name+'小块','tl-heading')+
-    end(track.x+track.w,y,summary,'tl-equation')+
+    end(834,y,summary,'tl-equation')+
     `<g class="tl-strip">${rulerArt(model,plan,timeline,axis,outer)}</g>`+
-    label(track.x,y+73,'','tl-description')+
+    centerText(956,y,'','tl-description')+
     button(`data-last="${name}"`,'跳至最后一块，按实际长度定位',
-      rect(1024,y+54,176,27,'tl-link-bg',5)+centerText(1112,y+73,'','tl-jump-text'),'tl-jump')+'</g>'
+      rect(1080,y-19,120,27,'tl-link-bg',5)+centerText(1140,y,'','tl-jump-text'),'tl-jump')+'</g>'
 }
 
 export function binPlan(machine,round=0) {
@@ -205,7 +217,8 @@ export function tilingArt(plan,timeline,layout) {
   const task=timeline.visible[timeline.chosen].first
   const inner=tileDomain(plan,task)
   return (model.api?apiStrip():'')+`<g class="tl-board" transform="translate(0 ${layout.top})">`+
-    rect(15,0,1641,275,'tl-deck',13)+path('M386 13v202M1221 13v202M408 115h792','hairline')+
-    budgetArt(plan,timeline)+ruler(plan,timeline,model.primary,true)+ruler(plan,timeline,inner,false)+
+    rect(15,0,1641,275,'tl-deck',13)+path('M386 13v202M1221 13v202','hairline')+
+    budgetArt(plan,timeline)+rulerRelation(plan)+
+    ruler(plan,timeline,model.primary,true)+ruler(plan,timeline,inner,false)+
     coreBins(plan,timeline)+localTrack(timeline.host)+'</g>'
 }
