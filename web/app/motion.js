@@ -9,7 +9,10 @@ export function commandAt(plan, t) {
   const item=plan.commands.find(c=>t<=c.finish && c.finish>c.begin)
   if (!item) return null
   const ready=item.ready || (item.to==='launch' && t===item.finish)
-  return {...item,ready,ratio:clamp((t-item.begin)/(item.finish-item.begin))}
+  // The sequence records the count after each check. Keep the current
+  // candidate pending until its final probe reaches the card.
+  const examined=item.test!=null && t<item.finish ? item.choice : item.examined
+  return {...item,ready,examined,ratio:clamp((t-item.begin)/(item.finish-item.begin))}
 }
 
 export function transfers(scene) {

@@ -74,7 +74,7 @@ function bindings(canvas, plan, scene) {
   const panels = all(canvas,'[data-panel]')
   const literals=all(canvas,'[data-literal]').map(el=>({el,at:Number(el.dataset.literal)}))
   const rendezvous = byId('rendezvous')
-  const units = all(canvas,'[data-unit]').map(el=>({
+  const units = all(canvas,'#hardware [data-unit]').map(el=>({
     el, node:el.dataset.node, owner:el.closest('.core')?.dataset.owner,
   }))
   const focus = canvas.querySelector('.focus-id')
@@ -356,7 +356,7 @@ export function createView(plan, chooseStep, initialLane, selectRun, replayOne, 
     const {step,command}=frame
     bar.follow({command,time,overview,playing})
     const finished=!overview && time>=plan.duration
-    const key=[overview,playing,finished,!!frame.committed,time===0,step.index,command?.stage,command?.ready,pin?.event.id,
+    const key=[overview,playing,finished,!!frame.committed,time===0,step.index,command?.stage,command?.ready,command?.examined,pin?.event.id,
       transitions.findIndex(v=>v>frame.time)].join('/')
     if (key!==previous) operations=operationState(scene,frame,trace,pin)
     frame.operations=operations

@@ -13,7 +13,6 @@
 #flow .control-body { fill: #fff; stroke: #cdd9e8; stroke-width: 1.4; }
 #flow .host-title { font-size: 20px; font-weight: 640; letter-spacing: -.02em; }
 #flow .caption { font-size: 15px; fill: #64758a; }
-#flow .stage-host .control-body { fill: #f3f7fe; stroke: #c2d3ee; }
 #flow .large-title { font-size: 25px; font-weight: 680; }
 #flow .unit-title, #flow .core-title {
   font-size: 20px;

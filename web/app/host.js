@@ -136,7 +136,12 @@ export function bindHost(canvas,plan,selectRun,packet) {
   const d=plan.dispatch
   const group=canvas.querySelector('.host-flow')
   const proof=group.querySelector('.proof')
+  const input=group.querySelector('.stage-host')
+  const resources=group.querySelector('.stage-resources')
   const launch=group.querySelector('.stage-launch')
+  const waitLabel=launch.querySelector('.host-wait')
+  const pcie=group.querySelector('[data-unit="pcie"]')
+  const ts=group.querySelector('[data-unit="ts"]')
   if (packet) {
     const tip=document.createElementNS('http://www.w3.org/2000/svg','title')
     tip.textContent=packet.hint
@@ -173,8 +178,8 @@ export function bindHost(canvas,plan,selectRun,packet) {
     node.onfocus=()=>{ focused=id; paintProof() }
     node.onblur=()=>{ focused=null; paintProof() }
   }
-  observe(group.querySelector('.stage-host'),'input')
-  observe(group.querySelector('.stage-resources'),'resources')
+  observe(input,'input')
+  observe(resources,'resources')
   observe(launch,'output')
   for (const [i,el] of options.entries()) {
     observe(el,i)
@@ -190,10 +195,22 @@ export function bindHost(canvas,plan,selectRun,packet) {
   }
   return frame=>{
     command=frame.command || null
+    // Both clocks use node as the source. The workspace step has no link.
+    const {node,to,link='',phase}=command ?? {}
+    const packing=phase==='packet' || link.startsWith('emit') || to==='launch'
+    input.classList.toggle('active',link==='input' || node==='host')
+    resources.classList.toggle('active',link==='enter' || to==='resources' || node==='resources')
+    launch.classList.toggle('active',packing)
+    launch.classList.toggle('waiting',!!command && !command.ready)
+    if (waitLabel && command && !command.ready) waitLabel.textContent=packing?'正在打包':'等待切分'
+    pcie.classList.toggle('active',link==='pcie' || to==='pcie')
+    ts.classList.toggle('active',link==='ts' || to==='ts' || node==='ts')
     const examined=command?.examined ?? d.selected+1
     for (const [i,el] of options.entries()) {
       const waiting=examined<=d.selected && i>=examined
-      const checking=command?.choice===i && command.test!=null
+      const active=command?.choice===i
+      const checking=active && waiting && command.test!=null
+      el.classList.toggle('active',active)
       el.classList.toggle('waiting',waiting)
       el.classList.toggle('checking',checking)
       const msg=waiting ? checking?'判断中':'待检查' : states[d.choices[i].state]
@@ -205,7 +222,6 @@ export function bindHost(canvas,plan,selectRun,packet) {
       el.classList.toggle('arriving',command?.link===name)
       el.classList.toggle('future',!!(match && command && +match[2]>=examined))
     }
-    launch.classList.toggle('waiting',!!command && !command.ready)
     paintProof()
   }
 }

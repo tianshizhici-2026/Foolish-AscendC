@@ -112,14 +112,8 @@ body[data-mode=blocks] #target-fields label {display:none}
 #flow .host-wait {display:none;fill:#647993;font-size:17px}
 #flow .stage-launch.waiting :is(.host-p,.host-t,.host-code,.host-resource-name) {display:none}
 #flow .stage-launch.waiting .host-wait {display:inline}
-#flow .block-map:is([data-stage=api],[data-stage=host]) :is(.tl-board,.b-device):not(:hover,:focus-within),
-#flow .block-map[data-stage=tiling] :is(.api-flow,.b-device):not(:hover,:focus-within) {opacity:.58}
-#flow .block-map[data-stage=api] .host-flow:not(:hover,:focus-within),
-#flow .block-map:is([data-stage=tiling],[data-stage=launch]) .host-flow:not(:hover,:focus-within) .stage-resources {opacity:.72}
-#flow .block-map:is([data-stage=load],[data-stage=compute],[data-stage=write],[data-stage=sync]) :is(.api-flow,.host-flow):not(:hover,:focus-within) {opacity:.67}
-#flow .block-map:is([data-stage=load],[data-stage=compute],[data-stage=write],[data-stage=sync]) .tl-limit:not(:hover,:focus-within) {opacity:.72}
+#flow .block-map:is([data-stage=api],[data-stage=host],[data-stage=tiling]) .b-device:not(:hover,:focus-within) {opacity:.58}
 #flow .block-map[data-stage=tiling] .tl-deck {stroke:#7aa5e4;stroke-width:2}
-#flow .block-map[data-stage=launch] .stage-launch .control-body {stroke:#359e85;stroke-width:2.5}
 #flow .block-map[data-stage=compute] .b-gate:not(.b-active,.muted,:hover,:focus-visible) {opacity:.67}
 #flow .block-map:is([data-stage=load],[data-stage=write]) .b-engine:not(.b-active,.b-sync,:hover,:focus-visible) .b-circuit {stroke:#cfdaea}
 #flow .block-map .b-gate.b-active[data-unit=mte2] .engine {fill:#e5f7f8;stroke:#168693}
@@ -130,11 +124,11 @@ body[data-mode=blocks] #target-fields label {display:none}
 #flow .trace-surface {fill:transparent}
 #flow .block-map [data-inspect]:not(.muted,.vacant,.b-core) {cursor:pointer}
 #flow .block-map [data-inspect]:focus-visible {outline:2px solid #2c66c5;outline-offset:2px}
-#flow .block-map .host-box:is(:hover,:focus-visible) .control-body,
+#flow .block-map .host-box:not(.active):is(:hover,:focus-visible) .control-body,
 #flow .block-map .gm-bank:hover .b-bank-bg,
 #flow .block-map .b-ub:is(:hover,:focus-visible)>.body,
 #flow .block-map .b-port:is(:hover,:focus-visible)>.b-cache {stroke:#6a96d0;stroke-width:2}
 #flow .block-map .tl-limit:hover .tl-result {fill:#144cab;text-decoration:underline}
 @media(prefers-reduced-motion:no-preference) {
-  #flow .block-map :is(.api-flow,.host-flow,.tl-board,.tl-limit,.b-device) {transition:opacity .14s ease}
+  #flow .block-map .b-device {transition:opacity .14s ease}
 }

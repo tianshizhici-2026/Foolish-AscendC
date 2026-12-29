@@ -8,13 +8,23 @@
 #flow .host-box .host-title { font-size: 19px; }
 #flow .host-flow .fact-key { font-size: 15px; fill: #536c87; }
 #flow .host-flow .fact-value { font: 560 16px var(--mono); fill: #253d59; }
-#flow .host-flow .stage-launch .control-body { fill: #f6fbfa; stroke: #b2d7ca; }
+#flow .host-flow .unit.active > .control-body {
+  fill: #eef5ff;
+  stroke: #2563eb;
+  stroke-width: 2.3;
+}
+#flow .host-flow .unit.active > :is(.host-title,.relay-title,.relay-source) { fill: #1546a8; }
+#flow .host-flow .stage-launch.active > .control-body {
+  fill: #eaf9f3;
+  stroke: #0e8a64;
+  stroke-width: 2.4;
+}
+#flow .host-flow .stage-launch.active > .host-title { fill: var(--pass); }
 #flow .stage-launch .key-body { fill: #dff3ea; }
 #flow .stage-launch .key-value { fill: var(--pass); font: 650 15px var(--mono); }
 #flow .stage-launch.waiting .key-body,
 #flow .stage-launch.waiting .key-value,
 #flow .stage-launch.waiting .fact-value { visibility: hidden; }
-#flow .stage-launch.waiting .control-body { fill: #fafbfd; stroke: #ccd8e7; }
 #flow .relay-title { font-size: 16px; fill: #304c72; font-weight: 620; }
 #flow .relay-source { font: 14px var(--mono); fill: #637897; }
 #flow .host-flow .branch { --ink-line: #7a95b9; pointer-events: none; }
@@ -73,9 +83,17 @@
 #flow .candidate .case-link { fill: #3d6297; font-size: 14px; font-weight: 540; }
 #flow .candidate.available { cursor: pointer; }
 #flow .candidate:focus { outline: none; }
-#flow .candidate.checking .option-body,
 #flow .candidate:focus-visible .option-body,
 #flow .candidate.available:hover .option-body { stroke: #3d72c9; stroke-width: 2; }
+#flow .candidate.checking {
+  --state: #1546a8;
+  --surface: #eef5ff;
+  --border: #2563eb;
+}
+#flow .candidate.active.hit:not(.waiting) { --border: #0e8a64; --surface: #eaf9f3; }
+#flow .candidate.active.miss:not(.waiting) { --border: #d96713; --surface: #fff4e6; }
+#flow .host-flow .candidate.active .option-body { stroke: var(--border); stroke-width: 2.4; }
+#flow .candidate.active .fork { stroke-width: 2.3; }
 #flow .candidate.available:hover .case-chip { fill: var(--accent); stroke: var(--accent); }
 #flow .candidate.available:hover .case-link { fill: white; }
 #flow .proof-band { fill: #f4f7fb; stroke: #e0e8f2; stroke-width: 1; }

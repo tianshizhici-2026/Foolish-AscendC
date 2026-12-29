@@ -184,6 +184,7 @@ export function createBlockView(timeline,context,handlers,switching=false) {
     const {command}=frame
     const changed=!previous || previous.playing!==playing || previous.overview!==overview ||
       previous.command?.stage!==command?.stage || previous.command?.ready!==command?.ready ||
+      previous.command?.examined!==command?.examined ||
       frame.written!==previous.written || (time===0n)!==(previous.time===0n) ||
       frame.lanes.some((l,i)=>previous.lanes[i]!==l ||
         (time===l.end)!==(previous.time===l.end))
