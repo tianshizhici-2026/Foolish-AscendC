@@ -5,16 +5,31 @@ import {matrixProgram} from './matmul-clock.js'
 
 const check=(ok,message)=>{if (!ok) throw Error(message)}
 const extent=(axes,dims)=>axes.reduce((v,k)=>v*dims[k],1)
-export const matrixRange=t=>'M'+interval(t.m)+' × N'+interval(t.n)
+export const matrixRange=t=>(t.stripes?t.stripes.map(a=>'M'+interval(a)).join(' + '):'M'+interval(t.m))+' × N'+interval(t.n)
+export const directNote='GM Workspace = 0 B（L0C → FixPipe → UB 片上直通）'
+export const vectorName=(r,id)=>'AIV '+(id*r.ratio)+(r.ratio===2?' / '+(id*2+1):'')
 export const bufferName=(i,count)=>count===2?['Ping','Pong'][i%2]:'槽 '+(i%count+1)
 
-function budget(p,s,rule) {
+function budget(p,s,rule,ratio) {
   const {baseM:m,baseN:n,baseK:k,ports}=p
   const operand=axes=>Object.values(ports).find(t=>t.axes.join('')===axes).size
   const l0a=m*k*operand('mk'),l0b=k*n*operand('kn')
-  const cube={l0a,l0b,l0c:m*n*s.accBytes,l1:l0a+l0b}
+  const bias=s.directToUb?Object.values(ports).find(t=>t.axes.join('')==='n'):null
+  const cube={l0a,l0b,l0c:m*n*s.accBytes,l1:l0a+l0b+(bias?align(n*bias.size,32):0)}
   for (const [key,v] of Object.entries(cube))
     check(v<=s[key]*1024,key.toUpperCase()+' 超出容量，请减小基块')
+  if (s.directToUb) {
+    // FusionGelu::Init reserves the full per-AIV input first. Cast aliases
+    // that input. stageSize_ counts aligned elements, not rows.
+    const stride=align(n,16),half=div(m,ratio),rowBytes=stride*s.accBytes
+    const input=half*rowBytes,remaining=p.usable-input
+    const ubCalcM=Math.min(half,Math.floor(remaining/(rule.stageNum*rowBytes)))
+    check(Number.isInteger(rule.stageNum) && rule.stageNum>0 && remaining>rowBytes && ubCalcM>0,'UB 放不下直通输入与一行暂存，请减小基块或增大 UB')
+    const stageSize=ubCalcM*stride,scratchBytes=stageSize*rule.stageNum*s.accBytes
+    const scratch=['FP32 暂存 × '+rule.stageNum]
+    return {cube,ubCalcM,stageSize,scratch,scratchBytes,used:input+scratchBytes,
+      parts:[{name:'直通输入 / Cast 复用',bytes:input},{name:scratch[0],bytes:scratchBytes}]}
+  }
   function layout(rows) {
     const dims={mn:rows*align(n,16),n:align(n,16),m:align(rows,8),fixed:1}
     const parts=(rule.buffers??s.buffers??[]).map(([name,axis,size,count])=>({
@@ -85,30 +100,42 @@ export function matmulPlan(doc,model,raw,ports) {
     t.shape=t.axes.map(k=>p[k]).join(' × ')
   }
   const workspace=ws?ws.count*ws.size:0
-  const r={...rule,...budget(p,s,rule),workspace,rows,cols,depth,tasks,blocks,buffers,
+  const directToUb=!!s.directToUb,ratio=Number(s.mix.split(':')[1]),cv=ratio>0
+  check(['1:0','1:1','1:2'].includes(s.mix) && (directToUb?cv && !ws && buffers===0:
+    cv?ws && buffers>0:!ws && !buffers),'矩阵核配比与中转槽配置不符')
+  const r={...rule,...budget(p,s,rule,ratio),ratio,workspace,rows,cols,depth,tasks,blocks,buffers,
     split:'matmul',owner:'输出',unit:'块',tile:baseK,chunk:1,sizing:{probes:[]}}
   const {ubCalcM}=r
-  const cv=s.mix==='1:1'
+  // Run reuses the same element budget on narrower, 16-aligned N tails.
+  const rowLimit=width=>directToUb?Math.floor(r.stageSize/align(width,16)):ubCalcM
+  const cuts=(height,width)=>cv?div(div(height,ratio),rowLimit(width)):0
   const label=cv?'CV':'AIC'
   function task(core,round=0) {
     const index=round*blocks+core
     if (index>=tasks) return null
     const row=Math.floor(index/cols),col=index%cols
     const a=part(m,row,baseM),b=part(n,col,baseN)
-    const loops=cv?div(a.size,ubCalcM):0
-    const slot=cv?core*buffers+round%buffers:0
-    return {index,core,round,row,col,m:a,n:b,slot,buffer:cv?bufferName(round,buffers):'',
+    const half=cv?div(a.size,ratio):0
+    const loops=cuts(a.size,b.size),limit=directToUb?Math.min(half,rowLimit(b.size)):ubCalcM
+    const halves=Array.from({length:ratio},(_,i)=>span(a.start+i*half,Math.min(a.end,a.start+(i+1)*half)))
+    const slot=buffers?core*buffers+round%buffers:0
+    return {index,core,round,row,col,m:a,n:b,slot,limit,half,halves,buffer:buffers?bufferName(round,buffers):'',
       range:span(index,index+1),input:whole(k),output:span(a.start*n+b.start,(a.end-1)*n+b.end),
       loops,tiles:depth+loops,iterations:depth+loops}
   }
   function slice(t,first,last=first+1) {
     const vector=first>=depth
-    const a=vector?span(t.m.start+(first-depth)*ubCalcM,Math.min(t.m.end,t.m.start+(last-depth)*ubCalcM)):t.m
+    const stripes=vector?t.halves.map(h=>span(Math.min(h.end,h.start+(first-depth)*t.limit),
+      Math.min(h.end,h.start+(last-depth)*t.limit))).filter(s=>s.size):null
+    const a=vector?stripes[0]:t.m
+    const height=vector?stripes.reduce((n,s)=>n+s.size,0):a.size
+    const completedRows=vector?t.halves.reduce((n,h)=>n+Math.min(h.size,(first-depth)*t.limit),0):0
     const input=vector?t.input:span(first*baseK,Math.min(k,last*baseK))
-    return {task:t,first,end:last,m:a,n:t.n,input,vector,sub:vector?a:input,
-      output:span(a.start*n+t.n.start,(a.end-1)*n+t.n.end)}
+    return {task:t,first,end:last,m:a,n:t.n,input,vector,stripes,height,completedRows,sub:vector?a:input,
+      output:span(a.start*n+t.n.start,((stripes?.at(-1)??a).end-1)*n+t.n.end)}
   }
-  const contains=(b,out)=>out>=b.output.start && out<b.output.end && out%n>=b.n.start && out%n<b.n.end
+  const contains=(b,out)=>out>=b.output.start && out<b.output.end && out%n>=b.n.start && out%n<b.n.end &&
+    (!b.stripes || b.stripes.some(a=>Math.floor(out/n)>=a.start && Math.floor(out/n)<a.end))
   function locate(out,source=0) {
     const index=Math.floor(out/n/baseM)*cols+Math.floor(out%n/baseN)
     return {out,core:index%blocks,round:Math.floor(index/blocks),tile:Math.floor(source/baseK)}
@@ -118,14 +145,14 @@ export function matmulPlan(doc,model,raw,ports) {
   const origin='baseM × baseN × baseK = '+[baseM,baseN,baseK].join(' × ')
   const loop={axis:cv?'K / UB':'K',progressUnit:'个输出块',symbol:'P',action:'按块写回',
     tileName:cv?'K 块与 UB 行块':'K 块',origin,setting:origin+' · ubCalcM = '+ubCalcM,
-    why:cv?'扫完 K 后写入 GM 中转槽，AIV 分行写回。按依赖顺序演示，省略流水重叠。':'沿 K 累加完成后写回输出。',
+    why:directToUb?directNote+'。1 个 AIC 配 '+ratio+' 个 AIV，按输出行分工，写回后再复用 UB。':cv?'扫完 K 后写入 GM 中转槽，AIV 分行写回。按依赖顺序演示，省略流水重叠。':'沿 K 累加完成后写回输出。',
     output:p.primary,inputNames:list.filter(t=>t.prop==='input').map(t=>t.name).join('、')}
   const spec={policy,selected:choice.id,facts,inputs:[['M × N',m+' × '+n],['K',k],['输出',type]],
-    resources:[[label,cores],['UB',p.ub+' KiB'],['L0C',s.l0c+' KiB']],
+    resources:[[directToUb?'CV '+s.mix:label,cores],['UB',p.ub+' KiB'],['L0C',s.l0c+' KiB']],
     emit:{blocks,fields:[['P',rows+' × '+cols],['Workspace',bytes(workspace)]]},note:loop.why}
   const dispatch=dispatchFor({hostPolicies:doc.hostPolicies,runs:[]},{dispatch:spec},null,Math.min(blocks,3),0)
   dispatch.spec=spec
-  const plan={matmul:true,cv,label,doc,model,p,r,choice,dispatch,loop,map,lanes,task,slice,locate,contains,
+  const plan={matmul:true,cv,directToUb,cuts,rowLimit,label,doc,model,p,r,choice,dispatch,loop,map,lanes,task,slice,locate,contains,
     activeCores:blocks,taskSpan:i=>span(i,i+1),experimental:['ub','baseM','baseN','baseK'].some(k=>p[k]!==s[k])}
   matrixProgram(plan,rule.program??s.program)
   return plan
@@ -151,7 +178,7 @@ export function matrixAxis(plan,t) {
       return slot<plan.lanes[core].rounds?{core,round:value<0?slot:value,tile:r.depth}:null
     }
     const index=(pos.m??current.row)*r.cols+(pos.n??current.col)
-    const vector=t.prop==='input' && !t.axes.includes('k') && plan.cv
+    const vector=t.prop==='input' && !t.axes.includes('k') && plan.cv && !plan.directToUb
     return {core:index%r.blocks,round:Math.floor(index/r.blocks),tile:pos.k??(vector?r.depth:0)}
   }
   function describe(i) {

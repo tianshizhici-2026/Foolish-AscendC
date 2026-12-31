@@ -27,6 +27,7 @@ export function symbolFor(u) {
 }
 
 function action(u) {
+  if (u.receiver) return '片上直通'
   if (!u.dest) return '检查'
   if (u.event.op!=='copy') return verbs.get(u.event.op) ?? u.event.op
   const from = u.inputs[0]

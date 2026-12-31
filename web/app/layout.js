@@ -54,6 +54,7 @@ function graph(core) {
   for (const e of core.events) {
     for (const u of e.updates) {
       if (!u.dest) continue
+      if (u.receiver) continue // Resolved after both cores have physical slots.
       const store = isGlobal(u.dest)
       const origin = u.inputs.find(cell => isGlobal(cell) !== store)
       if (origin) {
@@ -403,6 +404,32 @@ function storagePlan(core) {
   return bankBands(core.banks.filter(b=>storageClass(b.space)==='ub'),'ub')
 }
 
+function connectDirect(cores,slots) {
+  const links=[]
+  for (const from of cores) for (const event of from.events) {
+    if (!event.receiver) continue
+    const to=cores[event.receiver.id]
+    const [u]=event.updates,source=u.inputs[0]
+    const key='c2v'+to.id
+    if (!from.buses[key]) {
+      const rail=gate.x-28-8*Object.keys(from.buses).filter(k=>k.startsWith('c2v')).length
+      const y=to.units.has('mte2')?to.read+to.gateH/2+12:to.read
+      const route=waypoints([[gate.x,from.write],[rail,from.write],[rail,y],[ub.x,y]])
+      route.wire.direct=true
+      from.buses[key]=route
+      to.directInput=true
+      links.push({from,to,route})
+    }
+    const route=from.buses[key]
+    const ref={update:u,cell:source,b:u.dest}
+    route.refs.push(ref)
+    from.buses.save.refs.push(ref)
+    from.copies.push({source,u,travel:motion([slots.get(source.uid),...from.buses.save.wire.points,
+      ...route.wire.points,slots.get(u.dest.uid)])})
+  }
+  return links
+}
+
 export function layout(plan) {
   const slots=new Map()
   const extra=(plan.dispatch.capacity-3)*50
@@ -413,7 +440,7 @@ export function layout(plan) {
   const matrix=plan.global.some(b=>b.shape || b.size>8)
   const priority=b=>(b.shape?.[0]>1?0:2)+Number(!b.output)
   const global=matrix && bankBands([...plan.global].sort((a,b)=>priority(a)-priority(b)),'gm')
-  const gap=cube?32:matrix?24:12
+  const gap=plan.events.some(e=>e.receiver)?66:cube?32:matrix?24:12
   const base=device.bottom-device.top
   const available=Math.max(base,matrix?global.minHeight+173:0)
   const heights=plan.cores.map((core,i)=>{
@@ -441,5 +468,5 @@ export function layout(plan) {
     c.grids.l2.cells=[]
     connectMemory(c,gm,l2,slots)
   }
-  return {width:device.width,height,activeBottom:height,host,gm,l2,slots,cores}
+  return {direct:connectDirect(cores,slots),width:device.width,height,activeBottom:height,host,gm,l2,slots,cores}
 }

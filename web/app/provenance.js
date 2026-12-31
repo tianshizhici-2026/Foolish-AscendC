@@ -15,7 +15,7 @@ const infix = new Set(['+', '−', '×', '÷', '='])
 
 export function dotProduct(terms) {
   const factor=x=>x.startsWith('-')?'('+x+')':x
-  return terms.map((x,i)=>i%2?'':factor(x)+'×'+factor(terms[i+1]??'?')).filter(Boolean).join(' + ')
+  return terms.map((x,i)=>i%2?'':i===terms.length-1?factor(x):factor(x)+'×'+factor(terms[i+1])).filter(Boolean).join(' + ')
 }
 
 function join(op, terms) {

@@ -59,6 +59,13 @@
       "arch": "A2"
     },
     {
+      "name": "FusedMatmul",
+      "file": "fused-matmul-a5.json",
+      "blocks": "fused-matmul-a5.blocks.json",
+      "repo": "cann/ops-nn",
+      "arch": "A5"
+    },
+    {
       "name": "ScatterElementsV2",
       "file": "scatter-elements-v2-a5.json",
       "blocks": "scatter-elements-v2-a5.blocks.json",

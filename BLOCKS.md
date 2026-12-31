@@ -193,7 +193,9 @@ Host 写入 edges、segments、heads、channels、tasks 五个字段，启动核
 
 - `ports` 每项为 `[key, name, prop, tone, axes, bytes]`。左、右矩阵分别用 `["m","k"]`、`["k","n"]`，逐行、逐列、逐元素输入可用 `["m"]`、`["n"]`、`["m","n"]`。输出用 `["m","n"]`，GM 中转用 `["ws"]`。字节数取正整数或用 `"value"` 查 `types`。端口名应与元素记录中的 GM 张量 ID 一致。
 - `versions[].policy` 引用元素记录的 Host 策略组，省略时使用版本 ID。将版本的 `facts` 与形状、精度和调度参数合并，按顺序选首个满足条件的策略。策略 ID 关联 `strategies`、`presets[].route` 和元素路径的 `dispatch.selected`。同组可有多个版本。预设只覆盖 `defaults` 中声明的字段。
-- `matmul` 的 L1、L0A/B/C、UB 容量使用 KiB，`accBytes` 是累加元素字节数。默认基块和 UB 可由参数覆盖。按行优先编号，P 的核号为编号对启动核数取余，轮次取整商。每个核的 Workspace 元素起点为 `(core × workspaceBuffers + round % workspaceBuffers) × baseM × baseN`，槽内按当前块的实际列数排布。
+- `matmul` 的 L1、L0A/B/C、UB 容量使用 KiB，`accBytes` 是累加元素字节数。默认基块和 UB 可由参数覆盖。按行优先编号，P 的核号为编号对启动核数取余，轮次取整商。使用 GM 中转时，每个核的 Workspace 元素起点为 `(core × workspaceBuffers + round % workspaceBuffers) × baseM × baseN`，槽内按当前块的实际列数排布。
+- [FusedMatmul](web/data/fused-matmul-a5.blocks.json) 使用 `mix: "1:2"`。每组 AIC 按行分给两个 AIV，奇数行时上半多一行。直通路径声明 `directToUb: true`、`workspaceBuffers: 0`，省去 workspace 端口。在 handoff 里用 `direct` 指定 AIV 的 UB 槽，`use` 读取 AIC 累加槽。元素事件通过 `row.targetCore` 指定接收核在 cores 数组中的位置，`via` 经过 fix。1:1 可用同样的直通指令。
+- 每核先预留 `ceil(baseM / AIV数) × align(baseN, 16)` 项 FP32 输入。剩余字节除以 `stageNum × 4`，按基块列宽向下取整行，最多与预留输入等长，得到以元素计的 `stageSize`。尾块按实际对齐列宽重新折算行数。并行批次的两个行区间分别寻址，MTE3 只计有效输出一次。
 - `mix: "1:1"` 表示一个 AIC 与一个 AIV 配对。声明最多四个 `slots`，由 `unit` 区分 AIC 和 AIV。程序依次执行 `enter`、重复 `kLoop`、`handoff`、重复 `ubLoop`、`leave`。每条指令用 `stage` 关联步骤，`load`、`write` 指定端口，`slot` 指定片上槽，`compute` 指定目标槽，`use` 声明读取的槽。两次 `sync` 分别表示可以读取和可以复用。每轮 UB 的最后一条写回标记 `commit: true`。纯 Cube 用 `mix: "1:0"`、零个中转槽、空的 UB 和离开段，在交接段用 FixPipe 直接提交输出。
 - `buffers` 每项为 `[名称, 范围, 每项字节数, 份数]`。范围可取 `mn`、`m`、`n`、`fixed`，最后一种直接给出字节数。各块按 32 B 对齐，行系数按 8 项、列按 16 项对齐。策略可覆盖整份 `program` 或 `buffers`。用 `scratch` 列出激活期间复用的缓冲，显示其占用但只分配一次。
 - `projection.banks` 把元素记录的本地槽关联至对应 GM 坐标，矩阵缓冲复用同一组行列坐标。选择同路径的 3×3×3 小样例并映射实际偏移。M、N、K 各自裁剪到有效长度，K 不足三项时重新计算点积与全部后处理。投影只解释合成小窗口。新的数值运算需有相应的元素事件与公式模板，块描述无法从公式字符串推导任意内核的运算语义。

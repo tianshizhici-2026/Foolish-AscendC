@@ -218,3 +218,12 @@
 #flow .aic.selected .b-core-hit {fill:#e7dffb}
 
 #flow .matrix-buffer { fill: var(--tone); fill-opacity: .05; stroke: var(--tone); stroke-opacity: .24; }
+
+/* The C2V trunk stays on the device side of L2, even between instructions. */
+#flow .wire.c2v .cable-base {stroke:#007f79;stroke-width:4;opacity:.95;stroke-linejoin:round}
+#flow .wire.c2v.moving .cable-base {stroke:#00a89a;stroke-width:7}
+#flow .wire.c2v .flow-light {stroke:#acfff0;stroke-width:3}
+#flow .wire.c2v :is(.arrow-head,.out-port) {fill:#007f79}
+#flow .c2v-tag {fill:#00675f;stroke:#0bb99d;stroke-width:1.5}
+#flow .c2v-name,#flow .c2v-port {font:700 16px var(--mono);fill:white}
+#flow .c2v-port {fill:#00675f}

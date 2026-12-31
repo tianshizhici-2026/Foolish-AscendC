@@ -20,6 +20,14 @@
 
 [长序列](https://butiandetang.cloud/foolish-ascendc/?op=flash-attention-score&case=1)、[整行](https://butiandetang.cloud/foolish-ascendc/?op=flash-attention-score&case=2)、[GQA 四块](https://butiandetang.cloud/foolish-ascendc/?op=flash-attention-score&case=3)、[按批分核](https://butiandetang.cloud/foolish-ascendc/?op=flash-attention-score&case=4)可在「自定义参数」里切换。展开「分核与切分」核对条件，选择 KV 条带，再点「看具体数值」。投影使用合成数值，四块压缩成首块与一次刷新，B 模板展开一个头的整行计算。
 
+## FusedMatmul · A5 片上直通
+
+打开 [3×3 元素样例](https://butiandetang.cloud/foolish-ascendc/?op=fused-matmul-a5&run=0)，点公式里的「L0C → UB」。看 AIC 0 把上两行送到 AIV 0，末行送到 AIV 1。切换 GELU 路径时继续看 `Y[0,1]`。同样的 `z = −1`，ERF 和 TANH 舍入为 FP16 后分别是 −0.15869140625 和 −0.1588134765625。
+
+[数据块](https://butiandetang.cloud/foolish-ascendc/?op=fused-matmul-a5)按每 AIV 248 KiB UB 计算。默认每核接收 64×256 项 FP32，两条路径都能一次算完。ERF 多用一份 64 KiB 暂存。切到[大 K 实验](https://butiandetang.cloud/foolish-ascendc/?op=fused-matmul-a5&case=3)，UB 调到 144 KiB 后，ERF 每批 40 行，TANH 每批 64 行。两条路径的核间 GM 搬运量都是 0 B。下方 A2 示例经 GM 中转，输入类型和后处理也不同，不能用两者的总字节数推算芯片加速比。
+
+运行 `python3 ops/fused_matmul_a5.py` 从本机 arch35 头文件读取常量并生成两份记录。样例投影指定的 CMCT 路径，省略对齐填充与流水重叠。入口在 N < 16 时设置 `useGmWorkspace`，本地 `KernelMatmulMixWithoutQue` 没有读取该字段，`RunMmad` 仍传入 UB 张量。示例不预测任意小矩阵的实际 Host 选路。Erf 和 Exp 用主机数学函数模拟，逐步舍入到 FP32。
+
 ## 看一对核计算 FusedQuantMatmul
 
 打开 [矩阵数据块](https://butiandetang.cloud/foolish-ascendc/?op=fused-quant-matmul) 查看 3 对核轮转领取 8 个输出块。点左侧 x1、x2 或 out 的格子定位，展开「分核与切分」查看 K 块和 UB 行块。默认每块扫完 4 个 K 块后，FixPipe 才写一次 GM 中转槽。选择 [非对齐尾块](https://butiandetang.cloud/foolish-ascendc/?op=fused-quant-matmul&case=4) 可以观察实际行列数。点「看具体数值」追踪当前块中一个合成小窗口。

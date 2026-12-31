@@ -1,3 +1,4 @@
+import {vectorName} from './matmul.js'
 import {routeLabel} from '../copy.js'
 import {byId,setText} from '../controls.js'
 import {instruction} from '../operation-ui.js'
@@ -64,7 +65,7 @@ export function stageCue(plan,frame) {
       return ['host','Host',c.verb??'选择路径',c.note??plan.dispatch.note]
     }
     const {item,op,id,task}=frame.event
-    return [op.kind,op.unit+' '+id,op.sync?'CrossCoreSync '+op.sync:item.label,
+    return [op.kind,op.unit==='AIV'?vectorName(plan.r,id):op.unit+' '+id,op.sync?'CrossCoreSync '+op.sync:item.label,
       partitionId(task.index)+' · '+item.detail+' · '+item.note]
   }
   if (plan.segmented && frame.overview) return ['overview',routeLabel(plan.choice.name),'执行原理',plan.r.summary]

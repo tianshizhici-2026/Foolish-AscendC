@@ -1,3 +1,4 @@
+import {directNote} from './matmul.js'
 import {sameConfig} from '../view-memory.js'
 import {routeLabel} from '../copy.js'
 import {byId,setText} from '../controls.js'
@@ -129,7 +130,7 @@ export function elementRoutes(session,open,selectRun) {
     const rank=card.showRank?' · '+facts.rank+'D':''
     const subtitle=indexed?card.label+rank:rule.name
     const size=model.axis==='attention'?card.label:model.axis==='matmul'?entry.meta:model.axis==='segmented'?`${facts.n}×${facts.h}×${facts.c}`:indexed?spec.inputs[0][1].split(' FP')[0].replaceAll(' ',''):facts.n+' 项'
-    const note=model.axis==='attention'?'1 AIC : 2 AIV':indexed?emit.blocks+(model.axis==='matmul'?' 核对':' 核')+(facts.includeSelf?' · 含 self':''):entry.cores.map(c=>c.banks[0].size).join(' + ')+' 项'
+    const note=model.axis==='attention' || model.matmul?.mix==='1:2'?'1 AIC : 2 AIV':indexed?emit.blocks+(model.axis==='matmul'?' 核对':' 核')+(facts.includeSelf?' · 含 self':''):entry.cores.map(c=>c.banks[0].size).join(' + ')+' 项'
     const button=routeTab({id,split,name,amount:size,current:i===run,
       title:[routeHint(rule.name,card),name+' · '+subtitle,note,entry.hint]})
     button.dataset.run=i
@@ -144,8 +145,8 @@ function routeNote(route,base,same,restored) {
   const {p,traffic}=route
   if (route.matmul) {
     const {r}=route
-    return {note:route.cv?{text:'激活暂存 '+bytes(r.scratchBytes)}:null,
-      hint:`UB ${bytes(r.used)} · ubCalcM ${r.ubCalcM} · 首块 ${route.task(0).loops} 次 · ${r.scratchNote??''}`}
+    return {note:route.cv?{text:route.directToUb?r.stageNum+' 份暂存 · '+r.ubCalcM+' 行':'激活暂存 '+bytes(r.scratchBytes)}:null,
+      hint:route.directToUb?directNote+' · stageNum = '+r.stageNum+' · stageSize = '+r.stageSize+' 项 / '+r.ubCalcM+' 行':`UB ${bytes(r.used)} · ubCalcM ${r.ubCalcM} · 首块 ${route.task(0).loops} 次 · ${r.scratchNote??''}`}
   }
   if (route.segmented) {
     const score=Object.values(p.ports).find(t=>t.prop==='input')
@@ -182,7 +183,7 @@ export function bindComparison(timeline,context,change,remembered) {
     cards.append(button)
   }
   const spent=strip.querySelector('.budget-spent'),fill=strip.querySelector('.budget-meter i')
-  strip.title=`总数据搬运量，越少通常越快。点击查看数据搬运量对比 · 读 ${bytes(traffic.reads)} + 写 ${bytes(traffic.writes)} = ${bytes(traffic.total)}\n统计所有核访问 GM 的有效字节数，不代表实际耗时。`
+  strip.title=(plan.directToUb?directNote+'\n':plan.cv?'GM Workspace 中转读写 '+bytes(traffic.relay)+'\n':'')+`总数据搬运量，越少通常越快。点击查看数据搬运量对比 · 读 ${bytes(traffic.reads)} + 写 ${bytes(traffic.writes)} = ${bytes(traffic.total)}\n统计所有核访问 GM 的有效字节数，不代表实际耗时。`
   // Same-budget writeback counts remain available in the inspector.
   const tracks=comparable.map(({plan:item})=>{
     const work=item===plan?timeline.work:schedule(item,inspect(item)).work
@@ -198,7 +199,7 @@ export function bindComparison(timeline,context,change,remembered) {
     if (last?.amount!==amount) {
       const ratio=Number(amount)/Number(traffic.total)
       fill.style.transform='scaleX('+Math.min(1,ratio)+')'
-      setText(spent,'已搬运 '+bytes(amount)+' · '+percent(amount,traffic.total))
+      setText(spent,(plan.directToUb?directNote+'\n':'')+'已搬运 '+bytes(amount)+' · '+percent(amount,traffic.total))
       last={amount,tracks:tracks.map(fn=>fn(frame.time,amount))}
     }
     frame.comparison=last

@@ -116,7 +116,7 @@ export function hostClock(plan,selection) {
     'blockDim = '+r.blocks,model.packet.hint.split('\n')[0]+'。下发的长度决定每个核访问的区间。',
     {...path[emit],code:plan.model.host?.illustrative?'示例 · TilingData':'TilingData · SaveToBuffer',
       proof:packet.packed})
-  action(1070,'工作区',packet.workspace,plan.matmul?'GM 中转':plan.segmented?'workspace[0]':plan.key==null?'示例模型':'TilingKey = '+plan.key,packet.workNote,
+  action(1070,'工作区',packet.workspace,plan.directToUb?'片上直通':plan.matmul?'GM 中转':plan.segmented?'workspace[0]':plan.key==null?'示例模型':'TilingKey = '+plan.key,packet.workNote,
     {ready:true,code:'Host · workspace',proof:packet.packed})
   section('launch')
   for (const cmd of path.slice(emit+1)) add(cmd.link==='aiv'?880:380,cmd)

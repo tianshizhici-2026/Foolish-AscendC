@@ -44,7 +44,7 @@ export function hostBoxes(plan) {
       for (const [i,key] of ['aiv','ub'].entries()) {
         const mid=x+w*(.25+.5*i)
         art+=rect(mid-27,y+50,54,40,'host-resource',8)+icon(mid-12,y+60,glyph[key])+
-          centerText(mid,y+116,i?'每核 UB':plan.p.cores+' 个核','host-resource-name')
+          centerText(mid,y+116,i?'每核 UB':plan.p.cores+(plan.cv?' 组 CV':' 个核'),'host-resource-name')
       }
     } else {
       const dx=(w-38)/2
@@ -93,12 +93,12 @@ export function rulerArt(model,plan,timeline,axis,outer) {
     const single=first+1===end
     const code=outer?partitionId(first,end):tileId(first,end)
     const block=plan.matmul && !outer && single?plan.slice(axis.task,first):null
-    const hint=block?code+' · '+(block.vector?'UB 行':'K')+interval(block.sub):outer && single?code+' · '+partTitle(model,plan,first):
+    const hint=block?code+' · '+(block.vector?'UB 行'+block.stripes.map(interval).join(' + '):'K'+interval(block.sub)):outer && single?code+' · '+partTitle(model,plan,first):
       `${axis.name} ${code} · ${interval(range)}  共 ${n(range.size)} ${axis.unit}`
     const tone=outer?single?colorFor(timeline,first%plan.r.blocks):'remote':'inner-color'
     const t=plan.matmul && outer && single?plan.task(first%plan.r.blocks,Math.floor(first/plan.r.blocks)):null
     const tail=t?t.m.size<plan.p.baseM || t.n.size<plan.p.baseN:
-      block?block.sub.size<(block.vector?plan.r.ubCalcM:plan.p.baseK):i===parts.length-1 && axis.tail
+      block?(block.vector?block.stripes.some(s=>s.size<block.task.limit):block.sub.size<plan.p.baseK):i===parts.length-1 && axis.tail
     const text=w>=code.length*6.5+8?fitted(x+w/2,y+23,code,'tl-piece-no',w-8,9.6,'middle'):''
     const edge=outer && single && w>11?rect(x+3,y+6,3.5,track.h-12,'tl-part-owner',1.75):''
     const marker=tail?path(`M${x+w-8} ${y}h8v8Z`,'tl-tail'):''

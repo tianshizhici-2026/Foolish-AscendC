@@ -35,7 +35,7 @@ export function tileDomain(plan,task,final=false) {
     const axis=domain('核内','块',task.tiles,0,task.tiles,k=>span(k,k+1),1,plan.loop.why)
     axis.task=task
     axis.tensors='K × '+r.depth+(task.loops?' → UB × '+task.loops:'')
-    axis.tail=Number(!!(plan.p.k%plan.p.baseK || task.m.size%r.ubCalcM))
+    axis.tail=Number(!!(plan.p.k%plan.p.baseK || task.halves.some(h=>h.size%task.limit)))
     return axis
   }
   const scan=r.split==='scan'
@@ -174,9 +174,9 @@ export function tilingModel(plan) {
     const packed=loop.setting
     const sizing={title:'矩阵分块',budget:bytes(r.used)+' / '+bytes(p.usable),raw:loop.origin,
       formula:r.rows+' × '+r.cols+' = '+r.tasks+' 个 P',result:'ubCalcM = '+r.ubCalcM,fit:loop.setting,
-      reasoning:'沿 M、N 取整切块，尾块只搬有效行列。按 UB 队列和临时块估算可容纳的行数。'}
+      reasoning:plan.directToUb?loop.why:'沿 M、N 取整切块，尾块只搬有效行列。按 UB 队列和临时块估算可容纳的行数。'}
     const packet={packed,hint:packed,source:plan.model.matmul.source,workspace:bytes(r.workspace),
-      workNote:plan.cv?'每对核独占 '+r.buffers+' 个中转槽，轮流使用，复用前等 V→C。':'直接写回 GM。'}
+      workNote:plan.directToUb?loop.why:plan.cv?'每对核独占 '+r.buffers+' 个中转槽，轮流使用，复用前等 V→C。':'直接写回 GM。'}
     return {primary,parts:segments(primary),sizing,packet,assignment:'从 0 开始，行优先编号取模 '+r.blocks+' 得到核号。'}
   }
   const sizing=explain(plan)

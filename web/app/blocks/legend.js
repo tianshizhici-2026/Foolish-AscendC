@@ -94,7 +94,7 @@ export function bindLegend(canvas,scene,context,timeline) {
     let text=ref?interval(ref.range)+' '+ref.unit:message
     if (plan.matmul && ref && !ref.group) {
       const b=plan.slice(ref.task,part?0:ref.first)
-      text=part?'M'+interval(b.m)+' N'+interval(b.n):(b.vector?'UB 行':'K')+interval(b.sub)
+      text=part?'M'+interval(b.m)+' N'+interval(b.n):b.vector?'UB 行'+b.stripes.map(interval).join(' + '):'K'+interval(b.sub)
     }
     setText(symbol,ref?.tag??(part?'P':'T'))
     setText(name,ref?.title??placeholder)

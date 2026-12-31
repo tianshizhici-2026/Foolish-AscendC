@@ -43,7 +43,7 @@ export function blockSummary(plan,tiles,shown) {
   if (plan.attention) return `${choice.name} · ${r.blocks} AIC + ${2*r.blocks} AIV · ${r.tasks} 份任务 × ${r.depth} 块 · ${r.summary}`
   if (plan.linalg) return `${shape(p)} · ${choice.name} · ${r.blocks} AIV · ${r.parallel} 份并行 · 每核 UB ≤ ${bytes(r.used)} · Workspace ${bytes(r.workspace)}`
   if (plan.matmul) return `${shape(p)} → ${p.type} · ${choice.name} · ${r.blocks} ${plan.label} · ${r.rows}×${r.cols} 输出块 P · K × ${r.depth}`+
-    (plan.cv?` · UB × ${tiles-r.depth}（每次 ≤ ${r.ubCalcM} 行）`:'')
+    (plan.directToUb?` · 1:${r.ratio} 直通 · 每 AIV ${p.ub} KiB · 每批 ≤ ${r.ubCalcM} 行（基块）`:plan.cv?` · UB × ${tiles-r.depth}（每次 ≤ ${r.ubCalcM} 行）`:'')
   const size=shape(p)+(segmented?'':` (${p.type}${p.rank?' · '+p.rank+'D':''})`)
   const cores=r.blocks+' 核分工'+(r.blocks>shown?`（图示 ${shown} 核）`:'')
   const parts=segmented?'任务':!p.rank?'分区':byInput?'输入区':'输出区'

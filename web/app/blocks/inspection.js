@@ -1,4 +1,4 @@
-import {matrixRange} from './matmul.js'
+import {matrixRange,directNote,vectorName} from './matmul.js'
 import {instruction} from '../operation-ui.js'
 import {bytes,integer as n,interval,percent,shape} from './format.js'
 import {tileRule,loopAction} from './loop.js'
@@ -217,9 +217,11 @@ function traffic(context,timeline,frame) {
     rows.push([track.title+' · 同量下写回',n(track.n)+' / '+n(p.output)+' 项 · '+track.ratio],
       [track.title+' · 全程',exact(track.total)])
   }
+  if (plan.cv) rows.push(['核间中转读写',plan.directToUb?directNote:exact(t.relay)])
   if (plan.matmul) for (const {plan:item} of context.strategies) {
     const {r}=item
     rows.push([item.choice.name+' · 激活临时块',bytes(r.scratchBytes)+' · '+(r.scratch??[]).join(' + ')],
+      item.directToUb?['每核 UB · stageSize',bytes(r.used)+' · '+r.stageSize+' 项 / '+r.ubCalcM+' 行（基块）']:
       ['UB 总分配 · 首块',bytes(r.used)+' · '+r.ubCalcM+' 行 × '+item.task(0).loops+' 次（含尾块）'])
   }
   if (alternative) rows.push([alternative.p.versionInfo.name+' · 同输入对照',
@@ -262,32 +264,34 @@ export function inspectComponent(context,timeline,scene,frame,subject={}) {
     if (kind==='traffic') return traffic(context,timeline,frame)
     if (kind==='host') return decisions(plan,subject.choice,subject.surface)
     const spec=plan.model.matmul
-    if (kind==='budget' || kind==='ub') return card('片上缓存 · 每对核',
-      'UB 按声明的队列、临时缓冲和 32 B 对齐估算。激活暂存复用已分配的缓冲，未重复计入总量。',[
+    if (kind==='budget' || kind==='ub') return card(plan.directToUb?'片上缓存 · 每个 AIV 单独分配 UB':'片上缓存 · 每对核',
+      plan.directToUb?directNote+'。先留整份分行输入，剩余容量均分给暂存，再按完整行取整。Cast 复用输入。':'UB 按声明的队列、临时缓冲和 32 B 对齐估算。激活暂存复用已分配的缓冲，未重复计入总量。',[
         ...Object.entries(r.cube).map(([k,v])=>[k.toUpperCase(),bytes(v)+' / '+spec[k]+' KiB']),
         ['UB 总分配',bytes(r.used)+' / '+bytes(p.usable)],['ubCalcM',r.ubCalcM],
+        plan.directToUb && ['stageNum / stageSize',r.stageNum+' 份 / '+r.stageSize+' 项 · 当前每批 ≤ '+task.limit+' 行'],
         ['激活暂存',bytes(r.scratchBytes)+' · '+(r.scratch??[]).join(' + ')],
         ...r.parts.map(b=>[b.name,exact(b.bytes)])],spec.source,r.source)
     if (kind==='gm') {
       const bank=scene.banks.find(b=>b.key===subject.bank)
       const cell=bank?.grid.cells[subject.slot]
-      return card('GM · 张量与中转槽','按有效元素统计，尾块补齐不计入 GM。',[
+      return card(plan.directToUb?'GM · 输入与输出':'GM · 张量与中转槽','按有效元素统计，尾块补齐不计入 GM。',[
         cell && [bank.name,bank.grid.axis.describe(cell.first)],
         ...scene.banks.map(b=>[b.name,b.shape+' · '+b.size+' B/项 · '+bytes(b.count*b.size)]),
-        ['当前中转槽',task.buffer],['全程读写',exact(plan.traffic.total)]],spec.source)
+        plan.directToUb?['核间中转',directNote]:['当前中转槽',task.buffer],['全程读写',exact(plan.traffic.total)]],spec.source)
     }
     const rows=[['输出矩阵',p.m+' × '+p.n+' · '+p.type],['基块',loop.origin],
       ['P 分区',r.rows+' × '+r.cols+' = '+r.tasks],['当前 P'+(task.index+1),matrixRange(task)],
-      [plan.label+' '+task.core,'第 '+(task.round+1)+' 轮 · '+task.buffer],
-      ['K 切块',r.depth],['ubCalcM',r.ubCalcM+' 行 · 当前 P 分 '+task.loops+' 次'],
-      ['Workspace',bytes(r.workspace)+' · '+r.buffers+' 槽 / 核']]
+      [plan.label+' '+task.core,'第 '+(task.round+1)+' 轮'+(task.buffer?' · '+task.buffer:'')],
+      ['K 切块',r.depth],[plan.directToUb?'每 AIV 每批':'ubCalcM',task.limit+' 行 · 当前 P 分 '+task.loops+' 次'],
+      ...task.halves.map((h,i)=>['AIV '+(task.core*r.ratio+i),'M'+interval(h)]),
+      plan.directToUb?['核间中转',directNote]:['Workspace',bytes(r.workspace)+' · '+r.buffers+' 槽 / 核']]
     if (kind==='packet' || kind==='split' || kind==='core')
       return card(topics[kind],loop.why,rows,spec.source)
     if (frame.command || frame.overview) return card(plan.choice.name,frame.command?.note??r.summary,rows,r.source)
     if (!op) return card('本核完成',loop.why,rows)
-    return card(op.unit+' '+lane.id+' · '+item.label,item.note,[
+    return card((op.unit==='AIV'?vectorName(r,lane.id):op.unit+' '+lane.id)+' · '+item.label,item.note,[
       ['执行单元',op.engine],['当前块',matrixRange(block)],['当前 K',interval(block.input)],
-      ['本次搬运',exact(item.volume)],['同步',op.sync],...rows],spec.source,r.source)
+      ['本次 GM 搬运',exact(item.volume)],['同步',op.sync],...rows],spec.source,r.source)
   }
   switch (subject.kind) {
     case 'api': {

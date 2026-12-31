@@ -13,17 +13,17 @@ const replace=(text,fields)=>text.replace(/\{(\w+)\}/g,(_,key)=>fields[key])
 // Compile the five sections into constant-stride groups. The last K and
 // UB iterations are priced separately, with no GM charge for alignment.
 export function matrixProgram(plan,raw) {
-  const {p,r,lanes,cv}=plan
+  const {p,r,lanes}=plan
   const steps=raw.stages.map(name=>({section:'tile',name,description:name}))
   const ops={}
   let commit
   for (const section of sections) {
     const sequence=raw[section].map(spec=>{
-      const kind=spec.load?'load':spec.write?'write':spec.sync?'sync':'compute'
+      const kind=spec.direct?'direct':spec.load?'load':spec.write?'write':spec.sync?'sync':'compute'
       const key=spec.load??spec.write,port=p.ports[key]
       const unit=section==='ubLoop'||section==='leave'?'AIV':'AIC'
       const op={...spec,kind,unit,section,stage:steps[spec.stage],duration:BigInt(spec.ms??(kind==='compute'?850:580)),
-        key,port:port && {...port,at:key},targets:spec.write?[key]:[],slot:spec.slot??spec.compute}
+        key,port:port && {...port,at:key},targets:spec.write?[key]:[],slot:spec.direct??spec.slot??spec.compute}
       if (spec.commit) commit=op
       return op
     })
@@ -35,7 +35,7 @@ export function matrixProgram(plan,raw) {
   function template(m,n) {
     const groups=[],volumes={}
     let duration=0n,cost=0n,reads=0n,writes=0n
-    const loops=cv?div(m,r.ubCalcM):0
+    const loops=plan.cuts(m,n),batch=r.ratio*plan.rowLimit(n)
     function group(section,first,repeats,height=m,k=p.k) {
       const {sequence}=ops[section]
       if (!sequence.length || !repeats) return
@@ -67,8 +67,8 @@ export function matrixProgram(plan,raw) {
     group('kLoop',r.depth-1,1,m,p.k-(r.depth-1)*baseK)
     group('handoff',r.depth-1,1)
     if (loops) {
-      group('ubLoop',r.depth,loops-1,r.ubCalcM)
-      group('ubLoop',r.depth+loops-1,1,m-(loops-1)*r.ubCalcM)
+      group('ubLoop',r.depth,loops-1,batch)
+      group('ubLoop',r.depth+loops-1,1,m-(loops-1)*batch)
     }
     group('leave',r.depth+loops-1,1)
     return {groups,duration,cost,volumes,reads,writes,cycles:r.depth+loops,items:m*n}
@@ -88,7 +88,9 @@ export function matrixProgram(plan,raw) {
       for (const [k,v] of Object.entries(t.volumes)) volumes[k]=(volumes[k]??0n)+v*BigInt(n)
     })
   }
-  plan.traffic={volumes,reads,writes,total:reads+writes,output:BigInt(p.output*p.primary.size),
+  const relay=Object.values(p.ports).filter(t=>t.prop==='workspace').reduce((sum,t)=>
+    sum+(volumes[t.key+' · 写']??0n)+(volumes[t.key+' · 读']??0n),0n)
+  plan.traffic={volumes,reads,writes,relay,total:reads+writes,output:BigInt(p.output*p.primary.size),
     work:lanes.map(l=>l.cost),workLabel:'读写',workUnit:'B'}
 }
 
@@ -135,12 +137,13 @@ export function matrixClock(plan,selection) {
     const spent=lane.before(round,'cost')+g.before+repeat*g.price+a.before
     const fields={activation:plan.choice.id,scratch:r.scratchNote,type:p.type,buffer:task.buffer}
     const lines=op.lines.map(line=>replace(line,fields))
-    const detail=block.vector?'M'+interval(block.m)+' × N'+interval(block.n):'K'+interval(block.input)
+    const detail=block.vector?block.stripes.map((s,i)=>
+      (r.ratio>1?'AIV '+(id*r.ratio+i)+' ':'')+'M'+interval(s)).join(' · ')+' × N'+interval(block.n):'K'+interval(block.input)
     const label=replace(op.label,fields)
-    const item={op,ranges:{m:block.m,n:block.n,k:block.input},volume,count,detail,label,lines,note:lines.join(' · '),title:label+' · '+bytes(volume)}
+    const item={op,ranges:{m:block.m,n:block.n,k:block.input,stripes:block.stripes},volume,count,detail,label,lines,note:lines.join(' · '),title:label+' · '+bytes(volume)}
     const released=g.section==='leave' && program.commit.section!=='leave'
     const done=round+Number(released)
-    const items=lane.before(done,'items')+(g.section==='ubLoop'?(block.m.start-task.m.start)*task.n.size:0)
+    const items=lane.before(done,'items')+(g.section==='ubLoop'?block.completedRows*task.n.size:0)
     // A handoff belongs to the final K cut. The release belongs to the
     // final UB cut. The clickable lane rail has exactly one tick per cut.
     const main=t.groups.find(group=>group.section===(block.vector?'ubLoop':'kLoop') &&
@@ -187,7 +190,7 @@ export function matrixClock(plan,selection) {
     const origin=launched+workers[core].before(round,'duration')
     // The last K cut hands the accumulator to the UB cut owning this row.
     const row=out==null?0:Math.floor(out/p.n)-task.m.start
-    const ub=tile>=r.depth?tile-r.depth:Math.max(0,Math.min(task.loops-1,Math.floor(row/r.ubCalcM)))
+    const ub=!task.loops?0:tile>=r.depth?tile-r.depth:Math.max(0,Math.min(task.loops-1,Math.floor(row%task.half/task.limit)))
     return t.groups.flatMap(g=>{
       const vector=g.section==='ubLoop',k=g.section==='kLoop'
       const index=vector?r.depth+ub:k?Math.min(tile,r.depth-1):g.first
@@ -200,14 +203,15 @@ export function matrixClock(plan,selection) {
   function seekPoint({core,round,tile,out},where) {
     const task=plan.task(core,round),t=program.template(task)
     const origin=launched+workers[core].before(round,'duration')
-    const target=where==='write' && task.loops && out!=null?r.depth+Math.floor((Math.floor(out/p.n)-task.m.start)/r.ubCalcM):tile
+    const target=where==='write' && task.loops && out!=null?r.depth+Math.floor((Math.floor(out/p.n)-task.m.start)%task.half/task.limit):tile
     const section=target<r.depth?'kLoop':'ubLoop'
     const candidates=t.groups.flatMap(g=>g.actions.map(a=>({g,a})))
     const matches=candidates.filter(({a:{op}})=>typeof where==='object'?op.stage===where:
       where==='compute'?op.kind==='compute' && op.engine!=='MTE1':where==='write'?op.commit:
       where?op.kind==='load' && (where==='load' || op.key===where):op.section===section)
     const sync=typeof where==='object' && matches.find(({a})=>a.op.sync)
-    const hit=sync || matches.find(({g})=>g.first<=target && target<g.first+g.repeats) || matches[0]
+    const direct=matches.find(({a})=>a.op.direct)
+    const hit=direct || sync || matches.find(({g})=>g.first<=target && target<g.first+g.repeats) || matches[0]
     if (!hit) return typeof where==='object'?null:origin+1n
     const {g,a}=hit
     return origin+g.start+BigInt(Math.min(g.repeats-1,Math.max(0,target-g.first)))*g.stride+a.start+a.op.duration/2n

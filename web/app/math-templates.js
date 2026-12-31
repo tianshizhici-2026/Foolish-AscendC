@@ -1,3 +1,4 @@
+import {fusedMatmul,fusedBadge} from './math-fused-matmul.js'
 import {scatterSimt,simtBadge} from './math-scatter-simt.js'
 import {flashAttention,attentionBadge} from './math-flash-attention.js'
 import {luFactor,luBadge} from './math-lu-factor.js'
@@ -81,6 +82,7 @@ registerMathTemplate('elementwise',elementwise,{names:['Add'],badge:u=>
 registerMathTemplate('scatter-reduce',scatter,{names:['ScatterReduce'],badge:scatterBadge})
 registerMathTemplate('segment-softmax-aggregate',segment,{names:['SegmentSoftmaxAggregate'],badge:segmentBadge})
 registerMathTemplate('quant-matmul-fused',quantMatmul,{names:['FusedQuantMatmul'],badge:quantBadge})
+registerMathTemplate('fused-matmul',fusedMatmul,{badge:fusedBadge})
 
 const template=plan=>templates.get(plan.mathTemplate??families.get(plan.name))
 export function computation(plan,trace,projection) {

@@ -120,7 +120,8 @@ function bindings(canvas, plan, scene) {
       const cv=rendezvous.classList.contains('cv-sync')
       toggle(rendezvous,'off',!sync && !cv)
       toggle(rendezvous,'sync-active',sync)
-      for (const tag of all(rendezvous,'.sync-name')) setText(tag,sync?frame.step.barrier:'CrossCoreSync · 核间同步')
+      for (const tag of all(rendezvous,'.sync-name')) setText(tag,sync?frame.step.barrier:scene.direct.length?
+        'CrossCoreSetFlag(PIPE_FIX) → CrossCoreWaitFlag(PIPE_V)':'CrossCoreSync · 核间同步')
     }
     const live = new Set(moving)
     const busy = new Set(moving.flatMap(e=>e.updates.flatMap(u=>[...u.inputs,...u.controls,u.key,u.dest])))
@@ -199,9 +200,9 @@ function bindings(canvas, plan, scene) {
     }
     for (const {el,node,owner} of units) {
       toggle(el,'current',command?.node===node || moving.some(e=>
-        (owner==null || +owner===e.core.id) && e.via.includes(node)))
+        (owner==null || +owner===(node==='ub' && e.receiver?e.receiver:e.core).id) && e.via.includes(node)))
       toggle(el,'receiving',command?.to===node || (plan.mix && command?.to==='aic' && node==='aiv') || moving.some(e=>
-        (owner==null || +owner===e.core.id) && e.via.at(-1)===node))
+        (owner==null || +owner===(e.receiver??e.core).id) && e.via.at(-1)===node))
     }
     const rev = snapshot(trace.cell,time)
     const complete = overview || time>=plan.duration
@@ -238,6 +239,7 @@ function status(frame, trace, finished, plan, summary) {
   const caption = active?.note ? `${active.core.label}  ·  ${text}` : text
   const barrier = byId('barrier')
   barrier.hidden = overview || !step.barrier
+  barrier.title=step.barrier
   setText(barrier,step.barrier)
   if (!overview) {
     setText(byId('instruction'),active?.code || step.code)

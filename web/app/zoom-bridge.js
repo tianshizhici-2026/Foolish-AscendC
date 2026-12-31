@@ -22,6 +22,11 @@ function position({plan,selection}) {
   const {point:{core,round,tile},selected:{task,block}}=selection
   const unit=plan.cv?'CV 组':plan.label??'AIV'
   const prefix=`${unit} ${core} · 第 ${round+1} 轮 · `
+  if (plan.directToUb) {
+    const row=Math.floor(selection.point.out/plan.p.n)
+    const owner=core*plan.r.ratio+Math.floor((row-task.m.start)/task.half)
+    return prefix+'块 '+(tile+1)+' · AIC '+core+' → AIV '+owner
+  }
   if (plan.simt) return prefix+`块 ${task.index}（行 ${task.y.start}–${task.y.end-1}）`
   if (plan.linalg) return prefix+`列 ${block.step} · 块 ${tile+1}`
   return prefix+(plan.attention?'KV ':'')+'块 '+(tile+1)

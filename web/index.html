@@ -388,6 +388,9 @@
           <div class="fields">
             <label><span id="version-label">算法版本</span><select name="version"></select></label>
             <label><span id="cores-label">可用 AIV 数</span><input type="number" name="cores" required></label>
+            <label class="direct-only">基块 baseM<input type="number" name="baseM" min="1"></label>
+            <label class="direct-only">基块 baseN<input type="number" name="baseN" min="1"></label>
+            <label class="direct-only">基块 baseK<input type="number" name="baseK" min="1"></label>
             <label>每核 UB（KiB）<input type="number" name="ub" required></label>
             <label>实验 Tile<input type="number" name="tile" placeholder="自动"></label>
           </div>

@@ -209,7 +209,9 @@ function engines(c) {
   const {x,end}=c.gate
   const {dcache}=c.grids
   if (c.kind==='aic') return engine('mte2',c.read,false,c.gateH,true)+engine('fix',c.write,false,c.gateH)
-  let art=engine('mte2',c.read,false,c.gateH)+engine('mte3',c.write,false,c.gateH)
+  const bypass=c.directInput && !c.units.has('mte2')
+  let art=(bypass?centerText((x+end)/2,c.read-15,'C2V · 直达','c2v-port'):
+    engine('mte2',c.read,false,c.gateH))+engine('mte3',c.write,false,c.gateH)
   if (dcache) art+=unit('dcache',rect(x,c.bottom-96,end-x,96,'body engine',8)+
     centerText((x+end)/2,c.bottom-78,'DCache','cache-label')+storage(dcache,'dcache'))
   return art
@@ -316,7 +318,7 @@ function links(scene) {
     const cell=refs[0].cell??refs[0].g
     const id=scene.wires.push({wire,refs})-1
     const tip=`translate(${wire.b}) rotate(${wire.angle})`
-    art+=`<g class="wire ${cell.bank.color}" data-link="${id}"${owner==null?'':` data-owner="${owner}"`}>`+
+    art+=`<g class="wire ${cell.bank.color}${wire.direct?' c2v':''}" data-link="${id}"${owner==null?'':` data-owner="${owner}"`}>`+
       path(wire.d,'cable-base')+path(wire.d,'flow-light')+
       `<g transform="${tip}"><path d="M-10-4.6 0 0-10 4.6-8 0Z" class="arrow-head"/></g>`+
       `<circle cx="${wire.a[0]}" cy="${wire.a[1]}" r="3.4" class="out-port"/></g>`
@@ -325,6 +327,11 @@ function links(scene) {
   for (const row of scene.gm.rows) {
     bus(row.inbound)
     bus(row.outbound)
+  }
+  for (const {from,to} of scene.direct) {
+    const y=to.y-46
+    art+='<g class="c2v-label"><title>'+escape(from.label+' → '+to.label)+'</title>'+
+      rect(816,y-14,346,28,'c2v-tag',9)+centerText(989,y+5,'FixPipe → UB · 片上直通 · '+to.label,'c2v-name')+'</g>'
   }
   return art
 }
@@ -349,8 +356,8 @@ export function diagram(plan) {
     art+=`<g id="rendezvous" class="off${cv?' cv-sync':''}">`
     for (const c of scene.cores.slice(1,plan.cores.length)) {
       const previous=scene.cores[c.id-1]
-      if (plan.mix==='1:1' && c.number!==previous.number || plan.mix==='1:2' && previous.kind===c.kind) continue
-      const y=c.y-(cv?16:6), half=cv?125:72, cx=(c.x+c.right)/2
+      if (plan.mix==='1:1' && c.number!==previous.number || plan.mix==='1:2' && previous.kind===c.kind && !c.directInput) continue
+      const y=c.y-(cv?16:6), half=c.directInput?310:cv?125:72, cx=(c.x+c.right)/2
       art+=path(`M${c.x+18} ${y}H${c.right-18}`,'sync-line')+
         rect(cx-half,y-11,half*2,22,'sync-tag',7)+centerText(cx,y+5,'','sync-name')
     }

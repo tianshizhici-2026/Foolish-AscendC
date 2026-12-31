@@ -1,6 +1,10 @@
 #params-form:not(.matmul) .matrix-only,
-#params-form.matmul label:has(input:is([name=e],[name=ub],[name=tile])) {display:none}
+#params-form:not(.direct-ub) .direct-only,
+#params-form.matmul:not(.direct-ub) label:has([name=ub]),
+#params-form.matmul label:has(input:is([name=e],[name=tile])) {display:none}
 #params-form.matmul label:has([name=n]) {display:grid}
+body[data-axis=matmul] .budget-spent {white-space:pre-line;line-height:1.2}
+#flow .channels[data-action=direct] {--active:#007e78;--weight:4.5}
 #flow .matrix-ws .b-bank-bg {stroke:#13906c;stroke-dasharray:7 4;stroke-width:2;fill:#effcf6}
 #flow .matrix-line {font:600 17px var(--mono);fill:#254064}
 #flow .b-sync .matrix-line,#flow .b-sync .math-title {fill:#1256ac}
@@ -12,4 +16,9 @@ body[data-axis=matmul] .route {gap:4px;padding-inline:6px}
 body[data-axis=matmul] #definition {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:1230px) {
   body[data-axis=matmul] :is(#example-hint,.route-icon) {display:none}
+}
+body[data-axis=matmul]:not([data-mode=blocks]) #barrier {
+  max-width:48vw;
+  white-space:normal;
+  line-height:1.2;
 }

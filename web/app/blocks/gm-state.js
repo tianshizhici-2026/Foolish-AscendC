@@ -76,8 +76,8 @@ export function outputState(plan,grid,timeline,frame,memory) {
     current[kind]++
     current.cores.push(id)
     if (plan.matmul && grid.per===1) {
-      current.progress={done:lane.block.m.start-lane.task.m.start+
-        (op.commit && lane.end===time?lane.block.m.size:0),total:lane.task.m.size,label:'写回行'}
+      current.progress={done:lane.block.completedRows+
+        (op.commit && lane.end===time?lane.block.height:0),total:lane.task.m.size,label:'写回行'}
     } else if (phase==='leave' && grid.per===1 && !op.commit) {
       current.progress=progress(plan,lane,time)
       current.resident=section!=='enter' || time===lane.end

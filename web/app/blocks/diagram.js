@@ -52,6 +52,7 @@ function core(plan,m,i,geo,layout) {
     (compact?'':'<title>'+zoomHint+'</title>')+
     rect(device.core,0,device.right-device.core,h,'core-body',15)+head+tileRail(m,plan)+inlet+
     engine('mte3',write,compact)+
+    (plan.directToUb && !compact?engine('fix',206,false,60):'')+
     bufferArt(plan,layout,compact)+processor(compact,i,plan)+'</g>'
 }
 
@@ -116,6 +117,14 @@ export function routes(scene,i,op,state) {
   const {compact,read,write}=geo
   const bank=scene.banks.find(b=>b.key===op?.port?.at)
   const port=bank?bank.port+gmOffset-geo.y:0
+  if (kind==='direct') {
+    // In the grouped view the accumulator is above the two UB rows.
+    // Route through the free space between the GM engines.
+    if (compact) return channel('direct',1090,84,1230,84,'V79H1218V84','mint')
+    const acc=state.reads[0]
+    return channel('direct',acc.x,center(acc),gate.end,196,'H1154V173H962V196','mint')+
+      channel('direct',gate.end,217,transfer.x,center(transfer),'H954V'+center(transfer),'mint')
+  }
   const source=!compact && kind==='write'?transfer:null
   const dest=kind==='load'?transfer:null
   const from=source?center(source):write

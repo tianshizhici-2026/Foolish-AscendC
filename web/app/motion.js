@@ -50,7 +50,7 @@ export function positions(scene, frame, trace) {
   const moves = [], active = new Set(moving)
   function add(u,move) {
     const owner=u.event.core.id
-    const receded=scene.cores.length>1 && trace.owners.size && !trace.owners.has(owner)
+    const receded=scene.cores.length>1 && trace.owners.size && !trace.owners.has(u.receiver?.id??owner)
     moves.push({...move,focus:trace.revisions.has(u) || u===current,primary:u===current,
       accent:receded?' receded worker-'+owner:''})
   }
@@ -119,7 +119,7 @@ export function packetLayer(parent,bounds) {
   const pool = []
   // Captions and packets share device coordinates. Measure once per scene,
   // independent of the viewport scale or the current playback position.
-  const captions=Array.from(parent.ownerSVGElement.querySelectorAll('.bank-caption,.slot-name'),el=>{
+  const captions=Array.from(parent.ownerSVGElement.querySelectorAll('.bank-caption,.slot-name,.c2v-name,.c2v-port'),el=>{
     const {x,y,width:w,height:h}=el.getBBox()
     return {x:x+w/2,y:y+h/2,w,h}
   })

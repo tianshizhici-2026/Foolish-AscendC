@@ -1,3 +1,4 @@
+import {directNote} from './matmul.js'
 import {routeLabel} from '../copy.js'
 import {byId,setText} from '../controls.js'
 import {patterns} from './regions.js'
@@ -99,12 +100,14 @@ function estimate(root,context) {
     root.replaceChildren(header,textBox('strong',shape(p)+' → '+p.type),
       textBox('div',`${r.rows} × ${r.cols} = ${r.tasks} 个输出块 · ${r.blocks} ${plan.label}`),
       textBox('div',plan.loop.origin+' · K 分 '+r.depth+' 块'),
-      textBox('div','Workspace '+bytes(r.workspace)+' · UB '+bytes(r.used)+' / '+bytes(p.usable)),
+      textBox('div',(plan.directToUb?directNote:'Workspace '+bytes(r.workspace))+' · 每核 UB '+bytes(r.used)+' / '+bytes(p.usable)),
       textBox('p',r.summary),textBox('h3','总 GM 搬运量 · '+bytes(t.total)))
     for (const {plan:item} of strategies) {
       const {r,traffic}=item
       root.append(textBox('strong',item.choice.name+' · '+bytes(traffic.total)),
-        textBox('div',`激活暂存 ${bytes(r.scratchBytes)} · ubCalcM ${r.ubCalcM} · 首块 ${item.task(0).loops} 次`))
+        textBox('div',item.directToUb?
+          `stageNum = ${r.stageNum} · 暂存 ${bytes(r.scratchBytes)} · stageSize = ${r.stageSize} 项（基块每批 ${r.ubCalcM} 行）`:
+          `激活暂存 ${bytes(r.scratchBytes)} · ubCalcM ${r.ubCalcM} · 首块 ${item.task(0).loops} 次`))
     }
     return
   }
@@ -178,10 +181,11 @@ export function openSettings(session,apply) {
   form.classList.toggle('linalg',linalg)
   for (const el of form.querySelectorAll('[data-param]')) el.hidden=!(linalg || attention) || !Object.hasOwn(model.defaults,el.dataset.param)
   form.classList.toggle('matmul',matrix)
+  form.classList.toggle('direct-ub',!!model.matmul?.directToUb)
   setText(byId('shape-title'),attention?'注意力形状':matrix || linalg?'矩阵形状':'张量与索引')
   setText(byId('type-label'),matrix?'输出类型':'数据类型')
   setText(byId('version-label'),matrix?'激活路径':'算法版本')
-  setText(byId('cores-label'),attention?'可用核组数':matrix?'可用核对数':'可用 AIV 数')
+  setText(byId('cores-label'),attention || model.matmul?.mix==='1:2'?'可用核组数':matrix?'可用核对数':'可用 AIV 数')
   form.classList.toggle('segmented',segmented)
   setText(byId('n-label'),matrix?'矩阵 N':segmented?'组数 N':'输出行数 N')
   setText(byId('c-label'),segmented?'通道数 C':'列数 C')
@@ -199,7 +203,8 @@ export function openSettings(session,apply) {
     field('n').max='4096'
     field('c').max=String(model.segment.maxChannels)
   }
-  if (matrix) for (const key of ['m','n','k']) field(key).max='1048576'
+  if (matrix) for (const key of ['m','n','k','baseM','baseN','baseK']) field(key).max='1048576'
+  if (model.matmul?.directToUb) field('ub').min='1'
   function options(key,list) {
     const el=field(key)
     el.replaceChildren()

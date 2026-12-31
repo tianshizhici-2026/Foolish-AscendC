@@ -1,4 +1,5 @@
 import {zoomHint} from '../zoom-bridge.js'
+import {vectorName} from './matmul.js'
 import {matrixBuffer,matrixFormula} from './matmul-view.js'
 import {setText} from '../controls.js'
 import {interval,integer} from './format.js'
@@ -97,8 +98,8 @@ export function bindLane(canvas,scene,plan,timeline,i) {
     const {kind,unit}=state
     setText(tip,(op && !frame.overview && !frame.command ?
       [plan.matmul?lane.item.label:op.verb,op.code,op.note].filter(Boolean).join(' · '):plan.choice.name+' · '+plan.r.summary)+(compact?'':' · '+zoomHint))
-    const gate=kind==='write'?(op.engine==='FixPipe'?'fix':'mte3'):kind==='load'?(op.gate??program.gate):''
-    const inMotion=['compute','load','write'].includes(kind)
+    const gate=kind==='direct'?'fix':kind==='write'?(op.engine==='FixPipe'?'fix':'mte3'):kind==='load'?(op.gate??program.gate??'mte2'):''
+    const inMotion=['compute','load','write','direct'].includes(kind)
     stream.dataset.action=kind
     node.dataset.action=kind
     if (lastLane!==lane || lastOverview!==frame.overview || lastDriver!==frame.driver) {
@@ -138,10 +139,12 @@ export function bindLane(canvas,scene,plan,timeline,i) {
     if (plan.matmul) {
       if (!compact) setText(chips[0].querySelector('text'),op?.engine==='MTE1'?'MTE1 · 装载 L0':'CUBE · 矩阵乘加')
       const outlet=gates[1]
-      outlet.dataset.unit=gate==='fix' || !plan.cv?'fix':'mte3'
+      const useFix=gate==='fix' && (!plan.directToUb || compact)
+      outlet.dataset.unit=useFix || !plan.cv?'fix':'mte3'
       setText(outlet.querySelector('.engine-title'),outlet.dataset.unit==='fix'?'FixPipe':'MTE3')
       if (!compact) {
-        setText(inputGate.querySelector('.gate-caption'),op?.unit==='AIV'?'AIV → UB':'AIC → L1')
+        setText(inputGate.querySelector('.gate-caption'),op?.unit==='AIV' && !plan.directToUb?'AIV → UB':'AIC → L1')
+        if (plan.directToUb) setText(gates[2].querySelector('.gate-caption'),'片上直通 UB')
         setText(outlet.querySelector('.gate-caption'),outlet.dataset.unit==='fix'?'AIC → GM':'AIV → GM')
       }
     }
@@ -153,7 +156,7 @@ export function bindLane(canvas,scene,plan,timeline,i) {
     }
     for (const element of gates) toggle(element,'b-active',element.dataset.unit===gate)
     const final=section==='finish'
-    const header=plan.matmul?(plan.cv?'AIC '+id+' + AIV '+id+' · ':'')+partitionId(task.index)+' '+task.buffer:plan.segmented && task?`组 ${task.segment}${task.head==null?' · 全头':' · 头 '+task.head} · ${task.degree} 条边`:final?'收尾写回':task?.range.size?partitionId(task.index)+' · '+plan.r.owner+'分区':'本核无任务'
+    const header=plan.matmul?(plan.cv?'AIC '+id+' + '+vectorName(plan.r,id)+' · ':'')+partitionId(task.index)+(task.buffer?' '+task.buffer:''):plan.segmented && task?`组 ${task.segment}${task.head==null?' · 全头':' · 头 '+task.head} · ${task.degree} 条边`:final?'收尾写回':task?.range.size?partitionId(task.index)+' · '+plan.r.owner+'分区':'本核无任务'
     const round=task?'第 '+(task.round+1)+' / '+summary.rounds+' 轮':''
     const n=final?visible[i].countFinal:task?.tiles
     const tag=plan.segmented && !task.degree?'空组':section==='idle'?'完成':n?tileId(final?lane.final:lane.tile)+' / '+integer(n):''
@@ -162,7 +165,7 @@ export function bindLane(canvas,scene,plan,timeline,i) {
     fit(counter,tag,140)
     setText(head,`${plan.label??'AIV'} ${id} · ${header} ${interval(task?.range)}
 ${round} · 累计第 ${blockNumber(lane)} / ${summary.cycles} 块`+(compact?'':' · '+zoomHint))
-    fit(title,plan.matmul?(op?.port?.name??op?.sync??(plan.label+' '+id)):op?.commit && op.targets.length>1?'联合写回':gate?op.port.name:kind==='sync'?'全核同步':'AIV '+id,114)
+    fit(title,kind==='direct'?'片上直通':plan.matmul?(op?.port?.name??op?.sync??(plan.label+' '+id)):op?.commit && op.targets.length>1?'联合写回':gate?op.port.name:kind==='sync'?'全核同步':'AIV '+id,114)
   }
   if (!compact) {
     processor.setAttribute('aria-label',`在 ${plan.label??'AIV'} ${id} 查看本块计算`)

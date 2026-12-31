@@ -1,4 +1,4 @@
-import {bufferName} from './matmul.js'
+import {bufferName,directNote} from './matmul.js'
 import {escape,rect,label,path,unit,centerText,fitted,tensorTag} from '../svg.js'
 import {memoryShell} from '../chip.js'
 import {integer} from './format.js'
@@ -141,7 +141,7 @@ function bank(t) {
 
 export function sharedMemory(plan,banks) {
   const atomic=plan.loop.merge
-  const footer=plan.matmul?(plan.cv?'扫完 K → GM 中转 → 分行写回':'扫完 K → 写回 GM'):plan.segmented?'相邻 ptr 定每组边界 · 权重不落 GM · 算完写回':atomic?'各核合并最大值，等所有核完成再写回':
+  const footer=plan.directToUb?directNote:plan.matmul?(plan.cv?'扫完 K → GM 中转 → 分行写回':'扫完 K → 写回 GM'):plan.segmented?'相邻 ptr 定每组边界 · 权重不落 GM · 算完写回':atomic?'各核合并最大值，等所有核完成再写回':
     plan.byRow?'只搬命中行  ·  整组写回':
     plan.program.gate==='dcache'?'逐点读取  ·  仅命中时取源值':
     plan.loop.whole?'每个分区扫完全部输入再写回':'按地址连续读写  ·  每块独立写回'
@@ -149,5 +149,5 @@ export function sharedMemory(plan,banks) {
     end(550,258,'数据详情 ›','small-label')+
     banks.map(bank).join('')+
     rect(30,797,526,32,atomic?'gm-policy atomic':'gm-policy',7)+
-    label(44,819,footer,'gm-policy-label')+end(542,819,'点格子定位','small-label'),'b-gm')
+    (plan.directToUb?fitted(44,819,footer,'gm-policy-label',392,10):label(44,819,footer,'gm-policy-label'))+end(542,819,'点格子定位','small-label'),'b-gm')
 }

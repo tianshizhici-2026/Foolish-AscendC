@@ -1,0 +1,350 @@
+{
+  "schema": "ascendc-blocks/1",
+  "axis": "matmul",
+  "exampleHint": "3×3 手算",
+  "definition": "矩阵相乘加偏置，FixPipe 分行直达两个向量核，在 UB 算 GELU 后写回。",
+  "ports": [
+    [
+      "Y",
+      "Y",
+      "output",
+      "gold",
+      [
+        "m",
+        "n"
+      ],
+      "value"
+    ],
+    [
+      "A",
+      "A",
+      "input",
+      "cyan",
+      [
+        "m",
+        "k"
+      ],
+      2
+    ],
+    [
+      "B",
+      "B",
+      "input",
+      "violet",
+      [
+        "k",
+        "n"
+      ],
+      2
+    ],
+    [
+      "bias",
+      "bias",
+      "input",
+      "rose",
+      [
+        "n"
+      ],
+      4
+    ]
+  ],
+  "types": {
+    "FP16": 2,
+    "BF16": 2
+  },
+  "defaults": {
+    "m": 512,
+    "n": 512,
+    "k": 512,
+    "cores": 3,
+    "type": "FP16",
+    "version": "gelu_erf",
+    "baseM": 128,
+    "baseN": 256,
+    "baseK": 128,
+    "ub": 248
+  },
+  "presets": [
+    {
+      "name": "默认方阵 · 1:2 片上直通",
+      "route": "GELU_ERF"
+    },
+    {
+      "name": "GELU_TANH · 单份暂存",
+      "route": "GELU_TANH",
+      "version": "gelu_tanh"
+    },
+    {
+      "name": "大 K 多轮累加 · 实验 UB 144 KiB",
+      "k": 2048,
+      "ub": 144,
+      "route": "GELU_ERF"
+    },
+    {
+      "name": "非对齐尾块 · 奇数行分工",
+      "m": 301,
+      "n": 399,
+      "k": 321,
+      "route": "GELU_ERF"
+    }
+  ],
+  "versions": [
+    {
+      "id": "gelu_erf",
+      "name": "GELU_ERF",
+      "policy": "arch35",
+      "facts": {
+        "fused": "GELU_ERF"
+      }
+    },
+    {
+      "id": "gelu_tanh",
+      "name": "GELU_TANH",
+      "policy": "arch35",
+      "facts": {
+        "fused": "GELU_TANH"
+      }
+    }
+  ],
+  "matmul": {
+    "mix": "1:2",
+    "directToUb": true,
+    "workspaceBuffers": 0,
+    "l1": 512,
+    "l0a": 64,
+    "l0b": 64,
+    "l0c": 128,
+    "baseM": 128,
+    "baseN": 256,
+    "baseK": 128,
+    "ub": 248,
+    "accBytes": 4,
+    "slots": [
+      {
+        "key": "ab",
+        "unit": "AIC",
+        "tone": "cyan",
+        "name": "L1 / L0A·B / BT",
+        "short": "A · B · bias"
+      },
+      {
+        "key": "acc",
+        "unit": "AIC",
+        "tone": "mint",
+        "name": "L0C · FP32",
+        "short": "L0C"
+      },
+      {
+        "key": "aux",
+        "unit": "AIV",
+        "tone": "violet",
+        "name": "UB · 直通 Z + GELU",
+        "short": "直通 UB"
+      },
+      {
+        "key": "res",
+        "unit": "AIV",
+        "tone": "gold",
+        "name": "UB · Y {type}",
+        "short": "UB 输出"
+      }
+    ],
+    "projection": {
+      "banks": {
+        "A1": "A",
+        "A2": "A",
+        "B1": "B",
+        "B2": "B",
+        "bias1": "bias",
+        "BT": "bias",
+        "Z": "Y",
+        "z0": "Y",
+        "tmp0": "Y",
+        "scaled0": "Y",
+        "out0": "Y",
+        "z1": "Y",
+        "tmp1": "Y",
+        "scaled1": "Y",
+        "out1": "Y"
+      }
+    },
+    "program": {
+      "stages": [
+        "搬入 L1",
+        "装载 L0",
+        "矩阵乘加",
+        "片上直通",
+        "融合 GELU",
+        "转精度",
+        "写回 Y",
+        "同步复用"
+      ],
+      "enter": [
+        {
+          "stage": 0,
+          "engine": "MTE2",
+          "label": "搬入列偏置",
+          "lines": [
+            "bias → L1",
+            "同一输出块只取一次"
+          ],
+          "load": "bias",
+          "slot": "ab"
+        }
+      ],
+      "kLoop": [
+        {
+          "stage": 0,
+          "engine": "MTE2",
+          "label": "搬入左矩阵",
+          "lines": [
+            "A → L1",
+            "取当前行和 K 段"
+          ],
+          "load": "A",
+          "slot": "ab"
+        },
+        {
+          "stage": 0,
+          "engine": "MTE2",
+          "label": "搬入右矩阵",
+          "lines": [
+            "B → L1",
+            "取同一 K 段和当前列"
+          ],
+          "load": "B",
+          "slot": "ab"
+        },
+        {
+          "stage": 1,
+          "engine": "MTE1",
+          "label": "装载操作数",
+          "lines": [
+            "A、B → L0A、L0B",
+            "首轮装载 bias → BT"
+          ],
+          "compute": "ab"
+        },
+        {
+          "stage": 2,
+          "engine": "CUBE",
+          "label": "矩阵乘加",
+          "lines": [
+            "Z 累加 A × B",
+            "首轮加 bias · FP32"
+          ],
+          "compute": "acc",
+          "use": [
+            "ab",
+            "acc"
+          ]
+        }
+      ],
+      "handoff": [
+        {
+          "stage": 3,
+          "engine": "FixPipe",
+          "label": "片上直通",
+          "lines": [
+            "L0C → FixPipe → UB",
+            "按行分发 · GM 中转 0 B"
+          ],
+          "direct": "aux",
+          "use": [
+            "acc"
+          ],
+          "substage": "fix"
+        },
+        {
+          "stage": 3,
+          "engine": "CrossCoreSync",
+          "label": "通知两路 AIV",
+          "lines": [
+            "CrossCoreSetFlag(PIPE_FIX)",
+            "CrossCoreWaitFlag(PIPE_V)"
+          ],
+          "sync": "C→V",
+          "substage": "handoff"
+        }
+      ],
+      "ubLoop": [
+        {
+          "stage": 4,
+          "engine": "Vector",
+          "label": "{activation}",
+          "lines": [
+            "UB 内 FP32 融合激活",
+            "{scratch}"
+          ],
+          "compute": "aux",
+          "use": [
+            "aux"
+          ],
+          "substage": "gelu"
+        },
+        {
+          "stage": 5,
+          "engine": "Vector",
+          "label": "Cast 转精度",
+          "lines": [
+            "FP32 → {type}",
+            "CAST_RINT · 复用输入区"
+          ],
+          "compute": "res",
+          "use": [
+            "aux"
+          ]
+        },
+        {
+          "stage": 6,
+          "engine": "MTE3",
+          "label": "写回 Y",
+          "lines": [
+            "DataCopyPad · UB → GM",
+            "每个有效元素只写一次"
+          ],
+          "write": "Y",
+          "slot": "res",
+          "commit": true
+        }
+      ],
+      "leave": [
+        {
+          "stage": 7,
+          "engine": "CrossCoreSync",
+          "label": "等齐两路回执",
+          "lines": [
+            "CrossCoreSetFlag(PIPE_MTE3)",
+            "AIC 等齐后复用 UB"
+          ],
+          "sync": "V→C"
+        }
+      ]
+    },
+    "source": "block_epilogue_elementwise.h · Init / Run / GetWorkspaceSize"
+  },
+  "strategies": {
+    "GELU_ERF": {
+      "card": {
+        "order": 1,
+        "label": "GELU_ERF",
+        "text": "stageNum = 2 · 2 份暂存"
+      },
+      "stageNum": 2,
+      "scratchNote": "stageNum = 2 · 2 份暂存",
+      "source": "fusion_gelu.h · FusionGelu::Init",
+      "summary": "每个 AIV 保留半块输入，另用 2 份 FP32 暂存。Cast 复用已读的输入区。"
+    },
+    "GELU_TANH": {
+      "card": {
+        "order": 2,
+        "label": "GELU_TANH",
+        "text": "stageNum = 1 · 1 份暂存"
+      },
+      "stageNum": 1,
+      "scratchNote": "stageNum = 1 · 1 份暂存",
+      "source": "fusion_gelu.h · FusionGelu::Init",
+      "summary": "每个 AIV 保留半块输入，另用 1 份 FP32 暂存。Cast 复用已读的输入区。"
+    }
+  }
+}

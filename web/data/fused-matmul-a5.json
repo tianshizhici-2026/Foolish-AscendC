@@ -1,0 +1,3901 @@
+{
+  "schema": "ascendc-flow/1",
+  "name": "FusedMatmul",
+  "arch": "A5",
+  "mathTemplate": "fused-matmul",
+  "focus": 1,
+  "definition": "矩阵相乘加偏置，FixPipe 分行直达两个向量核，在 UB 算 GELU 后写回。",
+  "meanings": {
+    "A": "左矩阵",
+    "B": "右矩阵",
+    "bias": "列偏置",
+    "Y": "激活结果"
+  },
+  "tensors": [
+    {
+      "id": "A",
+      "space": "gm",
+      "dtype": "FP16",
+      "color": "cyan",
+      "size": 9,
+      "shape": [
+        3,
+        3
+      ],
+      "indices": [
+        "0,0",
+        "0,1",
+        "0,2",
+        "1,0",
+        "1,1",
+        "1,2",
+        "2,0",
+        "2,1",
+        "2,2"
+      ],
+      "values": [
+        2,
+        1,
+        0,
+        -1,
+        2,
+        1,
+        1,
+        0,
+        -2
+      ]
+    },
+    {
+      "id": "B",
+      "space": "gm",
+      "dtype": "FP16",
+      "color": "violet",
+      "size": 9,
+      "shape": [
+        3,
+        3
+      ],
+      "indices": [
+        "0,0",
+        "0,1",
+        "0,2",
+        "1,0",
+        "1,1",
+        "1,2",
+        "2,0",
+        "2,1",
+        "2,2"
+      ],
+      "values": [
+        1,
+        -1,
+        1,
+        0,
+        1,
+        -1,
+        1,
+        0,
+        1
+      ]
+    },
+    {
+      "id": "bias",
+      "space": "gm",
+      "dtype": "FP32",
+      "color": "rose",
+      "size": 3,
+      "shape": [
+        1,
+        3
+      ],
+      "indices": [
+        "0,0",
+        "0,1",
+        "0,2"
+      ],
+      "values": [
+        1,
+        0,
+        -1
+      ]
+    },
+    {
+      "id": "Y",
+      "space": "gm",
+      "dtype": "FP16",
+      "color": "gold",
+      "size": 9,
+      "shape": [
+        3,
+        3
+      ],
+      "indices": [
+        "0,0",
+        "0,1",
+        "0,2",
+        "1,0",
+        "1,1",
+        "1,2",
+        "2,0",
+        "2,1",
+        "2,2"
+      ],
+      "output": true
+    }
+  ],
+  "hostPolicies": {
+    "arch35": [
+      {
+        "id": "GELU_ERF",
+        "name": "GELU_ERF",
+        "method": "按激活类型选择 FusionGelu",
+        "checks": [
+          {
+            "label": "激活",
+            "left": "$fused",
+            "op": "==",
+            "right": "GELU_ERF"
+          }
+        ]
+      },
+      {
+        "id": "GELU_TANH",
+        "name": "GELU_TANH",
+        "method": "按激活类型选择 FusionGelu",
+        "checks": [
+          {
+            "label": "激活",
+            "left": "$fused",
+            "op": "==",
+            "right": "GELU_TANH"
+          }
+        ]
+      }
+    ]
+  },
+  "runs": [
+    {
+      "label": "GELU_ERF",
+      "mix": "1:2",
+      "dynamic": true,
+      "decimals": 5,
+      "steps": [
+        {
+          "name": "Host 选路",
+          "code": "GeluFusionOpSelector · OP_TYPE_GELU_ERF",
+          "note": "选定 FP32 激活模板。3×3 只展示这条 CMCT 路径的有效格，省略硬件对齐填充。",
+          "ms": 3100,
+          "substage": "host",
+          "events": [],
+          "host": true
+        },
+        {
+          "name": "搬入 L1",
+          "code": "GM → L2 → MTE2 → L1",
+          "note": "仅 AIC 搬入 A、B 和按列共享的 bias。",
+          "ms": 2700,
+          "substage": "load",
+          "events": [
+            {
+              "core": 0,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "l1"
+              ],
+              "op": "copy",
+              "time": [
+                0,
+                40
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "A:0"
+                  ],
+                  "to": "A1:0"
+                },
+                {
+                  "read": [
+                    "A:1"
+                  ],
+                  "to": "A1:1"
+                },
+                {
+                  "read": [
+                    "A:2"
+                  ],
+                  "to": "A1:2"
+                },
+                {
+                  "read": [
+                    "A:3"
+                  ],
+                  "to": "A1:3"
+                },
+                {
+                  "read": [
+                    "A:4"
+                  ],
+                  "to": "A1:4"
+                },
+                {
+                  "read": [
+                    "A:5"
+                  ],
+                  "to": "A1:5"
+                },
+                {
+                  "read": [
+                    "A:6"
+                  ],
+                  "to": "A1:6"
+                },
+                {
+                  "read": [
+                    "A:7"
+                  ],
+                  "to": "A1:7"
+                },
+                {
+                  "read": [
+                    "A:8"
+                  ],
+                  "to": "A1:8"
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "l1"
+              ],
+              "op": "copy",
+              "time": [
+                40,
+                80
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "B:0"
+                  ],
+                  "to": "B1:0"
+                },
+                {
+                  "read": [
+                    "B:1"
+                  ],
+                  "to": "B1:1"
+                },
+                {
+                  "read": [
+                    "B:2"
+                  ],
+                  "to": "B1:2"
+                },
+                {
+                  "read": [
+                    "B:3"
+                  ],
+                  "to": "B1:3"
+                },
+                {
+                  "read": [
+                    "B:4"
+                  ],
+                  "to": "B1:4"
+                },
+                {
+                  "read": [
+                    "B:5"
+                  ],
+                  "to": "B1:5"
+                },
+                {
+                  "read": [
+                    "B:6"
+                  ],
+                  "to": "B1:6"
+                },
+                {
+                  "read": [
+                    "B:7"
+                  ],
+                  "to": "B1:7"
+                },
+                {
+                  "read": [
+                    "B:8"
+                  ],
+                  "to": "B1:8"
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "l1"
+              ],
+              "op": "copy",
+              "time": [
+                80,
+                100
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "bias:0"
+                  ],
+                  "to": "bias1:0"
+                },
+                {
+                  "read": [
+                    "bias:1"
+                  ],
+                  "to": "bias1:1"
+                },
+                {
+                  "read": [
+                    "bias:2"
+                  ],
+                  "to": "bias1:2"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "装载 L0",
+          "code": "MTE1 · LoadData · L0A / L0B / BT",
+          "note": "把左右矩阵送到 L0A 和 L0B，把列偏置送到 BT。",
+          "ms": 2200,
+          "substage": "mte1",
+          "events": [
+            {
+              "core": 0,
+              "via": [
+                "l1",
+                "mte1",
+                "l0a"
+              ],
+              "op": "copy",
+              "time": [
+                0,
+                40
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "A1:0"
+                  ],
+                  "to": "A2:0"
+                },
+                {
+                  "read": [
+                    "A1:1"
+                  ],
+                  "to": "A2:1"
+                },
+                {
+                  "read": [
+                    "A1:2"
+                  ],
+                  "to": "A2:2"
+                },
+                {
+                  "read": [
+                    "A1:3"
+                  ],
+                  "to": "A2:3"
+                },
+                {
+                  "read": [
+                    "A1:4"
+                  ],
+                  "to": "A2:4"
+                },
+                {
+                  "read": [
+                    "A1:5"
+                  ],
+                  "to": "A2:5"
+                },
+                {
+                  "read": [
+                    "A1:6"
+                  ],
+                  "to": "A2:6"
+                },
+                {
+                  "read": [
+                    "A1:7"
+                  ],
+                  "to": "A2:7"
+                },
+                {
+                  "read": [
+                    "A1:8"
+                  ],
+                  "to": "A2:8"
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l1",
+                "mte1",
+                "l0b"
+              ],
+              "op": "copy",
+              "time": [
+                40,
+                80
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "B1:0"
+                  ],
+                  "to": "B2:0"
+                },
+                {
+                  "read": [
+                    "B1:1"
+                  ],
+                  "to": "B2:1"
+                },
+                {
+                  "read": [
+                    "B1:2"
+                  ],
+                  "to": "B2:2"
+                },
+                {
+                  "read": [
+                    "B1:3"
+                  ],
+                  "to": "B2:3"
+                },
+                {
+                  "read": [
+                    "B1:4"
+                  ],
+                  "to": "B2:4"
+                },
+                {
+                  "read": [
+                    "B1:5"
+                  ],
+                  "to": "B2:5"
+                },
+                {
+                  "read": [
+                    "B1:6"
+                  ],
+                  "to": "B2:6"
+                },
+                {
+                  "read": [
+                    "B1:7"
+                  ],
+                  "to": "B2:7"
+                },
+                {
+                  "read": [
+                    "B1:8"
+                  ],
+                  "to": "B2:8"
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l1",
+                "mte1",
+                "bt"
+              ],
+              "op": "copy",
+              "time": [
+                80,
+                100
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "bias1:0"
+                  ],
+                  "to": "BT:0"
+                },
+                {
+                  "read": [
+                    "bias1:1"
+                  ],
+                  "to": "BT:1"
+                },
+                {
+                  "read": [
+                    "bias1:2"
+                  ],
+                  "to": "BT:2"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "矩阵乘加",
+          "code": "Mmad · FP16 × FP16 + bias → FP32",
+          "note": "一行乘一列，加上这一列的偏置，结果 Z 留在 L0C。",
+          "ms": 3200,
+          "substage": "mmad",
+          "events": [
+            {
+              "core": 0,
+              "via": [
+                "l0a",
+                "l0b",
+                "bt",
+                "cube",
+                "l0c"
+              ],
+              "op": "mmad",
+              "tag": "z",
+              "rows": [
+                {
+                  "read": [
+                    "A2:0",
+                    "B2:0",
+                    "A2:1",
+                    "B2:3",
+                    "A2:2",
+                    "B2:6",
+                    "BT:0"
+                  ],
+                  "to": "Z:0",
+                  "value": 3
+                },
+                {
+                  "read": [
+                    "A2:0",
+                    "B2:1",
+                    "A2:1",
+                    "B2:4",
+                    "A2:2",
+                    "B2:7",
+                    "BT:1"
+                  ],
+                  "to": "Z:1",
+                  "value": -1
+                },
+                {
+                  "read": [
+                    "A2:0",
+                    "B2:2",
+                    "A2:1",
+                    "B2:5",
+                    "A2:2",
+                    "B2:8",
+                    "BT:2"
+                  ],
+                  "to": "Z:2",
+                  "value": 0
+                },
+                {
+                  "read": [
+                    "A2:3",
+                    "B2:0",
+                    "A2:4",
+                    "B2:3",
+                    "A2:5",
+                    "B2:6",
+                    "BT:0"
+                  ],
+                  "to": "Z:3",
+                  "value": 1
+                },
+                {
+                  "read": [
+                    "A2:3",
+                    "B2:1",
+                    "A2:4",
+                    "B2:4",
+                    "A2:5",
+                    "B2:7",
+                    "BT:1"
+                  ],
+                  "to": "Z:4",
+                  "value": 3
+                },
+                {
+                  "read": [
+                    "A2:3",
+                    "B2:2",
+                    "A2:4",
+                    "B2:5",
+                    "A2:5",
+                    "B2:8",
+                    "BT:2"
+                  ],
+                  "to": "Z:5",
+                  "value": -3
+                },
+                {
+                  "read": [
+                    "A2:6",
+                    "B2:0",
+                    "A2:7",
+                    "B2:3",
+                    "A2:8",
+                    "B2:6",
+                    "BT:0"
+                  ],
+                  "to": "Z:6",
+                  "value": 0
+                },
+                {
+                  "read": [
+                    "A2:6",
+                    "B2:1",
+                    "A2:7",
+                    "B2:4",
+                    "A2:8",
+                    "B2:7",
+                    "BT:1"
+                  ],
+                  "to": "Z:7",
+                  "value": -1
+                },
+                {
+                  "read": [
+                    "A2:6",
+                    "B2:2",
+                    "A2:7",
+                    "B2:5",
+                    "A2:8",
+                    "B2:8",
+                    "BT:2"
+                  ],
+                  "to": "Z:8",
+                  "value": -2
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "片上直通",
+          "code": "Fixpipe · DUAL_DST_SPLIT_M → GetTensor()",
+          "note": "一次按行分发。AIV 0 收上半行，AIV 1 收下半行。GM Workspace = 0 B，两核等信号后直接读 UB。",
+          "ms": 3400,
+          "substage": "fix",
+          "events": [
+            {
+              "core": 0,
+              "via": [
+                "l0c",
+                "fix",
+                "ub"
+              ],
+              "op": "copy",
+              "time": [
+                0,
+                74
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "Z:0"
+                  ],
+                  "to": "z0:0",
+                  "targetCore": 1
+                },
+                {
+                  "read": [
+                    "Z:1"
+                  ],
+                  "to": "z0:1",
+                  "targetCore": 1
+                },
+                {
+                  "read": [
+                    "Z:2"
+                  ],
+                  "to": "z0:2",
+                  "targetCore": 1
+                },
+                {
+                  "read": [
+                    "Z:3"
+                  ],
+                  "to": "z0:3",
+                  "targetCore": 1
+                },
+                {
+                  "read": [
+                    "Z:4"
+                  ],
+                  "to": "z0:4",
+                  "targetCore": 1
+                },
+                {
+                  "read": [
+                    "Z:5"
+                  ],
+                  "to": "z0:5",
+                  "targetCore": 1
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l0c",
+                "fix",
+                "ub"
+              ],
+              "op": "copy",
+              "time": [
+                0,
+                74
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "Z:6"
+                  ],
+                  "to": "z1:0",
+                  "targetCore": 2
+                },
+                {
+                  "read": [
+                    "Z:7"
+                  ],
+                  "to": "z1:1",
+                  "targetCore": 2
+                },
+                {
+                  "read": [
+                    "Z:8"
+                  ],
+                  "to": "z1:2",
+                  "targetCore": 2
+                }
+              ]
+            }
+          ],
+          "barrier": "CrossCoreSetFlag(PIPE_FIX) → CrossCoreWaitFlag(PIPE_V)"
+        },
+        {
+          "name": "融合 GELU",
+          "code": "FusionGelu · GELU_ERF",
+          "note": "各自在 UB 做 FP32 运算，复用 2 份暂存。点右侧公式可回看任一步。",
+          "ms": 8000,
+          "substage": "gelu",
+          "events": [
+            {
+              "core": 1,
+              "tag": "scale",
+              "op": "scale",
+              "code": "Muls",
+              "note": "乘 1/√2，保留原始 z。",
+              "scalar": 0.70710678,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "z0:0"
+                  ],
+                  "to": "scaled0:0",
+                  "value": 2.1213202476501465
+                },
+                {
+                  "read": [
+                    "z0:1"
+                  ],
+                  "to": "scaled0:1",
+                  "value": -0.7071067690849304
+                },
+                {
+                  "read": [
+                    "z0:2"
+                  ],
+                  "to": "scaled0:2",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "z0:3"
+                  ],
+                  "to": "scaled0:3",
+                  "value": 0.7071067690849304
+                },
+                {
+                  "read": [
+                    "z0:4"
+                  ],
+                  "to": "scaled0:4",
+                  "value": 2.1213202476501465
+                },
+                {
+                  "read": [
+                    "z0:5"
+                  ],
+                  "to": "scaled0:5",
+                  "value": -2.1213202476501465
+                }
+              ],
+              "time": [
+                0,
+                20
+              ]
+            },
+            {
+              "core": 1,
+              "tag": "erf",
+              "op": "erf",
+              "code": "Erf",
+              "note": "求误差函数。",
+              "scalar": null,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "scaled0:0"
+                  ],
+                  "to": "tmp0:0",
+                  "value": 0.9973002076148987
+                },
+                {
+                  "read": [
+                    "scaled0:1"
+                  ],
+                  "to": "tmp0:1",
+                  "value": -0.6826894879341125
+                },
+                {
+                  "read": [
+                    "scaled0:2"
+                  ],
+                  "to": "tmp0:2",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "scaled0:3"
+                  ],
+                  "to": "tmp0:3",
+                  "value": 0.6826894879341125
+                },
+                {
+                  "read": [
+                    "scaled0:4"
+                  ],
+                  "to": "tmp0:4",
+                  "value": 0.9973002076148987
+                },
+                {
+                  "read": [
+                    "scaled0:5"
+                  ],
+                  "to": "tmp0:5",
+                  "value": -0.9973002076148987
+                }
+              ],
+              "time": [
+                20,
+                40
+              ]
+            },
+            {
+              "core": 1,
+              "tag": "plus",
+              "op": "inc",
+              "code": "Adds",
+              "note": "加一。",
+              "scalar": 1.0,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "tmp0:0"
+                  ],
+                  "to": "tmp0:0",
+                  "value": 1.997300148010254
+                },
+                {
+                  "read": [
+                    "tmp0:1"
+                  ],
+                  "to": "tmp0:1",
+                  "value": 0.31731051206588745
+                },
+                {
+                  "read": [
+                    "tmp0:2"
+                  ],
+                  "to": "tmp0:2",
+                  "value": 1.0
+                },
+                {
+                  "read": [
+                    "tmp0:3"
+                  ],
+                  "to": "tmp0:3",
+                  "value": 1.6826894283294678
+                },
+                {
+                  "read": [
+                    "tmp0:4"
+                  ],
+                  "to": "tmp0:4",
+                  "value": 1.997300148010254
+                },
+                {
+                  "read": [
+                    "tmp0:5"
+                  ],
+                  "to": "tmp0:5",
+                  "value": 0.0026997923851013184
+                }
+              ],
+              "time": [
+                40,
+                60
+              ]
+            },
+            {
+              "core": 1,
+              "tag": "half",
+              "op": "scale",
+              "code": "Muls",
+              "note": "乘一半。",
+              "scalar": 0.5,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "tmp0:0"
+                  ],
+                  "to": "tmp0:0",
+                  "value": 0.998650074005127
+                },
+                {
+                  "read": [
+                    "tmp0:1"
+                  ],
+                  "to": "tmp0:1",
+                  "value": 0.15865525603294373
+                },
+                {
+                  "read": [
+                    "tmp0:2"
+                  ],
+                  "to": "tmp0:2",
+                  "value": 0.5
+                },
+                {
+                  "read": [
+                    "tmp0:3"
+                  ],
+                  "to": "tmp0:3",
+                  "value": 0.8413447141647339
+                },
+                {
+                  "read": [
+                    "tmp0:4"
+                  ],
+                  "to": "tmp0:4",
+                  "value": 0.998650074005127
+                },
+                {
+                  "read": [
+                    "tmp0:5"
+                  ],
+                  "to": "tmp0:5",
+                  "value": 0.0013498961925506592
+                }
+              ],
+              "time": [
+                60,
+                80
+              ]
+            },
+            {
+              "core": 1,
+              "tag": "gelu",
+              "op": "×",
+              "code": "Mul",
+              "note": "乘回原始 z。",
+              "scalar": null,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "tmp0:0",
+                    "z0:0"
+                  ],
+                  "to": "tmp0:0",
+                  "value": 2.995950222015381
+                },
+                {
+                  "read": [
+                    "tmp0:1",
+                    "z0:1"
+                  ],
+                  "to": "tmp0:1",
+                  "value": -0.15865525603294373
+                },
+                {
+                  "read": [
+                    "tmp0:2",
+                    "z0:2"
+                  ],
+                  "to": "tmp0:2",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "tmp0:3",
+                    "z0:3"
+                  ],
+                  "to": "tmp0:3",
+                  "value": 0.8413447141647339
+                },
+                {
+                  "read": [
+                    "tmp0:4",
+                    "z0:4"
+                  ],
+                  "to": "tmp0:4",
+                  "value": 2.995950222015381
+                },
+                {
+                  "read": [
+                    "tmp0:5",
+                    "z0:5"
+                  ],
+                  "to": "tmp0:5",
+                  "value": -0.0040496885776519775
+                }
+              ],
+              "time": [
+                80,
+                100
+              ]
+            },
+            {
+              "core": 2,
+              "tag": "scale",
+              "op": "scale",
+              "code": "Muls",
+              "note": "乘 1/√2，保留原始 z。",
+              "scalar": 0.70710678,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "z1:0"
+                  ],
+                  "to": "scaled1:0",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "z1:1"
+                  ],
+                  "to": "scaled1:1",
+                  "value": -0.7071067690849304
+                },
+                {
+                  "read": [
+                    "z1:2"
+                  ],
+                  "to": "scaled1:2",
+                  "value": -1.4142135381698608
+                }
+              ],
+              "time": [
+                0,
+                20
+              ]
+            },
+            {
+              "core": 2,
+              "tag": "erf",
+              "op": "erf",
+              "code": "Erf",
+              "note": "求误差函数。",
+              "scalar": null,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "scaled1:0"
+                  ],
+                  "to": "tmp1:0",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "scaled1:1"
+                  ],
+                  "to": "tmp1:1",
+                  "value": -0.6826894879341125
+                },
+                {
+                  "read": [
+                    "scaled1:2"
+                  ],
+                  "to": "tmp1:2",
+                  "value": -0.9544997215270996
+                }
+              ],
+              "time": [
+                20,
+                40
+              ]
+            },
+            {
+              "core": 2,
+              "tag": "plus",
+              "op": "inc",
+              "code": "Adds",
+              "note": "加一。",
+              "scalar": 1.0,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "tmp1:0"
+                  ],
+                  "to": "tmp1:0",
+                  "value": 1.0
+                },
+                {
+                  "read": [
+                    "tmp1:1"
+                  ],
+                  "to": "tmp1:1",
+                  "value": 0.31731051206588745
+                },
+                {
+                  "read": [
+                    "tmp1:2"
+                  ],
+                  "to": "tmp1:2",
+                  "value": 0.04550027847290039
+                }
+              ],
+              "time": [
+                40,
+                60
+              ]
+            },
+            {
+              "core": 2,
+              "tag": "half",
+              "op": "scale",
+              "code": "Muls",
+              "note": "乘一半。",
+              "scalar": 0.5,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "tmp1:0"
+                  ],
+                  "to": "tmp1:0",
+                  "value": 0.5
+                },
+                {
+                  "read": [
+                    "tmp1:1"
+                  ],
+                  "to": "tmp1:1",
+                  "value": 0.15865525603294373
+                },
+                {
+                  "read": [
+                    "tmp1:2"
+                  ],
+                  "to": "tmp1:2",
+                  "value": 0.022750139236450195
+                }
+              ],
+              "time": [
+                60,
+                80
+              ]
+            },
+            {
+              "core": 2,
+              "tag": "gelu",
+              "op": "×",
+              "code": "Mul",
+              "note": "乘回原始 z。",
+              "scalar": null,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "tmp1:0",
+                    "z1:0"
+                  ],
+                  "to": "tmp1:0",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "tmp1:1",
+                    "z1:1"
+                  ],
+                  "to": "tmp1:1",
+                  "value": -0.15865525603294373
+                },
+                {
+                  "read": [
+                    "tmp1:2",
+                    "z1:2"
+                  ],
+                  "to": "tmp1:2",
+                  "value": -0.04550027847290039
+                }
+              ],
+              "time": [
+                80,
+                100
+              ]
+            }
+          ]
+        },
+        {
+          "name": "转精度",
+          "code": "Cast · CAST_RINT",
+          "note": "将 FP32 就近舍入到 FP16，复用已消费的输入区。",
+          "ms": 1600,
+          "substage": "cast",
+          "events": [
+            {
+              "core": 1,
+              "tag": "cast",
+              "op": "cast",
+              "code": "Cast(CAST_RINT)",
+              "note": "就近舍入到 FP16。",
+              "scalar": null,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "tmp0:0"
+                  ],
+                  "to": "out0:0",
+                  "value": 2.99609375
+                },
+                {
+                  "read": [
+                    "tmp0:1"
+                  ],
+                  "to": "out0:1",
+                  "value": -0.15869140625
+                },
+                {
+                  "read": [
+                    "tmp0:2"
+                  ],
+                  "to": "out0:2",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "tmp0:3"
+                  ],
+                  "to": "out0:3",
+                  "value": 0.84130859375
+                },
+                {
+                  "read": [
+                    "tmp0:4"
+                  ],
+                  "to": "out0:4",
+                  "value": 2.99609375
+                },
+                {
+                  "read": [
+                    "tmp0:5"
+                  ],
+                  "to": "out0:5",
+                  "value": -0.00405120849609375
+                }
+              ]
+            },
+            {
+              "core": 2,
+              "tag": "cast",
+              "op": "cast",
+              "code": "Cast(CAST_RINT)",
+              "note": "就近舍入到 FP16。",
+              "scalar": null,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "tmp1:0"
+                  ],
+                  "to": "out1:0",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "tmp1:1"
+                  ],
+                  "to": "out1:1",
+                  "value": -0.15869140625
+                },
+                {
+                  "read": [
+                    "tmp1:2"
+                  ],
+                  "to": "out1:2",
+                  "value": -0.045501708984375
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "写回 Y",
+          "code": "DataCopyPad · MTE3 → GM",
+          "note": "每个输出只写一次。两路 MTE3 完成后，AIC 等齐返回信号再复用 UB。",
+          "ms": 3000,
+          "substage": "write",
+          "events": [
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "time": [
+                0,
+                75
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "out0:0"
+                  ],
+                  "to": "Y:0"
+                },
+                {
+                  "read": [
+                    "out0:1"
+                  ],
+                  "to": "Y:1"
+                },
+                {
+                  "read": [
+                    "out0:2"
+                  ],
+                  "to": "Y:2"
+                },
+                {
+                  "read": [
+                    "out0:3"
+                  ],
+                  "to": "Y:3"
+                },
+                {
+                  "read": [
+                    "out0:4"
+                  ],
+                  "to": "Y:4"
+                },
+                {
+                  "read": [
+                    "out0:5"
+                  ],
+                  "to": "Y:5"
+                }
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "time": [
+                0,
+                75
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "out1:0"
+                  ],
+                  "to": "Y:6"
+                },
+                {
+                  "read": [
+                    "out1:1"
+                  ],
+                  "to": "Y:7"
+                },
+                {
+                  "read": [
+                    "out1:2"
+                  ],
+                  "to": "Y:8"
+                }
+              ]
+            }
+          ],
+          "barrier": "CrossCoreSetFlag(PIPE_MTE3) → CrossCoreWaitFlag(PIPE_FIX)"
+        }
+      ],
+      "cores": [
+        {
+          "kind": "aic",
+          "number": 0,
+          "note": "Mmad · FP32 累加 + 列偏置",
+          "banks": [
+            {
+              "id": "A1",
+              "space": "l1",
+              "dtype": "FP16",
+              "color": "cyan",
+              "size": 9,
+              "shape": [
+                3,
+                3
+              ],
+              "indices": [
+                "0,0",
+                "0,1",
+                "0,2",
+                "1,0",
+                "1,1",
+                "1,2",
+                "2,0",
+                "2,1",
+                "2,2"
+              ]
+            },
+            {
+              "id": "A2",
+              "space": "l0a",
+              "dtype": "FP16",
+              "color": "cyan",
+              "size": 9,
+              "shape": [
+                3,
+                3
+              ],
+              "indices": [
+                "0,0",
+                "0,1",
+                "0,2",
+                "1,0",
+                "1,1",
+                "1,2",
+                "2,0",
+                "2,1",
+                "2,2"
+              ]
+            },
+            {
+              "id": "B1",
+              "space": "l1",
+              "dtype": "FP16",
+              "color": "violet",
+              "size": 9,
+              "shape": [
+                3,
+                3
+              ],
+              "indices": [
+                "0,0",
+                "0,1",
+                "0,2",
+                "1,0",
+                "1,1",
+                "1,2",
+                "2,0",
+                "2,1",
+                "2,2"
+              ]
+            },
+            {
+              "id": "B2",
+              "space": "l0b",
+              "dtype": "FP16",
+              "color": "violet",
+              "size": 9,
+              "shape": [
+                3,
+                3
+              ],
+              "indices": [
+                "0,0",
+                "0,1",
+                "0,2",
+                "1,0",
+                "1,1",
+                "1,2",
+                "2,0",
+                "2,1",
+                "2,2"
+              ]
+            },
+            {
+              "id": "bias1",
+              "space": "l1",
+              "dtype": "FP32",
+              "color": "rose",
+              "size": 3,
+              "shape": [
+                1,
+                3
+              ],
+              "indices": [
+                "0,0",
+                "0,1",
+                "0,2"
+              ]
+            },
+            {
+              "id": "BT",
+              "space": "bt",
+              "dtype": "FP32",
+              "color": "rose",
+              "size": 3,
+              "shape": [
+                1,
+                3
+              ],
+              "indices": [
+                "0,0",
+                "0,1",
+                "0,2"
+              ]
+            },
+            {
+              "id": "Z",
+              "space": "l0c",
+              "dtype": "FP32",
+              "color": "mint",
+              "size": 9,
+              "shape": [
+                3,
+                3
+              ],
+              "indices": [
+                "0,0",
+                "0,1",
+                "0,2",
+                "1,0",
+                "1,1",
+                "1,2",
+                "2,0",
+                "2,1",
+                "2,2"
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "aiv",
+          "number": 0,
+          "parallel": true,
+          "banks": [
+            {
+              "id": "z0",
+              "space": "ub",
+              "dtype": "FP32",
+              "color": "mint",
+              "size": 6,
+              "shape": [
+                2,
+                3
+              ],
+              "indices": [
+                "0,0",
+                "0,1",
+                "0,2",
+                "1,0",
+                "1,1",
+                "1,2"
+              ],
+              "caption": "直通 Z"
+            },
+            {
+              "id": "tmp0",
+              "space": "ub",
+              "dtype": "FP32",
+              "color": "violet",
+              "size": 6,
+              "shape": [
+                2,
+                3
+              ],
+              "indices": [
+                "0,0",
+                "0,1",
+                "0,2",
+                "1,0",
+                "1,1",
+                "1,2"
+              ],
+              "caption": "激活暂存"
+            },
+            {
+              "id": "scaled0",
+              "space": "ub",
+              "dtype": "FP32",
+              "color": "cyan",
+              "size": 6,
+              "shape": [
+                2,
+                3
+              ],
+              "indices": [
+                "0,0",
+                "0,1",
+                "0,2",
+                "1,0",
+                "1,1",
+                "1,2"
+              ],
+              "caption": "Erf 输入"
+            },
+            {
+              "id": "out0",
+              "space": "ub",
+              "dtype": "FP16",
+              "color": "gold",
+              "size": 6,
+              "shape": [
+                2,
+                3
+              ],
+              "indices": [
+                "0,0",
+                "0,1",
+                "0,2",
+                "1,0",
+                "1,1",
+                "1,2"
+              ],
+              "caption": "复用 Z 区"
+            }
+          ],
+          "note": "第 0–1 行 · GELU_ERF · 2 份暂存"
+        },
+        {
+          "kind": "aiv",
+          "number": 1,
+          "parallel": true,
+          "banks": [
+            {
+              "id": "z1",
+              "space": "ub",
+              "dtype": "FP32",
+              "color": "mint",
+              "size": 3,
+              "shape": [
+                1,
+                3
+              ],
+              "indices": [
+                "2,0",
+                "2,1",
+                "2,2"
+              ],
+              "caption": "直通 Z"
+            },
+            {
+              "id": "tmp1",
+              "space": "ub",
+              "dtype": "FP32",
+              "color": "violet",
+              "size": 3,
+              "shape": [
+                1,
+                3
+              ],
+              "indices": [
+                "2,0",
+                "2,1",
+                "2,2"
+              ],
+              "caption": "激活暂存"
+            },
+            {
+              "id": "scaled1",
+              "space": "ub",
+              "dtype": "FP32",
+              "color": "cyan",
+              "size": 3,
+              "shape": [
+                1,
+                3
+              ],
+              "indices": [
+                "2,0",
+                "2,1",
+                "2,2"
+              ],
+              "caption": "Erf 输入"
+            },
+            {
+              "id": "out1",
+              "space": "ub",
+              "dtype": "FP16",
+              "color": "gold",
+              "size": 3,
+              "shape": [
+                1,
+                3
+              ],
+              "indices": [
+                "2,0",
+                "2,1",
+                "2,2"
+              ],
+              "caption": "复用 Z 区"
+            }
+          ],
+          "note": "第 2 行 · GELU_ERF · 2 份暂存"
+        }
+      ],
+      "meta": "3×3 · FP16 → FP32 → FP16",
+      "expression": "Y[i,j] = FP16(GELU_ERF((A @ B)[i,j] + bias[j]))",
+      "math": {
+        "activation": "GELU_ERF",
+        "stageNum": 2,
+        "alpha": -1.5957691,
+        "beta": 0.044715
+      },
+      "hint": "点 Y[0,1]，切换两种 GELU 观察舍入差异。两路均由 FixPipe 直达 UB。",
+      "dispatch": {
+        "policy": "arch35",
+        "selected": "GELU_ERF",
+        "facts": {
+          "fused": "GELU_ERF"
+        },
+        "inputs": [
+          [
+            "矩阵",
+            "3×3 · FP16"
+          ],
+          [
+            "bias",
+            "1×3 · FP32"
+          ],
+          [
+            "激活",
+            "GELU_ERF"
+          ]
+        ],
+        "resources": [
+          [
+            "架构",
+            "3510"
+          ],
+          [
+            "AIC",
+            1
+          ],
+          [
+            "AIV",
+            2
+          ]
+        ],
+        "resourceNote": "1 个 AIC 配 2 个 AIV，各有 248 KiB UB。",
+        "emit": {
+          "blocks": 1,
+          "fields": [
+            [
+              "stageNum",
+              2
+            ],
+            [
+              "Workspace",
+              "0 B"
+            ]
+          ]
+        },
+        "note": "Ascend 950 · CMCT · L0C → FixPipe → UB 片上直通"
+      },
+      "sources": [
+        "arch35/fused_mat_mul_gelu_basic_cmct.h · GeluFusionOpSelector",
+        "kernel_matmul_mix_without_que.h · RunMmad / ProcessAivEpilogue",
+        "block_mmad_pingpong_without_que.h · DoubleCopyOutDualSplitM",
+        "block_epilogue_elementwise.h · DoFusionAndCast / GetWorkspaceSize",
+        "fusion_gelu.h · FusionGelu"
+      ]
+    },
+    {
+      "label": "GELU_TANH",
+      "mix": "1:2",
+      "dynamic": true,
+      "decimals": 5,
+      "steps": [
+        {
+          "name": "Host 选路",
+          "code": "GeluFusionOpSelector · OP_TYPE_GELU_TANH",
+          "note": "选定 FP32 激活模板。3×3 只展示这条 CMCT 路径的有效格，省略硬件对齐填充。",
+          "ms": 3100,
+          "substage": "host",
+          "events": [],
+          "host": true
+        },
+        {
+          "name": "搬入 L1",
+          "code": "GM → L2 → MTE2 → L1",
+          "note": "仅 AIC 搬入 A、B 和按列共享的 bias。",
+          "ms": 2700,
+          "substage": "load",
+          "events": [
+            {
+              "core": 0,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "l1"
+              ],
+              "op": "copy",
+              "time": [
+                0,
+                40
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "A:0"
+                  ],
+                  "to": "A1:0"
+                },
+                {
+                  "read": [
+                    "A:1"
+                  ],
+                  "to": "A1:1"
+                },
+                {
+                  "read": [
+                    "A:2"
+                  ],
+                  "to": "A1:2"
+                },
+                {
+                  "read": [
+                    "A:3"
+                  ],
+                  "to": "A1:3"
+                },
+                {
+                  "read": [
+                    "A:4"
+                  ],
+                  "to": "A1:4"
+                },
+                {
+                  "read": [
+                    "A:5"
+                  ],
+                  "to": "A1:5"
+                },
+                {
+                  "read": [
+                    "A:6"
+                  ],
+                  "to": "A1:6"
+                },
+                {
+                  "read": [
+                    "A:7"
+                  ],
+                  "to": "A1:7"
+                },
+                {
+                  "read": [
+                    "A:8"
+                  ],
+                  "to": "A1:8"
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "l1"
+              ],
+              "op": "copy",
+              "time": [
+                40,
+                80
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "B:0"
+                  ],
+                  "to": "B1:0"
+                },
+                {
+                  "read": [
+                    "B:1"
+                  ],
+                  "to": "B1:1"
+                },
+                {
+                  "read": [
+                    "B:2"
+                  ],
+                  "to": "B1:2"
+                },
+                {
+                  "read": [
+                    "B:3"
+                  ],
+                  "to": "B1:3"
+                },
+                {
+                  "read": [
+                    "B:4"
+                  ],
+                  "to": "B1:4"
+                },
+                {
+                  "read": [
+                    "B:5"
+                  ],
+                  "to": "B1:5"
+                },
+                {
+                  "read": [
+                    "B:6"
+                  ],
+                  "to": "B1:6"
+                },
+                {
+                  "read": [
+                    "B:7"
+                  ],
+                  "to": "B1:7"
+                },
+                {
+                  "read": [
+                    "B:8"
+                  ],
+                  "to": "B1:8"
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "l1"
+              ],
+              "op": "copy",
+              "time": [
+                80,
+                100
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "bias:0"
+                  ],
+                  "to": "bias1:0"
+                },
+                {
+                  "read": [
+                    "bias:1"
+                  ],
+                  "to": "bias1:1"
+                },
+                {
+                  "read": [
+                    "bias:2"
+                  ],
+                  "to": "bias1:2"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "装载 L0",
+          "code": "MTE1 · LoadData · L0A / L0B / BT",
+          "note": "把左右矩阵送到 L0A 和 L0B，把列偏置送到 BT。",
+          "ms": 2200,
+          "substage": "mte1",
+          "events": [
+            {
+              "core": 0,
+              "via": [
+                "l1",
+                "mte1",
+                "l0a"
+              ],
+              "op": "copy",
+              "time": [
+                0,
+                40
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "A1:0"
+                  ],
+                  "to": "A2:0"
+                },
+                {
+                  "read": [
+                    "A1:1"
+                  ],
+                  "to": "A2:1"
+                },
+                {
+                  "read": [
+                    "A1:2"
+                  ],
+                  "to": "A2:2"
+                },
+                {
+                  "read": [
+                    "A1:3"
+                  ],
+                  "to": "A2:3"
+                },
+                {
+                  "read": [
+                    "A1:4"
+                  ],
+                  "to": "A2:4"
+                },
+                {
+                  "read": [
+                    "A1:5"
+                  ],
+                  "to": "A2:5"
+                },
+                {
+                  "read": [
+                    "A1:6"
+                  ],
+                  "to": "A2:6"
+                },
+                {
+                  "read": [
+                    "A1:7"
+                  ],
+                  "to": "A2:7"
+                },
+                {
+                  "read": [
+                    "A1:8"
+                  ],
+                  "to": "A2:8"
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l1",
+                "mte1",
+                "l0b"
+              ],
+              "op": "copy",
+              "time": [
+                40,
+                80
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "B1:0"
+                  ],
+                  "to": "B2:0"
+                },
+                {
+                  "read": [
+                    "B1:1"
+                  ],
+                  "to": "B2:1"
+                },
+                {
+                  "read": [
+                    "B1:2"
+                  ],
+                  "to": "B2:2"
+                },
+                {
+                  "read": [
+                    "B1:3"
+                  ],
+                  "to": "B2:3"
+                },
+                {
+                  "read": [
+                    "B1:4"
+                  ],
+                  "to": "B2:4"
+                },
+                {
+                  "read": [
+                    "B1:5"
+                  ],
+                  "to": "B2:5"
+                },
+                {
+                  "read": [
+                    "B1:6"
+                  ],
+                  "to": "B2:6"
+                },
+                {
+                  "read": [
+                    "B1:7"
+                  ],
+                  "to": "B2:7"
+                },
+                {
+                  "read": [
+                    "B1:8"
+                  ],
+                  "to": "B2:8"
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l1",
+                "mte1",
+                "bt"
+              ],
+              "op": "copy",
+              "time": [
+                80,
+                100
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "bias1:0"
+                  ],
+                  "to": "BT:0"
+                },
+                {
+                  "read": [
+                    "bias1:1"
+                  ],
+                  "to": "BT:1"
+                },
+                {
+                  "read": [
+                    "bias1:2"
+                  ],
+                  "to": "BT:2"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "矩阵乘加",
+          "code": "Mmad · FP16 × FP16 + bias → FP32",
+          "note": "一行乘一列，加上这一列的偏置，结果 Z 留在 L0C。",
+          "ms": 3200,
+          "substage": "mmad",
+          "events": [
+            {
+              "core": 0,
+              "via": [
+                "l0a",
+                "l0b",
+                "bt",
+                "cube",
+                "l0c"
+              ],
+              "op": "mmad",
+              "tag": "z",
+              "rows": [
+                {
+                  "read": [
+                    "A2:0",
+                    "B2:0",
+                    "A2:1",
+                    "B2:3",
+                    "A2:2",
+                    "B2:6",
+                    "BT:0"
+                  ],
+                  "to": "Z:0",
+                  "value": 3
+                },
+                {
+                  "read": [
+                    "A2:0",
+                    "B2:1",
+                    "A2:1",
+                    "B2:4",
+                    "A2:2",
+                    "B2:7",
+                    "BT:1"
+                  ],
+                  "to": "Z:1",
+                  "value": -1
+                },
+                {
+                  "read": [
+                    "A2:0",
+                    "B2:2",
+                    "A2:1",
+                    "B2:5",
+                    "A2:2",
+                    "B2:8",
+                    "BT:2"
+                  ],
+                  "to": "Z:2",
+                  "value": 0
+                },
+                {
+                  "read": [
+                    "A2:3",
+                    "B2:0",
+                    "A2:4",
+                    "B2:3",
+                    "A2:5",
+                    "B2:6",
+                    "BT:0"
+                  ],
+                  "to": "Z:3",
+                  "value": 1
+                },
+                {
+                  "read": [
+                    "A2:3",
+                    "B2:1",
+                    "A2:4",
+                    "B2:4",
+                    "A2:5",
+                    "B2:7",
+                    "BT:1"
+                  ],
+                  "to": "Z:4",
+                  "value": 3
+                },
+                {
+                  "read": [
+                    "A2:3",
+                    "B2:2",
+                    "A2:4",
+                    "B2:5",
+                    "A2:5",
+                    "B2:8",
+                    "BT:2"
+                  ],
+                  "to": "Z:5",
+                  "value": -3
+                },
+                {
+                  "read": [
+                    "A2:6",
+                    "B2:0",
+                    "A2:7",
+                    "B2:3",
+                    "A2:8",
+                    "B2:6",
+                    "BT:0"
+                  ],
+                  "to": "Z:6",
+                  "value": 0
+                },
+                {
+                  "read": [
+                    "A2:6",
+                    "B2:1",
+                    "A2:7",
+                    "B2:4",
+                    "A2:8",
+                    "B2:7",
+                    "BT:1"
+                  ],
+                  "to": "Z:7",
+                  "value": -1
+                },
+                {
+                  "read": [
+                    "A2:6",
+                    "B2:2",
+                    "A2:7",
+                    "B2:5",
+                    "A2:8",
+                    "B2:8",
+                    "BT:2"
+                  ],
+                  "to": "Z:8",
+                  "value": -2
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "片上直通",
+          "code": "Fixpipe · DUAL_DST_SPLIT_M → GetTensor()",
+          "note": "一次按行分发。AIV 0 收上半行，AIV 1 收下半行。GM Workspace = 0 B，两核等信号后直接读 UB。",
+          "ms": 3400,
+          "substage": "fix",
+          "events": [
+            {
+              "core": 0,
+              "via": [
+                "l0c",
+                "fix",
+                "ub"
+              ],
+              "op": "copy",
+              "time": [
+                0,
+                74
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "Z:0"
+                  ],
+                  "to": "z0:0",
+                  "targetCore": 1
+                },
+                {
+                  "read": [
+                    "Z:1"
+                  ],
+                  "to": "z0:1",
+                  "targetCore": 1
+                },
+                {
+                  "read": [
+                    "Z:2"
+                  ],
+                  "to": "z0:2",
+                  "targetCore": 1
+                },
+                {
+                  "read": [
+                    "Z:3"
+                  ],
+                  "to": "z0:3",
+                  "targetCore": 1
+                },
+                {
+                  "read": [
+                    "Z:4"
+                  ],
+                  "to": "z0:4",
+                  "targetCore": 1
+                },
+                {
+                  "read": [
+                    "Z:5"
+                  ],
+                  "to": "z0:5",
+                  "targetCore": 1
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l0c",
+                "fix",
+                "ub"
+              ],
+              "op": "copy",
+              "time": [
+                0,
+                74
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "Z:6"
+                  ],
+                  "to": "z1:0",
+                  "targetCore": 2
+                },
+                {
+                  "read": [
+                    "Z:7"
+                  ],
+                  "to": "z1:1",
+                  "targetCore": 2
+                },
+                {
+                  "read": [
+                    "Z:8"
+                  ],
+                  "to": "z1:2",
+                  "targetCore": 2
+                }
+              ]
+            }
+          ],
+          "barrier": "CrossCoreSetFlag(PIPE_FIX) → CrossCoreWaitFlag(PIPE_V)"
+        },
+        {
+          "name": "融合 GELU",
+          "code": "FusionGelu · GELU_TANH",
+          "note": "各自在 UB 做 FP32 运算，复用 1 份暂存。点右侧公式可回看任一步。",
+          "ms": 11200,
+          "substage": "gelu",
+          "events": [
+            {
+              "core": 1,
+              "tag": "square",
+              "op": "×",
+              "code": "Mul",
+              "note": "先算平方。",
+              "scalar": null,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "z0:0",
+                    "z0:0"
+                  ],
+                  "to": "tmp0:0",
+                  "value": 9.0
+                },
+                {
+                  "read": [
+                    "z0:1",
+                    "z0:1"
+                  ],
+                  "to": "tmp0:1",
+                  "value": 1.0
+                },
+                {
+                  "read": [
+                    "z0:2",
+                    "z0:2"
+                  ],
+                  "to": "tmp0:2",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "z0:3",
+                    "z0:3"
+                  ],
+                  "to": "tmp0:3",
+                  "value": 1.0
+                },
+                {
+                  "read": [
+                    "z0:4",
+                    "z0:4"
+                  ],
+                  "to": "tmp0:4",
+                  "value": 9.0
+                },
+                {
+                  "read": [
+                    "z0:5",
+                    "z0:5"
+                  ],
+                  "to": "tmp0:5",
+                  "value": 9.0
+                }
+              ],
+              "time": [
+                0,
+                12
+              ]
+            },
+            {
+              "core": 1,
+              "tag": "cube",
+              "op": "×",
+              "code": "Mul",
+              "note": "再乘 z 得立方。",
+              "scalar": null,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "z0:0",
+                    "tmp0:0"
+                  ],
+                  "to": "tmp0:0",
+                  "value": 27.0
+                },
+                {
+                  "read": [
+                    "z0:1",
+                    "tmp0:1"
+                  ],
+                  "to": "tmp0:1",
+                  "value": -1.0
+                },
+                {
+                  "read": [
+                    "z0:2",
+                    "tmp0:2"
+                  ],
+                  "to": "tmp0:2",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "z0:3",
+                    "tmp0:3"
+                  ],
+                  "to": "tmp0:3",
+                  "value": 1.0
+                },
+                {
+                  "read": [
+                    "z0:4",
+                    "tmp0:4"
+                  ],
+                  "to": "tmp0:4",
+                  "value": 27.0
+                },
+                {
+                  "read": [
+                    "z0:5",
+                    "tmp0:5"
+                  ],
+                  "to": "tmp0:5",
+                  "value": -27.0
+                }
+              ],
+              "time": [
+                12,
+                25
+              ]
+            },
+            {
+              "core": 1,
+              "tag": "beta",
+              "op": "scale",
+              "code": "Muls",
+              "note": "立方乘 β。",
+              "scalar": 0.044715,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "tmp0:0"
+                  ],
+                  "to": "tmp0:0",
+                  "value": 1.2073049545288086
+                },
+                {
+                  "read": [
+                    "tmp0:1"
+                  ],
+                  "to": "tmp0:1",
+                  "value": -0.044714998453855515
+                },
+                {
+                  "read": [
+                    "tmp0:2"
+                  ],
+                  "to": "tmp0:2",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "tmp0:3"
+                  ],
+                  "to": "tmp0:3",
+                  "value": 0.044714998453855515
+                },
+                {
+                  "read": [
+                    "tmp0:4"
+                  ],
+                  "to": "tmp0:4",
+                  "value": 1.2073049545288086
+                },
+                {
+                  "read": [
+                    "tmp0:5"
+                  ],
+                  "to": "tmp0:5",
+                  "value": -1.2073049545288086
+                }
+              ],
+              "time": [
+                25,
+                37
+              ]
+            },
+            {
+              "core": 1,
+              "tag": "sum",
+              "op": "+",
+              "code": "Add",
+              "note": "加回 z。",
+              "scalar": null,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "z0:0",
+                    "tmp0:0"
+                  ],
+                  "to": "tmp0:0",
+                  "value": 4.207304954528809
+                },
+                {
+                  "read": [
+                    "z0:1",
+                    "tmp0:1"
+                  ],
+                  "to": "tmp0:1",
+                  "value": -1.0447150468826294
+                },
+                {
+                  "read": [
+                    "z0:2",
+                    "tmp0:2"
+                  ],
+                  "to": "tmp0:2",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "z0:3",
+                    "tmp0:3"
+                  ],
+                  "to": "tmp0:3",
+                  "value": 1.0447150468826294
+                },
+                {
+                  "read": [
+                    "z0:4",
+                    "tmp0:4"
+                  ],
+                  "to": "tmp0:4",
+                  "value": 4.207304954528809
+                },
+                {
+                  "read": [
+                    "z0:5",
+                    "tmp0:5"
+                  ],
+                  "to": "tmp0:5",
+                  "value": -4.207304954528809
+                }
+              ],
+              "time": [
+                37,
+                50
+              ]
+            },
+            {
+              "core": 1,
+              "tag": "u",
+              "op": "scale",
+              "code": "Muls",
+              "note": "乘 α 得到指数 u。",
+              "scalar": -1.5957691,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "tmp0:0"
+                  ],
+                  "to": "tmp0:0",
+                  "value": -6.7138872146606445
+                },
+                {
+                  "read": [
+                    "tmp0:1"
+                  ],
+                  "to": "tmp0:1",
+                  "value": 1.6671239137649536
+                },
+                {
+                  "read": [
+                    "tmp0:2"
+                  ],
+                  "to": "tmp0:2",
+                  "value": -0.0
+                },
+                {
+                  "read": [
+                    "tmp0:3"
+                  ],
+                  "to": "tmp0:3",
+                  "value": -1.6671239137649536
+                },
+                {
+                  "read": [
+                    "tmp0:4"
+                  ],
+                  "to": "tmp0:4",
+                  "value": -6.7138872146606445
+                },
+                {
+                  "read": [
+                    "tmp0:5"
+                  ],
+                  "to": "tmp0:5",
+                  "value": 6.7138872146606445
+                }
+              ],
+              "time": [
+                50,
+                62
+              ]
+            },
+            {
+              "core": 1,
+              "tag": "exp",
+              "op": "exp",
+              "code": "Exp",
+              "note": "求自然指数。",
+              "scalar": null,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "tmp0:0"
+                  ],
+                  "to": "tmp0:0",
+                  "value": 0.001213936135172844
+                },
+                {
+                  "read": [
+                    "tmp0:1"
+                  ],
+                  "to": "tmp0:1",
+                  "value": 5.296911716461182
+                },
+                {
+                  "read": [
+                    "tmp0:2"
+                  ],
+                  "to": "tmp0:2",
+                  "value": 1.0
+                },
+                {
+                  "read": [
+                    "tmp0:3"
+                  ],
+                  "to": "tmp0:3",
+                  "value": 0.1887892633676529
+                },
+                {
+                  "read": [
+                    "tmp0:4"
+                  ],
+                  "to": "tmp0:4",
+                  "value": 0.001213936135172844
+                },
+                {
+                  "read": [
+                    "tmp0:5"
+                  ],
+                  "to": "tmp0:5",
+                  "value": 823.7666015625
+                }
+              ],
+              "time": [
+                62,
+                75
+              ]
+            },
+            {
+              "core": 1,
+              "tag": "den",
+              "op": "inc",
+              "code": "Adds",
+              "note": "加一得到分母。",
+              "scalar": 1.0,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "tmp0:0"
+                  ],
+                  "to": "tmp0:0",
+                  "value": 1.0012139081954956
+                },
+                {
+                  "read": [
+                    "tmp0:1"
+                  ],
+                  "to": "tmp0:1",
+                  "value": 6.296911716461182
+                },
+                {
+                  "read": [
+                    "tmp0:2"
+                  ],
+                  "to": "tmp0:2",
+                  "value": 2.0
+                },
+                {
+                  "read": [
+                    "tmp0:3"
+                  ],
+                  "to": "tmp0:3",
+                  "value": 1.1887892484664917
+                },
+                {
+                  "read": [
+                    "tmp0:4"
+                  ],
+                  "to": "tmp0:4",
+                  "value": 1.0012139081954956
+                },
+                {
+                  "read": [
+                    "tmp0:5"
+                  ],
+                  "to": "tmp0:5",
+                  "value": 824.7666015625
+                }
+              ],
+              "time": [
+                75,
+                87
+              ]
+            },
+            {
+              "core": 1,
+              "tag": "gelu",
+              "op": "÷",
+              "code": "Div",
+              "note": "用原始 z 除以分母。",
+              "scalar": null,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "z0:0",
+                    "tmp0:0"
+                  ],
+                  "to": "tmp0:0",
+                  "value": 2.9963626861572266
+                },
+                {
+                  "read": [
+                    "z0:1",
+                    "tmp0:1"
+                  ],
+                  "to": "tmp0:1",
+                  "value": -0.15880800783634186
+                },
+                {
+                  "read": [
+                    "z0:2",
+                    "tmp0:2"
+                  ],
+                  "to": "tmp0:2",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "z0:3",
+                    "tmp0:3"
+                  ],
+                  "to": "tmp0:3",
+                  "value": 0.8411920070648193
+                },
+                {
+                  "read": [
+                    "z0:4",
+                    "tmp0:4"
+                  ],
+                  "to": "tmp0:4",
+                  "value": 2.9963626861572266
+                },
+                {
+                  "read": [
+                    "z0:5",
+                    "tmp0:5"
+                  ],
+                  "to": "tmp0:5",
+                  "value": -0.003637392772361636
+                }
+              ],
+              "time": [
+                87,
+                100
+              ]
+            },
+            {
+              "core": 2,
+              "tag": "square",
+              "op": "×",
+              "code": "Mul",
+              "note": "先算平方。",
+              "scalar": null,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "z1:0",
+                    "z1:0"
+                  ],
+                  "to": "tmp1:0",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "z1:1",
+                    "z1:1"
+                  ],
+                  "to": "tmp1:1",
+                  "value": 1.0
+                },
+                {
+                  "read": [
+                    "z1:2",
+                    "z1:2"
+                  ],
+                  "to": "tmp1:2",
+                  "value": 4.0
+                }
+              ],
+              "time": [
+                0,
+                12
+              ]
+            },
+            {
+              "core": 2,
+              "tag": "cube",
+              "op": "×",
+              "code": "Mul",
+              "note": "再乘 z 得立方。",
+              "scalar": null,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "z1:0",
+                    "tmp1:0"
+                  ],
+                  "to": "tmp1:0",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "z1:1",
+                    "tmp1:1"
+                  ],
+                  "to": "tmp1:1",
+                  "value": -1.0
+                },
+                {
+                  "read": [
+                    "z1:2",
+                    "tmp1:2"
+                  ],
+                  "to": "tmp1:2",
+                  "value": -8.0
+                }
+              ],
+              "time": [
+                12,
+                25
+              ]
+            },
+            {
+              "core": 2,
+              "tag": "beta",
+              "op": "scale",
+              "code": "Muls",
+              "note": "立方乘 β。",
+              "scalar": 0.044715,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "tmp1:0"
+                  ],
+                  "to": "tmp1:0",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "tmp1:1"
+                  ],
+                  "to": "tmp1:1",
+                  "value": -0.044714998453855515
+                },
+                {
+                  "read": [
+                    "tmp1:2"
+                  ],
+                  "to": "tmp1:2",
+                  "value": -0.3577199876308441
+                }
+              ],
+              "time": [
+                25,
+                37
+              ]
+            },
+            {
+              "core": 2,
+              "tag": "sum",
+              "op": "+",
+              "code": "Add",
+              "note": "加回 z。",
+              "scalar": null,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "z1:0",
+                    "tmp1:0"
+                  ],
+                  "to": "tmp1:0",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "z1:1",
+                    "tmp1:1"
+                  ],
+                  "to": "tmp1:1",
+                  "value": -1.0447150468826294
+                },
+                {
+                  "read": [
+                    "z1:2",
+                    "tmp1:2"
+                  ],
+                  "to": "tmp1:2",
+                  "value": -2.357719898223877
+                }
+              ],
+              "time": [
+                37,
+                50
+              ]
+            },
+            {
+              "core": 2,
+              "tag": "u",
+              "op": "scale",
+              "code": "Muls",
+              "note": "乘 α 得到指数 u。",
+              "scalar": -1.5957691,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "tmp1:0"
+                  ],
+                  "to": "tmp1:0",
+                  "value": -0.0
+                },
+                {
+                  "read": [
+                    "tmp1:1"
+                  ],
+                  "to": "tmp1:1",
+                  "value": 1.6671239137649536
+                },
+                {
+                  "read": [
+                    "tmp1:2"
+                  ],
+                  "to": "tmp1:2",
+                  "value": 3.762376546859741
+                }
+              ],
+              "time": [
+                50,
+                62
+              ]
+            },
+            {
+              "core": 2,
+              "tag": "exp",
+              "op": "exp",
+              "code": "Exp",
+              "note": "求自然指数。",
+              "scalar": null,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "tmp1:0"
+                  ],
+                  "to": "tmp1:0",
+                  "value": 1.0
+                },
+                {
+                  "read": [
+                    "tmp1:1"
+                  ],
+                  "to": "tmp1:1",
+                  "value": 5.296911716461182
+                },
+                {
+                  "read": [
+                    "tmp1:2"
+                  ],
+                  "to": "tmp1:2",
+                  "value": 43.05061721801758
+                }
+              ],
+              "time": [
+                62,
+                75
+              ]
+            },
+            {
+              "core": 2,
+              "tag": "den",
+              "op": "inc",
+              "code": "Adds",
+              "note": "加一得到分母。",
+              "scalar": 1.0,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "tmp1:0"
+                  ],
+                  "to": "tmp1:0",
+                  "value": 2.0
+                },
+                {
+                  "read": [
+                    "tmp1:1"
+                  ],
+                  "to": "tmp1:1",
+                  "value": 6.296911716461182
+                },
+                {
+                  "read": [
+                    "tmp1:2"
+                  ],
+                  "to": "tmp1:2",
+                  "value": 44.05061721801758
+                }
+              ],
+              "time": [
+                75,
+                87
+              ]
+            },
+            {
+              "core": 2,
+              "tag": "gelu",
+              "op": "÷",
+              "code": "Div",
+              "note": "用原始 z 除以分母。",
+              "scalar": null,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "z1:0",
+                    "tmp1:0"
+                  ],
+                  "to": "tmp1:0",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "z1:1",
+                    "tmp1:1"
+                  ],
+                  "to": "tmp1:1",
+                  "value": -0.15880800783634186
+                },
+                {
+                  "read": [
+                    "z1:2",
+                    "tmp1:2"
+                  ],
+                  "to": "tmp1:2",
+                  "value": -0.04540231451392174
+                }
+              ],
+              "time": [
+                87,
+                100
+              ]
+            }
+          ]
+        },
+        {
+          "name": "转精度",
+          "code": "Cast · CAST_RINT",
+          "note": "将 FP32 就近舍入到 FP16，复用已消费的输入区。",
+          "ms": 1600,
+          "substage": "cast",
+          "events": [
+            {
+              "core": 1,
+              "tag": "cast",
+              "op": "cast",
+              "code": "Cast(CAST_RINT)",
+              "note": "就近舍入到 FP16。",
+              "scalar": null,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "tmp0:0"
+                  ],
+                  "to": "out0:0",
+                  "value": 2.99609375
+                },
+                {
+                  "read": [
+                    "tmp0:1"
+                  ],
+                  "to": "out0:1",
+                  "value": -0.1588134765625
+                },
+                {
+                  "read": [
+                    "tmp0:2"
+                  ],
+                  "to": "out0:2",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "tmp0:3"
+                  ],
+                  "to": "out0:3",
+                  "value": 0.84130859375
+                },
+                {
+                  "read": [
+                    "tmp0:4"
+                  ],
+                  "to": "out0:4",
+                  "value": 2.99609375
+                },
+                {
+                  "read": [
+                    "tmp0:5"
+                  ],
+                  "to": "out0:5",
+                  "value": -0.0036373138427734375
+                }
+              ]
+            },
+            {
+              "core": 2,
+              "tag": "cast",
+              "op": "cast",
+              "code": "Cast(CAST_RINT)",
+              "note": "就近舍入到 FP16。",
+              "scalar": null,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "tmp1:0"
+                  ],
+                  "to": "out1:0",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "tmp1:1"
+                  ],
+                  "to": "out1:1",
+                  "value": -0.1588134765625
+                },
+                {
+                  "read": [
+                    "tmp1:2"
+                  ],
+                  "to": "out1:2",
+                  "value": -0.04541015625
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "写回 Y",
+          "code": "DataCopyPad · MTE3 → GM",
+          "note": "每个输出只写一次。两路 MTE3 完成后，AIC 等齐返回信号再复用 UB。",
+          "ms": 3000,
+          "substage": "write",
+          "events": [
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "time": [
+                0,
+                75
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "out0:0"
+                  ],
+                  "to": "Y:0"
+                },
+                {
+                  "read": [
+                    "out0:1"
+                  ],
+                  "to": "Y:1"
+                },
+                {
+                  "read": [
+                    "out0:2"
+                  ],
+                  "to": "Y:2"
+                },
+                {
+                  "read": [
+                    "out0:3"
+                  ],
+                  "to": "Y:3"
+                },
+                {
+                  "read": [
+                    "out0:4"
+                  ],
+                  "to": "Y:4"
+                },
+                {
+                  "read": [
+                    "out0:5"
+                  ],
+                  "to": "Y:5"
+                }
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "time": [
+                0,
+                75
+              ],
+              "rows": [
+                {
+                  "read": [
+                    "out1:0"
+                  ],
+                  "to": "Y:6"
+                },
+                {
+                  "read": [
+                    "out1:1"
+                  ],
+                  "to": "Y:7"
+                },
+                {
+                  "read": [
+                    "out1:2"
+                  ],
+                  "to": "Y:8"
+                }
+              ]
+            }
+          ],
+          "barrier": "CrossCoreSetFlag(PIPE_MTE3) → CrossCoreWaitFlag(PIPE_FIX)"
+        }
+      ],
+      "cores": [
+        {
+          "kind": "aic",
+          "number": 0,
+          "note": "Mmad · FP32 累加 + 列偏置",
+          "banks": [
+            {
+              "id": "A1",
+              "space": "l1",
+              "dtype": "FP16",
+              "color": "cyan",
+              "size": 9,
+              "shape": [
+                3,
+                3
+              ],
+              "indices": [
+                "0,0",
+                "0,1",
+                "0,2",
+                "1,0",
+                "1,1",
+                "1,2",
+                "2,0",
+                "2,1",
+                "2,2"
+              ]
+            },
+            {
+              "id": "A2",
+              "space": "l0a",
+              "dtype": "FP16",
+              "color": "cyan",
+              "size": 9,
+              "shape": [
+                3,
+                3
+              ],
+              "indices": [
+                "0,0",
+                "0,1",
+                "0,2",
+                "1,0",
+                "1,1",
+                "1,2",
+                "2,0",
+                "2,1",
+                "2,2"
+              ]
+            },
+            {
+              "id": "B1",
+              "space": "l1",
+              "dtype": "FP16",
+              "color": "violet",
+              "size": 9,
+              "shape": [
+                3,
+                3
+              ],
+              "indices": [
+                "0,0",
+                "0,1",
+                "0,2",
+                "1,0",
+                "1,1",
+                "1,2",
+                "2,0",
+                "2,1",
+                "2,2"
+              ]
+            },
+            {
+              "id": "B2",
+              "space": "l0b",
+              "dtype": "FP16",
+              "color": "violet",
+              "size": 9,
+              "shape": [
+                3,
+                3
+              ],
+              "indices": [
+                "0,0",
+                "0,1",
+                "0,2",
+                "1,0",
+                "1,1",
+                "1,2",
+                "2,0",
+                "2,1",
+                "2,2"
+              ]
+            },
+            {
+              "id": "bias1",
+              "space": "l1",
+              "dtype": "FP32",
+              "color": "rose",
+              "size": 3,
+              "shape": [
+                1,
+                3
+              ],
+              "indices": [
+                "0,0",
+                "0,1",
+                "0,2"
+              ]
+            },
+            {
+              "id": "BT",
+              "space": "bt",
+              "dtype": "FP32",
+              "color": "rose",
+              "size": 3,
+              "shape": [
+                1,
+                3
+              ],
+              "indices": [
+                "0,0",
+                "0,1",
+                "0,2"
+              ]
+            },
+            {
+              "id": "Z",
+              "space": "l0c",
+              "dtype": "FP32",
+              "color": "mint",
+              "size": 9,
+              "shape": [
+                3,
+                3
+              ],
+              "indices": [
+                "0,0",
+                "0,1",
+                "0,2",
+                "1,0",
+                "1,1",
+                "1,2",
+                "2,0",
+                "2,1",
+                "2,2"
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "aiv",
+          "number": 0,
+          "parallel": true,
+          "banks": [
+            {
+              "id": "z0",
+              "space": "ub",
+              "dtype": "FP32",
+              "color": "mint",
+              "size": 6,
+              "shape": [
+                2,
+                3
+              ],
+              "indices": [
+                "0,0",
+                "0,1",
+                "0,2",
+                "1,0",
+                "1,1",
+                "1,2"
+              ],
+              "caption": "直通 Z"
+            },
+            {
+              "id": "tmp0",
+              "space": "ub",
+              "dtype": "FP32",
+              "color": "violet",
+              "size": 6,
+              "shape": [
+                2,
+                3
+              ],
+              "indices": [
+                "0,0",
+                "0,1",
+                "0,2",
+                "1,0",
+                "1,1",
+                "1,2"
+              ],
+              "caption": "激活暂存"
+            },
+            {
+              "id": "out0",
+              "space": "ub",
+              "dtype": "FP16",
+              "color": "gold",
+              "size": 6,
+              "shape": [
+                2,
+                3
+              ],
+              "indices": [
+                "0,0",
+                "0,1",
+                "0,2",
+                "1,0",
+                "1,1",
+                "1,2"
+              ],
+              "caption": "复用 Z 区"
+            }
+          ],
+          "note": "第 0–1 行 · GELU_TANH · 1 份暂存"
+        },
+        {
+          "kind": "aiv",
+          "number": 1,
+          "parallel": true,
+          "banks": [
+            {
+              "id": "z1",
+              "space": "ub",
+              "dtype": "FP32",
+              "color": "mint",
+              "size": 3,
+              "shape": [
+                1,
+                3
+              ],
+              "indices": [
+                "2,0",
+                "2,1",
+                "2,2"
+              ],
+              "caption": "直通 Z"
+            },
+            {
+              "id": "tmp1",
+              "space": "ub",
+              "dtype": "FP32",
+              "color": "violet",
+              "size": 3,
+              "shape": [
+                1,
+                3
+              ],
+              "indices": [
+                "2,0",
+                "2,1",
+                "2,2"
+              ],
+              "caption": "激活暂存"
+            },
+            {
+              "id": "out1",
+              "space": "ub",
+              "dtype": "FP16",
+              "color": "gold",
+              "size": 3,
+              "shape": [
+                1,
+                3
+              ],
+              "indices": [
+                "2,0",
+                "2,1",
+                "2,2"
+              ],
+              "caption": "复用 Z 区"
+            }
+          ],
+          "note": "第 2 行 · GELU_TANH · 1 份暂存"
+        }
+      ],
+      "meta": "3×3 · FP16 → FP32 → FP16",
+      "expression": "Y[i,j] = FP16(GELU_TANH((A @ B)[i,j] + bias[j]))",
+      "math": {
+        "activation": "GELU_TANH",
+        "stageNum": 1,
+        "alpha": -1.5957691,
+        "beta": 0.044715
+      },
+      "hint": "点 Y[0,1]，切换两种 GELU 观察舍入差异。两路均由 FixPipe 直达 UB。",
+      "dispatch": {
+        "policy": "arch35",
+        "selected": "GELU_TANH",
+        "facts": {
+          "fused": "GELU_TANH"
+        },
+        "inputs": [
+          [
+            "矩阵",
+            "3×3 · FP16"
+          ],
+          [
+            "bias",
+            "1×3 · FP32"
+          ],
+          [
+            "激活",
+            "GELU_TANH"
+          ]
+        ],
+        "resources": [
+          [
+            "架构",
+            "3510"
+          ],
+          [
+            "AIC",
+            1
+          ],
+          [
+            "AIV",
+            2
+          ]
+        ],
+        "resourceNote": "1 个 AIC 配 2 个 AIV，各有 248 KiB UB。",
+        "emit": {
+          "blocks": 1,
+          "fields": [
+            [
+              "stageNum",
+              1
+            ],
+            [
+              "Workspace",
+              "0 B"
+            ]
+          ]
+        },
+        "note": "Ascend 950 · CMCT · L0C → FixPipe → UB 片上直通"
+      },
+      "sources": [
+        "arch35/fused_mat_mul_gelu_basic_cmct.h · GeluFusionOpSelector",
+        "kernel_matmul_mix_without_que.h · RunMmad / ProcessAivEpilogue",
+        "block_mmad_pingpong_without_que.h · DoubleCopyOutDualSplitM",
+        "block_epilogue_elementwise.h · DoFusionAndCast / GetWorkspaceSize",
+        "fusion_gelu.h · FusionGelu"
+      ]
+    }
+  ]
+}

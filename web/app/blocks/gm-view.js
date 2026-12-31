@@ -137,7 +137,8 @@ function bindBank(canvas,t,plan) {
       const unit=plan.loop.progressUnit
       const progress=`已完成 ${integer(done)} / ${integer(grid.axis.n)} ${unit}`
       if (t.compact) {
-        caption=writing?'写回中 · '+integer(writing)+' '+unit:progress
+        caption=plan.directToUb && writing?'MTE3 分行写回 · '+integer(writing)+' '+unit:
+          writing?'写回中 · '+integer(writing)+' '+unit:progress
         return line()
       }
       textFit(mini,progress,153,8.1)

@@ -177,7 +177,7 @@ export function createBlockView(timeline,context,handlers,switching=false) {
     const key=[round,tile,lane.ordinal,lane.final,!!pinned].join('/')
     if (locationKey!==key) {
       locationKey=key
-      let out=anchor.round===round && (plan.segmented || anchor.tile===tile)?anchor.out:undefined
+      let out=anchor.round===round && (plan.segmented || plan.directToUb || anchor.tile===tile)?anchor.out:undefined
       if (lane.ordinal!=null) out=lane.item.ranges.targetRow.start+anchor.out%plan.p.c
       if (lane.item?.ranges.final) {
         const {start,end}=lane.item.ranges.final

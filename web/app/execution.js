@@ -108,10 +108,10 @@ export function snapshot(cell, time = Infinity) {
 
 // First resolve all reads and validate overlapping writes at the recorded
 // instruction boundaries. A later overwrite cannot change an earlier read.
-function apply(event, row, resolve) {
+function apply(event, row, resolve, target = resolve) {
   const inputs = list(row.read || [], 8, 0).map(resolve)
   const key = row.key ? resolve(row.key) : null
-  const dest = row.to ? resolve(row.to) : null
+  const dest = row.to ? target(row.to) : null
   const get = cell => {
     const version = snapshot(cell, event.begin)
     check(version, `${cell.bank.key}:${cell.i} 尚未写入`)
@@ -155,7 +155,7 @@ function playbackEvents(batches) {
     const gap=(end-begin)/(count+3)
     for (const [index,u] of updates.entries()) {
       const event={
-        ...instruction, id:events.length, batch, index,
+        ...instruction, receiver:u.receiver, id:events.length, batch, index,
         begin:begin+gap*index, end:index===count-1 ? end : begin+gap*(index+4),
         rows:[rows[index]], updates:[u],
       }
@@ -217,7 +217,7 @@ export function compile(record, runIndex = record.default ?? 0, sample = record.
     const begin = elapsed
     elapsed += s.ms
     const step = { index, begin, finish: elapsed, duration: s.ms, name: word(s.name, 14),
-      code: word(s.code, 82), description: word(s.note, 110), barrier: s.barrier ? word(s.barrier, 32) : '' }
+      code: word(s.code, 82), description: word(s.note, 110), barrier: s.barrier ? word(s.barrier, 72) : '' }
     if (simt || s.phase!=null) step.phase=word(s.phase,24)
     if (s.host===true) step.host=true
     if (s.substage!=null) step.substage=word(s.substage,24)
@@ -258,7 +258,26 @@ export function compile(record, runIndex = record.default ?? 0, sample = record.
       active.add(bank.space)
       return bank.cells[+index]
     }
-    event.updates = event.rows.map(row => apply(event, row, resolve))
+    // Cross-core destinations are resolved only within a physical CV group.
+    // Each playback event owns one update, even for a dual-destination FixPipe.
+    const direct=event.core.kind==='aic' && event.via.includes('fix') &&
+      !event.via.some(k=>['gm','l2','mte2'].includes(k))
+    event.updates = event.rows.map(row => {
+      if (!direct) return apply(event,row,resolve)
+      const [key,index,rest]=word(row.to,32).split(':')
+      const paired=cores.filter(c=>c.kind==='aiv' &&
+        (run.mix==='1:2' || run.mix==='1:1' && c.number===event.core.number) &&
+        (row.targetCore==null || row.targetCore===c.id) &&
+        c.banks.some(b=>b.key===key && b.space==='ub'))
+      if (!paired.length && row.targetCore==null) return apply(event,row,resolve)
+      check(paired.length===1 && rest==null && /^\d+$/.test(index),'直通目标需要唯一的配对 AIV')
+      const receiver=paired[0],dest=receiver.banks.find(b=>b.key===key).cells[+index]
+      check(dest && row.read?.length===1 && resolve(row.read[0]).bank.space==='l0c','直通需要 L0C → UB')
+      active.add('ub')
+      const update=apply(event,row,resolve,()=>dest)
+      update.receiver=receiver
+      return update
+    })
   }
   const events=playbackEvents(batches)
   const targets = global.filter(b => b.output).flatMap(b => b.cells)

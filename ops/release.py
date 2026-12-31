@@ -56,6 +56,7 @@ required = (
     "app/blocks/legend.js", "styles/legend.css",
     "app/math-panel.js", "app/math-tether.js", "styles/math-panel.css",
     "app/math-primitives.js", "app/math-templates.js", "app/math-segment.js",
+    "app/math-fused-matmul.js", "data/fused-matmul-a5.json", "data/fused-matmul-a5.blocks.json",
     "app/math-scatter.js", "app/math-quant.js", "data/fused-quant-matmul.json",
     "app/blocks/loop.js", "app/blocks/ub-art.js",
     "app/blocks/ub-view.js", "app/blocks/operands.js", "styles/loop.css",
@@ -141,17 +142,20 @@ def validate_matmul(blocks, roles, record, path):
         return isinstance(x, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,23}", x)
 
     spec = blocks.get("matmul", {})
-    require(spec.get("mix") in ("1:1", "1:0"), "mix")
-    cv = spec["mix"] == "1:1"
+    require(spec.get("mix") in ("1:1", "1:0", "1:2"), "mix")
+    cv = spec["mix"] != "1:0"
+    direct = spec.get("directToUb", False)
+    require(type(direct) is bool and (not direct or cv), "direct transfer")
+    relay = cv and not direct
     for key in ("l1", "l0a", "l0b", "l0c", "ub", "baseM", "baseN", "baseK", "accBytes"):
         require(positive(spec.get(key)), key)
     count = spec.get("workspaceBuffers")
-    require(type(count) is int and (1 <= count <= 8 if cv else count == 0), "workspace buffers")
+    require(type(count) is int and (1 <= count <= 8 if relay else count == 0), "workspace buffers")
     axes = {p[0]: p[4] for p in blocks["ports"]}
     inputs = {k for k in roles if roles[k] == "input"}
     ws = {k for k in roles if roles[k] == "workspace"}
     outputs = {k for k in roles if roles[k] == "output"}
-    require(len(outputs) == 1 and len(ws) == int(cv), "output/workspace count")
+    require(len(outputs) == 1 and len(ws) == int(relay), "output/workspace count")
     factors = []
     for dims in (["m", "k"], ["k", "n"]):
         matches = [k for k in inputs if axes[k] == dims]
@@ -183,6 +187,7 @@ def validate_matmul(blocks, roles, record, path):
         require(version.get("name") and rules and isinstance(version.get("facts", {}), dict), "Host policy")
         routes.update(rule["id"] for rule in rules)
     require(routes == set(strategies), "strategy coverage")
+    projected = set()
     for route, rule in strategies.items():
         card = rule.get("card", {})
         require(card.get("label") and positive(card.get("order")) and rule.get("summary") and
@@ -191,17 +196,40 @@ def validate_matmul(blocks, roles, record, path):
         require(run and {b["id"] for b in run.get("tensors", record.get("tensors", []))} == set(roles),
                 "matching element template")
         banks = {b["id"] for core in run["cores"] for b in core["banks"]}
-        require(set(projection["banks"]) == banks, "projection bank references")
+        projected.update(banks)
+        require(banks <= set(projection["banks"]), "projection bank references")
+        if direct:
+            require(run.get("mix") == spec["mix"] and positive(rule.get("stageNum")), "direct UB stages")
+            require(sum(c["kind"] == "aiv" for c in run["cores"]) == int(spec["mix"][-1]), "AIV count")
+            destinations = set()
+            for step in run["steps"]:
+                for event in step["events"]:
+                    core = run["cores"][event["core"]]
+                    via = event["via"]
+                    if "fix" not in via:
+                        continue
+                    require(core["kind"] == "aic" and not {"gm", "l2", "mte2"}.intersection(via), "direct path")
+                    for row in event["rows"]:
+                        target = row.get("targetCore")
+                        require(type(target) is int and 0 <= target < len(run["cores"]), "receiver")
+                        receiver = run["cores"][target]
+                        require(receiver["kind"] == "aiv" and any(b["id"] == row["to"].split(":")[0]
+                                and b.get("space", "ub") == "ub" for b in receiver["banks"]), "UB destination")
+                        require(len(row["read"]) == 1 and any(b["id"] == row["read"][0].split(":")[0]
+                                and b.get("space") == "l0c" for b in core["banks"]), "L0C source")
+                        destinations.add(target)
+            require(len(destinations) == int(spec["mix"][-1]), "receiver coverage")
         require({b["id"] for b in run.get("tensors", record.get("tensors", [])) if b.get("output")} == outputs,
                 "element output")
         buffers = rule.get("buffers", spec.get("buffers", []))
-        require(isinstance(buffers, list) and (buffers or not cv), "UB layout")
+        require(isinstance(buffers, list) and (buffers or not cv or direct), "UB layout")
         keys = set()
         for key, axis, size, copies in buffers:
             require(key and key not in keys and axis in ("m", "n", "mn", "fixed") and
                     (size == "value" or positive(size)) and positive(copies), "UB buffer")
             keys.add(key)
         require(set(rule.get("scratch", [])) <= keys, "scratch reuse")
+        direct_ops = []
         program = rule.get("program", spec.get("program", {}))
         stages = program.get("stages")
         require(isinstance(stages, list) and stages and all(isinstance(s, str) and s for s in stages), "stages")
@@ -211,7 +239,7 @@ def validate_matmul(blocks, roles, record, path):
             vector = section in ("ubLoop", "leave")
             require(isinstance(body, list) and (cv or not vector or not body), section)
             for i, op in enumerate(body):
-                actions = op.keys() & {"load", "compute", "write", "sync"}
+                actions = op.keys() & {"load", "compute", "write", "sync", "direct"}
                 require(len(actions) == 1 and op.get("label") and op.get("engine"), "instruction")
                 stage = op.get("stage")
                 require(type(stage) is int and 0 <= stage < len(stages) and positive(op.get("ms", 1)), "stage")
@@ -223,7 +251,12 @@ def validate_matmul(blocks, roles, record, path):
                             "formula token")
                 if section == "kLoop":
                     engines.append(op["engine"])
-                if "sync" in op:
+                if "direct" in op:
+                    require(direct and section == "handoff" and op["engine"] == "FixPipe"
+                            and units.get(op["direct"]) == "AIV" and len(op.get("use", [])) == 1
+                            and units.get(op["use"][0]) == "AIC", "direct handoff")
+                    direct_ops.append(op)
+                elif "sync" in op:
                     require(op["engine"] == "CrossCoreSync", "sync engine")
                     syncs.append((section, op["sync"]))
                 else:
@@ -249,8 +282,14 @@ def validate_matmul(blocks, roles, record, path):
         require(seen == set(range(len(stages))) and loaded == inputs | ws, "incomplete program")
         require("MTE1" in engines and "CUBE" in engines and engines.index("MTE1") < engines.index("CUBE"),
                 "Cube pipeline")
-        expected = ([("handoff", next(iter(ws)), "FixPipe"), ("ubLoop", next(iter(outputs)), "MTE3")]
-                    if cv else [("handoff", next(iter(outputs)), "FixPipe")])
+        require(len(direct_ops) == int(direct), "direct instruction count")
+        if direct:
+            require(direct_ops[0]["use"][0] in {op["compute"] for op in program["kLoop"] if op["engine"] == "CUBE"}
+                    and any(direct_ops[0]["direct"] in op.get("use", []) for op in program["ubLoop"]),
+                    "direct operand order")
+        expected = [("ubLoop", next(iter(outputs)), "MTE3")] if cv else [("handoff", next(iter(outputs)), "FixPipe")]
+        if relay:
+            expected.insert(0, ("handoff", next(iter(ws)), "FixPipe"))
         require(writes == expected and syncs == ([("handoff", "C→V"), ("leave", "V→C")] if cv else []),
                 "write/sync order")
         if cv:
@@ -258,6 +297,7 @@ def validate_matmul(blocks, roles, record, path):
             require(program["handoff"][-1].get("sync") == "C→V" and program["leave"][-1].get("sync") == "V→C",
                     "slot release")
 
+    require(projected == set(projection["banks"]), "unused projection bank")
     defaults = blocks["defaults"]
     require(isinstance(blocks["presets"], list), "presets")
     for index, preset in enumerate([{}, *blocks["presets"]]):
@@ -288,9 +328,15 @@ def validate_matmul(blocks, roles, record, path):
         def width(v):
             return types[p["type"]] if v == "value" else v
         a, b = m*k*width(widths[factors[0]]), k*n*width(widths[factors[1]])
-        require(a <= spec["l0a"]*1024 and b <= spec["l0b"]*1024 and a+b <= spec["l1"]*1024
+        bias = next((n*width(widths[k]) for k in inputs if axes[k] == ["n"]), 0) if direct else 0
+        require(a <= spec["l0a"]*1024 and b <= spec["l0b"]*1024 and a+b+(bias+31)//32*32 <= spec["l1"]*1024
                 and m*n*spec["accBytes"] <= spec["l0c"]*1024, "Cube capacity")
         stride = (n+15)//16*16
+        if direct:
+            ratio = int(spec["mix"][-1])
+            remaining = p["ub"]*1024 - ((m+ratio-1)//ratio)*stride*spec["accBytes"]
+            require(remaining > stride*spec["accBytes"] and
+                    remaining >= strategies[selected]["stageNum"]*stride*spec["accBytes"], "direct UB capacity")
         dims = {"mn": stride, "n": stride, "m": 8, "fixed": 1}
         buffers = strategies[selected].get("buffers", spec.get("buffers", []))
         require(sum((dims[d]*width(size)+31)//32*32*copies for _, d, size, copies in buffers)

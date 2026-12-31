@@ -44,10 +44,10 @@ function budget(root,plan,host) {
       show(node('key'),false)
       fit(node('budget'),before?'等待选路':bytes(used)+' / '+bytes(p.usable),224)
       fit(node('usage'),'激活 '+bytes(r.scratchBytes),164)
-      fit(node('demand'),'ubCalcM = '+r.ubCalcM,150)
+      fit(node('demand'),plan.directToUb?'每批 ≤ '+r.ubCalcM+' 行':'ubCalcM = '+r.ubCalcM,150)
       fit(node('proposed'),'L1 '+bytes(r.cube.l1)+' · L0C '+bytes(r.cube.l0c),326)
-      fit(node('fit'),plan.cv?'GM Ping/Pong · '+bytes(r.workspace):'直接回写',326)
-      fit(node('result'),r.scratchNote??plan.loop.origin,326)
+      fit(node('fit'),plan.directToUb?'FixPipe → UB · GM Workspace = 0 B':plan.cv?'GM Ping/Pong · '+bytes(r.workspace):'直接回写',326)
+      fit(node('result'),plan.directToUb?'stageNum '+r.stageNum+' · stageSize '+r.stageSize+' 项':r.scratchNote??plan.loop.origin,326)
       return
     }
     const probe=r.sizing.probes[c?.probe]
@@ -365,7 +365,7 @@ export function bindTiling(canvas,scene,plan,timeline,handlers) {
       const before=now<=sections.tiles.begin
       relation.update(!before && !finalTask,k)
       const note=before?'等待核内切分':plan.matmul?
-        (lane.block.vector?'UB 行':'K')+interval(lane.block.sub):finalTask?'合并后按输出块收尾':
+        (lane.block.vector?'UB 行'+lane.block.stripes.map(interval).join(' + '):'K'+interval(lane.block.sub)):finalTask?'合并后按输出块收尾':
         relation.nested?`只在 ${partitionId(task.index)} 内切块`:'每个分区都要遍历这些块'
       inner.update({started:!before,cut:['tiles','finalTiles'].includes(phase)?c:null,
         current:c?-1:j,note,issued:Infinity})

@@ -270,6 +270,16 @@ export function explorer({install,clock,snapshot,restoreProjection,pause,chooseS
         const {point}=s.context.selection
         const next=prepare(doc,s.model,config,point)
         const panels=clock()
+        if (sourcePlan.directToUb && !panels.overview) {
+          // Changing the scratch budget can move this row to a different UB cut.
+          const task=next.plan.task(point.core,point.round)
+          const row=Math.floor(point.out/next.plan.p.n)-task.m.start
+          const tile=point.tile<next.plan.r.depth?point.tile:
+            next.plan.r.depth+Math.floor(row%task.half/task.limit)
+          next.selection=inspect(next.plan,{...point,tile})
+          render({...s,config,context:next},{position:true,panels,sync:{...snapshot(point),changed:true}})
+          return
+        }
         const sameSchedule=context.plan.r.ubCalcM===next.plan.r.ubCalcM &&
           !context.plan.r.program && !next.plan.r.program
         render({...s,config,context:next},{position:true,panels,

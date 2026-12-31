@@ -112,7 +112,8 @@ function elementSpans(t,lane,core) {
       // Keep an explicit wait inside the gap for cross-core synchronization.
       const last=spans.at(-1)
       if (['qk','pv','softmax'].includes(last.substage)) last.end=step.finish
-      else spans.push({stage:'sync',substage:last.substage==='fix'?'fix':'barrier',
+      else spans.push({stage:'sync',substage:last.events.some(({event})=>event.receiver)?'handoff':
+        last.substage==='fix'?'fix':'barrier',
         step,begin:end,end:step.finish,wait:true})
     }
   }
