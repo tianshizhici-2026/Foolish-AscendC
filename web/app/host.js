@@ -18,8 +18,9 @@ function box(id,x,w,cy,name,symbol,rows,badge='') {
     icon(x+12,top+11,glyph[symbol]) + label(x+45,top+30,name,'host-title') +
     path(`M${x+12} ${top+43}h${w-24}`,'hairline')
   if (badge) {
-    body+=rect(x+w-76,top+10,64,25,'key-body',6)+
-      fitted(x+w-44,top+28,badge,'key-value',59,15,'middle')
+    const size=Math.max(64,Math.min(w-182,Math.ceil(widths(badge)*15)+14))
+    body+=rect(x+w-12-size,top+10,size,25,'key-body',6)+
+      fitted(x+w-12-size/2,top+28,badge,'key-value',size-5,15,'middle')
   }
   rows.forEach(([key,value],i)=>{
     const y=top+67+29*i, left=Math.min((w-24)*.47,Math.max(35,widths(key)*15+5))
@@ -40,7 +41,7 @@ function decision(item,i,y,brief=false) {
   const shape=path(`M470 ${y-16}l16 16-16 16-16-16Z`,'fork')
   if (!item) return `<g class="candidate vacant">${shape}${rect(505,y-20,400,40,'option-body',9)}</g>`
   const failed=item.checks.find(c=>c.pass===false)
-  const summary=failed && !brief ? failed.short : item.id==='atomic'?'原子合并':item.method
+  const summary=failed && !brief ? failed.short : item.summary || (item.id==='atomic'?'原子合并':item.method)
   const enabled=!brief && item.example>=0
   const hint=[item.name,item.method,states[item.state],...item.checks.map(check=>
     check.pass===false ? `${check.display}（${check.expected}）` : check.display),
@@ -111,7 +112,7 @@ export function proofContent(d, choice, command) {
   if (choice==='resources') return note(d.resourceNote || '硬件资源  ·  '+d.resources.map(pair=>pair.join('  ')).join('      '))
   const item=d.choices[choice]
   if (item.state==='skip') return note(`${d.choices[d.selected].name} 已命中，未继续判断 ${item.name}。${item.example>=0?'点击此分支可切换到对应的输入样例。':''}`)
-  if (!item.checks.length) return note(item.source ? item.method : d.note)
+  if (!item.checks.length) return note(d.source || !item.source ? d.note : item.method)
   const cursor=command?.choice===choice ? command.test : undefined
   const start=Math.max(0,(cursor??0)-2)
   const checks=item.checks.slice(start,start+3)
@@ -128,6 +129,7 @@ export function proofContent(d, choice, command) {
       fitted(x+31,6,content,'proof-value',382,16)+'</g>'
   }
   if (checks.length===1) art+=fitted(424,6,d.note,'proof-note',855,16)
+  if (checks.length===2 && d.source) art+=fitted(720,6,d.source,'proof-note',570,16)
   if (item.checks.length>3) art+=label(1298,6,'…','proof-note','end')
   return art
 }

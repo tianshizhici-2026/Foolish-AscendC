@@ -1,8 +1,10 @@
+import {simtElementView} from './simt-element.js'
 import { blockSummary, exampleSummary } from './blocks/format.js'
 import { byId, setText, bindPlan, playbackControls } from './controls.js'
 import { diagram } from './diagram.js'
 import { bindHost } from './host.js'
 import { operationState } from './operations.js'
+import { bindMath } from './math-panel.js'
 import { bindOperations } from './operation-ui.js'
 import { activePanel } from './layout.js'
 import { clamp, displayed, snapshot } from './execution.js'
@@ -20,8 +22,8 @@ function cellMark(tile,rev,frame,busy,arrived) {
   return tile.baseMark
 }
 const describeCell = (cell,rev) => {
-  const location = cell.bank.owner==null ? `GM · 元素偏移 ${cell.offset}` : `AIV ${cell.bank.coreNumber} · ${cell.bank.space.toUpperCase()}`
-  const full=cell.bank.decimals!=null && rev && String(rev.value)!==displayed(rev)?'FP32 '+rev.value:''
+  const location = cell.bank.owner==null ? `GM · 元素偏移 ${cell.offset}` : `${cell.bank.coreLabel} · ${cell.bank.space.toUpperCase()}`
+  const full=cell.bank.decimals!=null && rev && String(rev.value)!==displayed(rev)?(cell.bank.dtype??'FP32')+' '+rev.value:''
   return [location,rev?.event ? describe(rev) : `${address(cell)} = ${displayed(rev)}`,full].filter(Boolean).join('   ')
 }
 
@@ -47,10 +49,11 @@ function bindings(canvas, plan, scene) {
     const text = el.querySelector('.number')
     const rim=el.querySelector('.cell-rim')
     const maxWidth = Number(el.querySelector('rect').getAttribute('width'))-2
+    const digitWidth=scene.gm.matrix ? parseFloat(text.style.fontSize)*.64 : 11.5
     const history = channel?.history.get(cell)
     const overviewRev=history?.findLast(r=>r.store &&
       r.source===snapshot(r.source.cell,scene.overviewAt.get(r.source.cell)))
-    return {cell, el, channel, start, stop, early, title, text, rim, maxWidth, history,overviewRev,ub,panel,last:false}
+    return {cell, el, channel, start, stop, early, title, text, rim, maxWidth, digitWidth, history,overviewRev,ub,panel,last:false}
   })
   const refs = all(canvas,'[data-ref]').map(el=>({el,id:el.dataset.ref}))
   const edges = all(canvas,'[data-relation]').map(el=>({el,edge:scene.edges[el.dataset.relation]}))
@@ -92,7 +95,7 @@ function bindings(canvas, plan, scene) {
     for (const {el,refs} of wires) toggle(el,'related',refs.some(a=>trace.revisions.has(a.update)))
     setText(focus,address(trace.cell))
     const projected=trace.cell.index!==trace.cell.coordinate
-    setText(offset,trace.cell.bank.owner==null ? `${projected?'偏移':'GM 元素偏移'} ${trace.cell.offset}` : `AIV ${trace.cell.bank.coreNumber}`)
+    setText(offset,trace.cell.bank.owner==null ? `${projected?'偏移':'GM 元素偏移'} ${trace.cell.offset}` : `${trace.cell.bank.coreLabel}`)
     if (focus.textContent.length>16) {
       focus.setAttribute('textLength','147')
       focus.setAttribute('lengthAdjust','spacingAndGlyphs')
@@ -114,8 +117,10 @@ function bindings(canvas, plan, scene) {
     if (rendezvous) {
       const sync = !overview && frame.step.barrier &&
         !plan.events.some(e=>e.step===frame.step && e.end>time)
-      toggle(rendezvous,'off',!sync)
-      if (sync) for (const tag of all(rendezvous,'.sync-name')) setText(tag,frame.step.barrier)
+      const cv=rendezvous.classList.contains('cv-sync')
+      toggle(rendezvous,'off',!sync && !cv)
+      toggle(rendezvous,'sync-active',sync)
+      for (const tag of all(rendezvous,'.sync-name')) setText(tag,sync?frame.step.barrier:'CrossCoreSync · 核间同步')
     }
     const live = new Set(moving)
     const busy = new Set(moving.flatMap(e=>e.updates.flatMap(u=>[...u.inputs,...u.controls,u.key,u.dest])))
@@ -157,7 +162,7 @@ function bindings(canvas, plan, scene) {
       const value = rev ? displayed(rev) : ''
       setText(text,value)
       const placeholder=rev?.value===lowest && cell.bank.decimals!=null
-      if (placeholder || value.length*11.5>t.maxWidth) {
+      if (placeholder || value.length*t.digitWidth>t.maxWidth) {
         text.setAttribute('textLength',t.maxWidth)
         text.setAttribute('lengthAdjust','spacingAndGlyphs')
       } else text.removeAttribute('textLength')
@@ -165,7 +170,7 @@ function bindings(canvas, plan, scene) {
       const loc = t.ub ? `格 ${String(el.dataset.slot).padStart(2,'0')} · ` : ''
       const hint=history ? `L2 · ${address(cell)}  ${value}` : phase+loc+describeCell(cell,rev)
       const source=sourceAddress(cell)
-      const note=placeholder?(cell.bank.key==='logsumexp'?emptyGroup:'最大打分的初值（源码 kLowest）'):''
+      const note=placeholder?(cell.bank.key==='logsumexp'?emptyGroup:'最高分的初值（源码 kLowest）'):''
       setText(title,[hint,source!==address(cell)?source:'',note].filter(Boolean).join('\n'))
     }
     for (const {core,text} of meters) {
@@ -195,7 +200,7 @@ function bindings(canvas, plan, scene) {
     for (const {el,node,owner} of units) {
       toggle(el,'current',command?.node===node || moving.some(e=>
         (owner==null || +owner===e.core.id) && e.via.includes(node)))
-      toggle(el,'receiving',command?.to===node || moving.some(e=>
+      toggle(el,'receiving',command?.to===node || (plan.mix && command?.to==='aic' && node==='aiv') || moving.some(e=>
         (owner==null || +owner===e.core.id) && e.via.at(-1)===node))
     }
     const rev = snapshot(trace.cell,time)
@@ -226,17 +231,18 @@ function bindings(canvas, plan, scene) {
   return {lookup,select,update,light,tiles,edges,hover}
 }
 
-function status(frame, trace, finished, plan) {
+function status(frame, trace, finished, plan, summary) {
   const {step, overview} = frame
   const active = frame.operations.current?.u.event
   const text = active?.note || step.description
-  const caption = active?.note ? `AIV ${active.core.number}  ·  ${text}` : text
+  const caption = active?.note ? `${active.core.label}  ·  ${text}` : text
   const barrier = byId('barrier')
   barrier.hidden = overview || !step.barrier
   setText(barrier,step.barrier)
   if (!overview) {
     setText(byId('instruction'),active?.code || step.code)
-    setText(byId('caption'),finished ? `${step.description}  ${address(trace.cell)} = ${displayed(snapshot(trace.cell))}` : caption)
+    const result=finished && (summary??`${step.description}  ${address(trace.cell)} = ${displayed(snapshot(trace.cell))}`)
+    setText(byId('caption'),result || caption)
   }
   const choice=plan.dispatch.choices[frame.command?.choice]
   if (choice && frame.command.test!=null) {
@@ -250,7 +256,8 @@ function status(frame, trace, finished, plan) {
   byId('instruction').title=[byId('instruction').textContent,choice?.source,...plan.sources].filter(Boolean).join('\n')
 }
 
-export function createView(plan, chooseStep, initialLane, selectRun, replayOne, onTarget, projection) {
+export function createView(plan, chooseStep, initialLane, selectRun, replayOne, onTarget, projection, onTrace) {
+  if (plan.simt) return simtElementView(plan,chooseStep,initialLane,selectRun,replayOne,onTrace)
   const scene=diagram(plan)
   transfers(scene)
   const traces=plan.targets.map(traceTarget)
@@ -263,14 +270,14 @@ export function createView(plan, chooseStep, initialLane, selectRun, replayOne, 
   const d=plan.dispatch
   const shown=scene.cores.length
   setText(byId('plan-summary'),projection?
-    blockSummary(projection.plan,projection.selection.selected.task.tiles,shown):exampleSummary(d,shown))
+    blockSummary(projection.plan,projection.selection.selected.task.tiles,shown):plan.mix?d.note:exampleSummary(d,shown))
   byId('hardware').setAttribute('viewBox',scene.viewBox)
   byId('inactive-hardware').innerHTML=scene.unused
   byId('drawing').innerHTML=scene.art
   setText(byId('metadata'),plan.meta)
   setText(byId('flow-description'),[plan.name,plan.label,plan.expression,plan.hint,
     ...plan.dispatch.choices.map(c=>c.name+' '+c.method),plan.dispatch.note,
-    ...plan.cores.map(c=>`AIV ${c.number} ${c.note}`), '点击核内算式或运算符查看该条，底栏可重放。上下键切换输出，按住左右键以半速前后移动，松开暂停。Ctrl 加左右键跳阶段，Shift 加左右键逐条查看，空格播放或暂停。'].join('。'))
+    ...plan.cores.map(c=>`${c.label} ${c.note}`), '点击核内算式或运算符查看该条，底栏可重放。上下键切换输出，按住左右键以半速前后移动，松开暂停。Ctrl 加左右键跳阶段，Shift 加左右键逐条查看，空格播放或暂停。'].join('。'))
   const nodes=bindings(canvas,plan,scene)
   const host=bindHost(canvas,plan,selectRun)
   const packets=packetLayer(byId('packets'),scene)
@@ -282,11 +289,20 @@ export function createView(plan, chooseStep, initialLane, selectRun, replayOne, 
   const transitions=[...new Set([...plan.events.map(e=>e.begin),...scene.mergeAt.values(),
     ...arrivals.flatMap(at=>[at,at+arrivalHighlightMs])])].sort((a,b)=>a-b)
   let lane,trace,latest,pin,operations,previous=''
+  // The two segment outputs share one formula panel. Seeking the other branch
+  // should show its hardware instruction without changing the tracked cell.
+  const math=bindMath(plan,projection,scene,u=>{
+    pin=u
+    previous=''
+    chooseStep(u?.at??0)
+  })
   function select(index, unlinked, refresh=true) {
     pin=null
     lane=(index+traces.length)%traces.length
     trace=unlinked ? traceTarget(unlinked) : traces[lane]
     nodes.select(trace)
+    math.select(trace)
+    onTrace?.(address(trace.cell))
     if (latest && !unlinked) onTarget?.(trace.cell.offset,lane)
     previous=''
     if (latest && refresh) draw(...latest)
@@ -327,7 +343,17 @@ export function createView(plan, chooseStep, initialLane, selectRun, replayOne, 
   }
   canvas.onclick=event=>{
     const node=event.target.closest('[data-cell],[data-ref],[data-relation],[data-op-core]')
-    if (!node) return
+    if (!node) {
+      const core=event.target.closest('.core')
+      if (!core) return
+      const owner=+core.dataset.owner
+      const owns=t=>snapshot(t.cell)?.event?.core.id===owner
+      if (trace.owners.has(owner)) return
+      const target=traces.find(t=>owns(t) && t.cell.bank===trace.cell.bank) ??
+        traces.find(owns) ?? traces.find(t=>t.owners.has(owner))
+      if (target && target!==trace) select(traces.indexOf(target))
+      return
+    }
     if (node.hasAttribute('data-op-core')) return pick(operationUI.forCore(node.dataset.opCore),false)
     if (node.hasAttribute('data-relation')) return pick(scene.edges[node.dataset.relation].u,false)
     const id=node.dataset.cell ?? node.dataset.ref
@@ -366,12 +392,13 @@ export function createView(plan, chooseStep, initialLane, selectRun, replayOne, 
       previous=key
       if (overview) {
         setText(byId('instruction'),plan.expression)
-        setText(byId('caption'),trace===traces[lane] ? plan.hint : '该位置没有参与最终输出。点选输出可恢复追踪。')
+        setText(byId('caption'),trace===traces[lane] ? math.summary??plan.hint : '该位置没有参与最终输出。点选输出可恢复追踪。')
       }
       nodes.update(frame,trace)
-      operationUI.update(frame)
+      const badge=math.update(frame)
+      operationUI.update(frame,badge)
       host(frame)
-      status(frame,trace,finished,plan)
+      status(frame,trace,finished,plan,math.summary)
     }
     nodes.light(frame.time)
     // A detail view can open on the exact commit of one element while
@@ -387,5 +414,5 @@ export function createView(plan, chooseStep, initialLane, selectRun, replayOne, 
     const core=scene.cores[current?.core.id]
     return core ? core.y+core.h/2 : (scene.gm.y+scene.gm.h/2)
   }
-  return {draw,bar,lane:()=>lane,shift:delta=>select(lane+delta),height:scene.height,activeBottom:scene.activeBottom}
+  return {draw,bar,dispose:math.dispose,lane:()=>lane,shift:delta=>select(lane+delta),height:scene.height,activeBottom:scene.activeBottom}
 }

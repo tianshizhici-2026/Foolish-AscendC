@@ -1,0 +1,43 @@
+{
+  "schema":"ascendc-blocks/1", "axis":"linalg",
+  "definition":"按列选主元，换行并消元。把 L 与 U 合存在一张表里，满足 P A = L U。",
+  "exampleHint":"3×3 手算", "types":{"FP32":4},
+  "versions":[{"id":"arch22","name":"Atlas A2 / A3 · arch22"}],
+  "defaults":{"version":"arch22","type":"FP32","batch":8,"order":32,"cores":4,"forDet":false},
+  "presets":[
+    {"name":"小阵单核驻留","route":"resident","batch":8,"order":32,"cores":4},
+    {"name":"大阵多核按列协作","route":"columns","batch":2,"order":64,"cores":4},
+    {"name":"超大阵高精度延迟累加","route":"delayed","batch":1,"order":256,"cores":8,"forDet":true}
+  ],
+  "ports":[
+    ["a","a","input","cyan","matrix"],
+    ["shared","shared","workspace","mint","strip"],
+    ["lu","lu","output","gold","matrix"],
+    ["pivots","pivots","output","violet","vector"],
+    ["info","info","output","rose","status"]
+  ],
+  "strategies":{
+    "resident":{"run":0,"card":{"order":0,"label":"整阵驻留","text":"每个 AIV 独立做完一张矩阵，再处理下一批。"}},
+    "columns":{"run":1,"card":{"order":1,"label":"分列协作","text":"每一步由主元列的持有核发布乘子。"}},
+    "delayed":{"projection":"delayed","example":1,"card":{"order":2,"label":"双面板","text":"单独累加误差项，减小行列式对角连乘的精度漂移。"}}
+  },
+  "linalg":{
+    "source":"arch22/column_tiling.h · pyg_ascend_lu_factor.cpp",
+    "slots":[["data","panel","cyan"],["updates","panel","gold","accumulate"],["strip","strip","mint"],["swaps","strip","violet"],["peak + work","scratch","slate"]],
+    "enter":[
+      {"kind":"load","name":"搬列","code":"DataCopyPad","ports":["a"],"slots":["data"],"note":"每核搬自己的连续列。UB 列间距补齐至 8 的倍数。"},
+      {"kind":"compute","name":"清零","code":"Duplicate","slots":["updates"],"when":"accumulate","note":"更新量单独存放，原列先保持不动。"}
+    ],
+    "forward":[
+      {"kind":"compute","name":"合并","code":"Add","who":"owner","when":"accumulate","slots":["data","updates"],"note":"轮到主元列时，才把累计更新量加回原列。"},
+      {"kind":"compute","name":"选主元","code":"Abs → ReduceMax → Swap","who":"owner","slots":["data","strip","peak + work"],"note":"屏蔽对角线上方，选绝对值最大的首行，交换到对角位置。"},
+      {"kind":"compute","name":"乘子","code":"Muls → Duplicate → Copy","who":"owner","slots":["data","strip"],"note":"对角线下方除以主元。若主元是零，记下标志并把乘子设为零。"},
+      {"kind":"write","name":"广播","code":"DataCopy","who":"owner","when":"split","ports":["shared"],"slots":["strip"],"note":"主元核写出乘子、行下标和零标志。每组有独立的 Workspace。"},
+      {"kind":"sync","name":"到齐","code":"SyncAll ①","when":"split","note":"全核等主元条发布完毕，尾轮没有矩阵的组也到场。"},
+      {"kind":"load","name":"接收","code":"DataCopy","who":"peers","when":"split","ports":["shared"],"slots":["strip"],"note":"其余核从本组 Workspace 读取主元条。"},
+      {"kind":"compute","name":"消元","code":"Swap → Axpy","lastCode":"swaps · singular","lastNote":"最后一步记录主元与零标志，右侧已无列可更新。","slots":["data","strip","swaps","updates"],"note":"各核记行号加一和首个零主元。其他列跟着换行，仅右列做 Axpy。"},
+      {"kind":"sync","name":"步末","code":"SyncAll ②","when":"split","note":"等所有核更新完毕，下一列才能覆盖共享区。"}
+    ],
+    "leave":[{"kind":"write","name":"写回","code":"DataCopyPad","ports":["lu","pivots","info"],"slots":["data","swaps"],"note":"各核写回自己的 LU 列。只有首列核写 pivots 与 info。"}]
+  }
+}

@@ -1,0 +1,6438 @@
+{
+  "schema": "ascendc-flow/1",
+  "name": "LinalgLuFactor",
+  "mathTemplate": "lu-factor",
+  "focus": 8,
+  "hostPolicies": {
+    "arch22": [
+      {
+        "id": "delayed",
+        "name": "高精度延迟累加",
+        "method": "独立累加更新量，轮到该列时再合并",
+        "checks": [
+          {
+            "label": "双面板",
+            "left": "$accumulate",
+            "op": "==",
+            "right": true
+          }
+        ]
+      },
+      {
+        "id": "columns",
+        "name": "多核按列协作",
+        "method": "每核持有连续列，广播主元条后同步",
+        "checks": [
+          {
+            "label": "columns < n",
+            "left": "$split",
+            "op": "==",
+            "right": true
+          }
+        ]
+      },
+      {
+        "id": "resident",
+        "name": "单核整阵驻留",
+        "method": "一核独立处理一张矩阵，各批次轮转"
+      }
+    ]
+  },
+  "meanings": {
+    "a": "原矩阵 · 列主序",
+    "lu": "合存 L 与 U",
+    "pivots": "每步主元行号",
+    "info": "首个零主元位置",
+    "shared": "广播主元条"
+  },
+  "runs": [
+    {
+      "label": "单核整阵驻留",
+      "meta": "3×3 · FP32 · 列主序",
+      "expression": "P A = L U · 下方存乘子，对角线及上方存 U",
+      "sources": [
+        "data/pyg-ascend/kernels/linalg/arch22/column_tiling.h",
+        "data/pyg-ascend/kernels/linalg/linalg_lu_factor/op_host/arch22/linalg_lu_factor_tiling.cpp",
+        "data/pyg-ascend/kernels/linalg/linalg_lu_factor/op_kernel/arch22/lu_factor_tiling.h",
+        "data/pyg-ascend/kernels/linalg/linalg_lu_factor/op_kernel/arch22/pyg_ascend_lu_factor.cpp"
+      ],
+      "hint": "整阵留在一个核的 UB。比较对角线及以下各数的绝对值，最大的换到对角线上。",
+      "dispatch": {
+        "policy": "arch22",
+        "selected": "resident",
+        "facts": {
+          "split": false,
+          "accumulate": false
+        },
+        "inputs": [
+          [
+            "投影",
+            "3 × 3 FP32"
+          ],
+          [
+            "列主序",
+            "a[b,col,row]"
+          ]
+        ],
+        "resources": [
+          [
+            "演示 AIV",
+            1
+          ],
+          [
+            "pitch",
+            8
+          ]
+        ],
+        "note": "整阵留在一个核的 UB。比较对角线及以下各数的绝对值，最大的换到对角线上。",
+        "emit": {
+          "blocks": 1,
+          "fields": [
+            [
+              "columns",
+              3
+            ],
+            [
+              "groups",
+              1
+            ]
+          ]
+        }
+      },
+      "tensors": [
+        {
+          "id": "a",
+          "values": [
+            2,
+            4,
+            2,
+            2,
+            2,
+            3,
+            -1,
+            0,
+            2
+          ],
+          "color": "cyan",
+          "shape": [
+            3,
+            3
+          ],
+          "major": "col",
+          "detail": "FP32 · 列主序",
+          "dtype": "FP32"
+        },
+        {
+          "id": "lu",
+          "size": 9,
+          "output": true,
+          "color": "gold",
+          "shape": [
+            3,
+            3
+          ],
+          "major": "col",
+          "detail": "FP32 · 列主序",
+          "dtype": "FP32"
+        },
+        {
+          "id": "pivots",
+          "size": 3,
+          "color": "violet",
+          "output": true,
+          "detail": "INT32 · 从 1 数"
+        },
+        {
+          "id": "info",
+          "size": 1,
+          "color": "rose",
+          "output": true,
+          "detail": "INT32 · 0 表示成功"
+        }
+      ],
+      "cores": [
+        {
+          "note": "持有列 0、1、2",
+          "banks": [
+            {
+              "id": "data",
+              "caption": "驻留列",
+              "color": "cyan",
+              "size": 9,
+              "shape": [
+                3,
+                3
+              ],
+              "major": "col",
+              "offsets": [
+                0,
+                1,
+                2,
+                8,
+                9,
+                10,
+                16,
+                17,
+                18
+              ],
+              "indices": [
+                "0,0",
+                "1,0",
+                "2,0",
+                "0,1",
+                "1,1",
+                "2,1",
+                "0,2",
+                "1,2",
+                "2,2"
+              ]
+            },
+            {
+              "id": "strip",
+              "caption": "主元条",
+              "color": "mint",
+              "size": 5,
+              "slotLabels": [
+                "乘子0",
+                "乘子1",
+                "乘子2",
+                "行号",
+                "零标志"
+              ],
+              "offsets": [
+                0,
+                1,
+                2,
+                8,
+                9
+              ]
+            },
+            {
+              "id": "swaps",
+              "caption": "换行记录",
+              "color": "violet",
+              "size": 4,
+              "slotLabels": [
+                "主元0",
+                "主元1",
+                "主元2",
+                "info"
+              ],
+              "offsets": [
+                0,
+                1,
+                2,
+                8
+              ]
+            },
+            {
+              "id": "status",
+              "color": "rose",
+              "size": 1,
+              "space": "scalar",
+              "slotLabels": [
+                "singular"
+              ]
+            }
+          ],
+          "parallel": true
+        }
+      ],
+      "steps": [
+        {
+          "name": "分核",
+          "code": "TileColumns → Factor",
+          "note": "整阵留在一个核的 UB。比较对角线及以下各数的绝对值，最大的换到对角线上。",
+          "ms": 2300,
+          "barrier": "",
+          "events": []
+        },
+        {
+          "name": "搬列",
+          "code": "DataCopyPad(data, src[offset], columns, …)",
+          "note": "每列三个数连续。UB 列间距补齐至 8，图中省略填充。",
+          "ms": 2600,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                22
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "load0",
+              "rows": [
+                {
+                  "to": "data:0",
+                  "read": [
+                    "a:0"
+                  ]
+                },
+                {
+                  "to": "data:1",
+                  "read": [
+                    "a:1"
+                  ]
+                },
+                {
+                  "to": "data:2",
+                  "read": [
+                    "a:2"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                22,
+                44
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "load1",
+              "rows": [
+                {
+                  "to": "data:3",
+                  "read": [
+                    "a:3"
+                  ]
+                },
+                {
+                  "to": "data:4",
+                  "read": [
+                    "a:4"
+                  ]
+                },
+                {
+                  "to": "data:5",
+                  "read": [
+                    "a:5"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                44,
+                66
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "load2",
+              "rows": [
+                {
+                  "to": "data:6",
+                  "read": [
+                    "a:6"
+                  ]
+                },
+                {
+                  "to": "data:7",
+                  "read": [
+                    "a:7"
+                  ]
+                },
+                {
+                  "to": "data:8",
+                  "read": [
+                    "a:8"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "主元 0",
+          "code": "Abs → Duplicate → ReduceMax → Swap",
+          "note": "列 0 只比较后缀 [2, 4, 2]。最大绝对值在行 1。交换行 0 和行 1。",
+          "ms": 4200,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                33
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Abs",
+              "tag": "abs0",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "data:0"
+                  ],
+                  "value": 2
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "data:1"
+                  ],
+                  "value": 4
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "data:2"
+                  ],
+                  "value": 2
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                44,
+                60
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "ReduceMax",
+              "tag": "peak0",
+              "rows": [
+                {
+                  "to": "strip:3",
+                  "read": [
+                    "strip:0",
+                    "strip:1",
+                    "strip:2"
+                  ],
+                  "value": 1
+                }
+              ],
+              "note": "取最大绝对值首次出现的行下标。"
+            },
+            {
+              "core": 0,
+              "time": [
+                60,
+                85
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap0_0",
+              "rows": [
+                {
+                  "to": "data:0",
+                  "read": [
+                    "data:1"
+                  ],
+                  "value": 4,
+                  "controls": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "data:1",
+                  "read": [
+                    "data:0"
+                  ],
+                  "value": 2,
+                  "controls": [
+                    "strip:3"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                85,
+                100
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "=",
+              "tag": "flag0",
+              "rows": [
+                {
+                  "to": "strip:4",
+                  "read": [
+                    "data:0"
+                  ],
+                  "value": 0
+                }
+              ],
+              "scalar": 0,
+              "note": "对角主元等于 0 才置 1。"
+            }
+          ]
+        },
+        {
+          "name": "乘子 0",
+          "code": "Muls → Duplicate → Copy",
+          "note": "整列除以 4，对角线及以上的乘子清零。只将下方的乘子拷回原列。",
+          "ms": 2800,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                45
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Muls",
+              "tag": "ratio0",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "data:0",
+                    "data:0"
+                  ],
+                  "value": 1.0
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "data:1",
+                    "data:0"
+                  ],
+                  "value": 0.5
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "data:2",
+                    "data:0"
+                  ],
+                  "value": 0.5
+                }
+              ],
+              "scalar": 0.25
+            },
+            {
+              "core": 0,
+              "time": [
+                45,
+                68
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "fill",
+              "tag": "clear0",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [],
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                68,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "keep0",
+              "rows": [
+                {
+                  "to": "data:1",
+                  "read": [
+                    "strip:1"
+                  ]
+                },
+                {
+                  "to": "data:2",
+                  "read": [
+                    "strip:2"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "更新 0",
+          "code": "swaps[step] = row + 1 → Swap → Axpy",
+          "note": "记录 pivots[0] = 2。其他列同步换行，右列再减去上方系数乘主元条。",
+          "ms": 4900,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                29
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "inc",
+              "tag": "pivot0",
+              "rows": [
+                {
+                  "to": "swaps:0",
+                  "read": [
+                    "strip:3"
+                  ],
+                  "value": 2
+                }
+              ],
+              "scalar": 1
+            },
+            {
+              "core": 0,
+              "time": [
+                29,
+                38
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "singular",
+              "tag": "status0",
+              "rows": [
+                {
+                  "to": "status:0",
+                  "read": [
+                    "strip:4"
+                  ],
+                  "value": 0
+                }
+              ],
+              "note": "只记录首个零主元的步骤号。"
+            },
+            {
+              "core": 0,
+              "time": [
+                38,
+                47
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap0_1",
+              "rows": [
+                {
+                  "to": "data:3",
+                  "read": [
+                    "data:4"
+                  ],
+                  "value": 2,
+                  "controls": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "data:4",
+                  "read": [
+                    "data:3"
+                  ],
+                  "value": 2,
+                  "controls": [
+                    "strip:3"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                47,
+                67
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Axpy",
+              "tag": "axpy0_1",
+              "rows": [
+                {
+                  "to": "data:3",
+                  "read": [
+                    "data:3",
+                    "strip:0",
+                    "data:3"
+                  ],
+                  "value": 2
+                },
+                {
+                  "to": "data:4",
+                  "read": [
+                    "data:4",
+                    "strip:1",
+                    "data:3"
+                  ],
+                  "value": 1.0
+                },
+                {
+                  "to": "data:5",
+                  "read": [
+                    "data:5",
+                    "strip:2",
+                    "data:3"
+                  ],
+                  "value": 2.0
+                }
+              ],
+              "scalar": -2,
+              "note": "列 1 的三个元素同时加上 -2 × 主元条。"
+            },
+            {
+              "core": 0,
+              "time": [
+                67,
+                76
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap0_2",
+              "rows": [
+                {
+                  "to": "data:6",
+                  "read": [
+                    "data:7"
+                  ],
+                  "value": 0,
+                  "controls": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "data:7",
+                  "read": [
+                    "data:6"
+                  ],
+                  "value": -1,
+                  "controls": [
+                    "strip:3"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                76,
+                96
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Axpy",
+              "tag": "axpy0_2",
+              "rows": [
+                {
+                  "to": "data:6",
+                  "read": [
+                    "data:6",
+                    "strip:0",
+                    "data:6"
+                  ],
+                  "value": 0
+                },
+                {
+                  "to": "data:7",
+                  "read": [
+                    "data:7",
+                    "strip:1",
+                    "data:6"
+                  ],
+                  "value": -1.0
+                },
+                {
+                  "to": "data:8",
+                  "read": [
+                    "data:8",
+                    "strip:2",
+                    "data:6"
+                  ],
+                  "value": 2.0
+                }
+              ],
+              "scalar": 0,
+              "note": "列 2 的三个元素同时加上 0 × 主元条。"
+            }
+          ]
+        },
+        {
+          "name": "主元 1",
+          "code": "Abs → Duplicate → ReduceMax → Swap",
+          "note": "列 1 只比较后缀 [1.0, 2.0]。最大绝对值在行 2。交换行 1 和行 2。",
+          "ms": 4200,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                33
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Abs",
+              "tag": "abs1",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "data:3"
+                  ],
+                  "value": 2
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "data:4"
+                  ],
+                  "value": 1.0
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "data:5"
+                  ],
+                  "value": 2.0
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                33,
+                44
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "fill",
+              "tag": "mask1",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [],
+                  "value": -1
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                44,
+                60
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "ReduceMax",
+              "tag": "peak1",
+              "rows": [
+                {
+                  "to": "strip:3",
+                  "read": [
+                    "strip:0",
+                    "strip:1",
+                    "strip:2"
+                  ],
+                  "value": 2
+                }
+              ],
+              "note": "取最大绝对值首次出现的行下标。"
+            },
+            {
+              "core": 0,
+              "time": [
+                60,
+                85
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap1_1",
+              "rows": [
+                {
+                  "to": "data:4",
+                  "read": [
+                    "data:5"
+                  ],
+                  "value": 2.0,
+                  "controls": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "data:5",
+                  "read": [
+                    "data:4"
+                  ],
+                  "value": 1.0,
+                  "controls": [
+                    "strip:3"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                85,
+                100
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "=",
+              "tag": "flag1",
+              "rows": [
+                {
+                  "to": "strip:4",
+                  "read": [
+                    "data:4"
+                  ],
+                  "value": 0
+                }
+              ],
+              "scalar": 0,
+              "note": "对角主元等于 0 才置 1。"
+            }
+          ]
+        },
+        {
+          "name": "乘子 1",
+          "code": "Muls → Duplicate → Copy",
+          "note": "整列除以 2.0，对角线及以上的乘子清零。只将下方的乘子拷回原列。",
+          "ms": 2800,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                45
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Muls",
+              "tag": "ratio1",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "data:3",
+                    "data:4"
+                  ],
+                  "value": 1.0
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "data:4",
+                    "data:4"
+                  ],
+                  "value": 1.0
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "data:5",
+                    "data:4"
+                  ],
+                  "value": 0.5
+                }
+              ],
+              "scalar": 0.5
+            },
+            {
+              "core": 0,
+              "time": [
+                45,
+                68
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "fill",
+              "tag": "clear1",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [],
+                  "value": 0
+                },
+                {
+                  "to": "strip:1",
+                  "read": [],
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                68,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "keep1",
+              "rows": [
+                {
+                  "to": "data:5",
+                  "read": [
+                    "strip:2"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "更新 1",
+          "code": "swaps[step] = row + 1 → Swap → Axpy",
+          "note": "记录 pivots[1] = 3。其他列同步换行，右列再减去上方系数乘主元条。",
+          "ms": 4900,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                29
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "inc",
+              "tag": "pivot1",
+              "rows": [
+                {
+                  "to": "swaps:1",
+                  "read": [
+                    "strip:3"
+                  ],
+                  "value": 3
+                }
+              ],
+              "scalar": 1
+            },
+            {
+              "core": 0,
+              "time": [
+                29,
+                38
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "singular",
+              "tag": "status1",
+              "rows": [
+                {
+                  "to": "status:0",
+                  "read": [
+                    "status:0",
+                    "strip:4"
+                  ],
+                  "value": 0
+                }
+              ],
+              "note": "只记录首个零主元的步骤号。"
+            },
+            {
+              "core": 0,
+              "time": [
+                38,
+                47
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap1_0",
+              "rows": [
+                {
+                  "to": "data:1",
+                  "read": [
+                    "data:2"
+                  ],
+                  "value": 0.5,
+                  "controls": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "data:2",
+                  "read": [
+                    "data:1"
+                  ],
+                  "value": 0.5,
+                  "controls": [
+                    "strip:3"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                67,
+                76
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap1_2",
+              "rows": [
+                {
+                  "to": "data:7",
+                  "read": [
+                    "data:8"
+                  ],
+                  "value": 2.0,
+                  "controls": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "data:8",
+                  "read": [
+                    "data:7"
+                  ],
+                  "value": -1.0,
+                  "controls": [
+                    "strip:3"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                76,
+                96
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Axpy",
+              "tag": "axpy1_2",
+              "rows": [
+                {
+                  "to": "data:6",
+                  "read": [
+                    "data:6",
+                    "strip:0",
+                    "data:7"
+                  ],
+                  "value": 0.0
+                },
+                {
+                  "to": "data:7",
+                  "read": [
+                    "data:7",
+                    "strip:1",
+                    "data:7"
+                  ],
+                  "value": 2.0
+                },
+                {
+                  "to": "data:8",
+                  "read": [
+                    "data:8",
+                    "strip:2",
+                    "data:7"
+                  ],
+                  "value": -2.0
+                }
+              ],
+              "scalar": -2.0,
+              "note": "列 2 的三个元素同时加上 -2.0 × 主元条。"
+            }
+          ]
+        },
+        {
+          "name": "主元 2",
+          "code": "Abs → Duplicate → ReduceMax → Swap",
+          "note": "列 2 只比较后缀 [-2.0]。最大绝对值在行 2。无需换行。",
+          "ms": 4200,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                33
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Abs",
+              "tag": "abs2",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "data:6"
+                  ],
+                  "value": 0.0
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "data:7"
+                  ],
+                  "value": 2.0
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "data:8"
+                  ],
+                  "value": 2.0
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                33,
+                44
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "fill",
+              "tag": "mask2",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [],
+                  "value": -1
+                },
+                {
+                  "to": "strip:1",
+                  "read": [],
+                  "value": -1
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                44,
+                60
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "ReduceMax",
+              "tag": "peak2",
+              "rows": [
+                {
+                  "to": "strip:3",
+                  "read": [
+                    "strip:0",
+                    "strip:1",
+                    "strip:2"
+                  ],
+                  "value": 2
+                }
+              ],
+              "note": "取最大绝对值首次出现的行下标。"
+            },
+            {
+              "core": 0,
+              "time": [
+                85,
+                100
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "=",
+              "tag": "flag2",
+              "rows": [
+                {
+                  "to": "strip:4",
+                  "read": [
+                    "data:8"
+                  ],
+                  "value": 0
+                }
+              ],
+              "scalar": 0,
+              "note": "对角主元等于 0 才置 1。"
+            }
+          ]
+        },
+        {
+          "name": "乘子 2",
+          "code": "Muls → Duplicate → Copy",
+          "note": "整列除以 -2.0，对角线及以上的乘子清零。只将下方的乘子拷回原列。",
+          "ms": 2800,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                45
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Muls",
+              "tag": "ratio2",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "data:6",
+                    "data:8"
+                  ],
+                  "value": -0.0
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "data:7",
+                    "data:8"
+                  ],
+                  "value": -1.0
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "data:8",
+                    "data:8"
+                  ],
+                  "value": 1.0
+                }
+              ],
+              "scalar": -0.5
+            },
+            {
+              "core": 0,
+              "time": [
+                45,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "fill",
+              "tag": "clear2",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [],
+                  "value": 0
+                },
+                {
+                  "to": "strip:1",
+                  "read": [],
+                  "value": 0
+                },
+                {
+                  "to": "strip:2",
+                  "read": [],
+                  "value": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "更新 2",
+          "code": "swaps[step] = row + 1",
+          "note": "记录 pivots[2] = 3。最后一列无右列，检查零主元。",
+          "ms": 2300,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                29
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "inc",
+              "tag": "pivot2",
+              "rows": [
+                {
+                  "to": "swaps:2",
+                  "read": [
+                    "strip:3"
+                  ],
+                  "value": 3
+                }
+              ],
+              "scalar": 1
+            },
+            {
+              "core": 0,
+              "time": [
+                29,
+                84
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "singular",
+              "tag": "status2",
+              "rows": [
+                {
+                  "to": "status:0",
+                  "read": [
+                    "status:0",
+                    "strip:4"
+                  ],
+                  "value": 0
+                }
+              ],
+              "note": "只记录首个零主元的步骤号。"
+            }
+          ]
+        },
+        {
+          "name": "写回",
+          "code": "DataCopyPad(dst, data) · first == 0 → pivots, info",
+          "note": "各核写自己的列。只有首列核写回主元历史和首个零主元位置。",
+          "ms": 3500,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                10
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "saveStatus",
+              "rows": [
+                {
+                  "to": "swaps:3",
+                  "read": [
+                    "status:0"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                10,
+                60
+              ],
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "tag": "write",
+              "rows": [
+                {
+                  "to": "lu:0",
+                  "read": [
+                    "data:0"
+                  ]
+                },
+                {
+                  "to": "lu:1",
+                  "read": [
+                    "data:1"
+                  ]
+                },
+                {
+                  "to": "lu:2",
+                  "read": [
+                    "data:2"
+                  ]
+                },
+                {
+                  "to": "lu:3",
+                  "read": [
+                    "data:3"
+                  ]
+                },
+                {
+                  "to": "lu:4",
+                  "read": [
+                    "data:4"
+                  ]
+                },
+                {
+                  "to": "lu:5",
+                  "read": [
+                    "data:5"
+                  ]
+                },
+                {
+                  "to": "lu:6",
+                  "read": [
+                    "data:6"
+                  ]
+                },
+                {
+                  "to": "lu:7",
+                  "read": [
+                    "data:7"
+                  ]
+                },
+                {
+                  "to": "lu:8",
+                  "read": [
+                    "data:8"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                60,
+                84
+              ],
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "tag": "indices",
+              "rows": [
+                {
+                  "to": "pivots:0",
+                  "read": [
+                    "swaps:0"
+                  ]
+                },
+                {
+                  "to": "pivots:1",
+                  "read": [
+                    "swaps:1"
+                  ]
+                },
+                {
+                  "to": "pivots:2",
+                  "read": [
+                    "swaps:2"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                84,
+                100
+              ],
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "tag": "info",
+              "rows": [
+                {
+                  "to": "info:0",
+                  "read": [
+                    "swaps:3"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "多核按列协作",
+      "meta": "3×3 · FP32 · 列主序",
+      "expression": "P A = L U · 下方存乘子，对角线及上方存 U",
+      "sources": [
+        "data/pyg-ascend/kernels/linalg/arch22/column_tiling.h",
+        "data/pyg-ascend/kernels/linalg/linalg_lu_factor/op_host/arch22/linalg_lu_factor_tiling.cpp",
+        "data/pyg-ascend/kernels/linalg/linalg_lu_factor/op_kernel/arch22/lu_factor_tiling.h",
+        "data/pyg-ascend/kernels/linalg/linalg_lu_factor/op_kernel/arch22/pyg_ascend_lu_factor.cpp"
+      ],
+      "hint": "缩小演示协作路径，真实 3×3 不会分核。每步两次 SyncAll，所有核都要到齐。",
+      "dispatch": {
+        "policy": "arch22",
+        "selected": "columns",
+        "facts": {
+          "split": true,
+          "accumulate": false
+        },
+        "inputs": [
+          [
+            "投影",
+            "3 × 3 FP32"
+          ],
+          [
+            "列主序",
+            "a[b,col,row]"
+          ]
+        ],
+        "resources": [
+          [
+            "演示 AIV",
+            2
+          ],
+          [
+            "pitch",
+            8
+          ]
+        ],
+        "note": "缩小演示协作路径，真实 3×3 不会分核。每步两次 SyncAll，所有核都要到齐。",
+        "emit": {
+          "blocks": 2,
+          "fields": [
+            [
+              "columns",
+              2
+            ],
+            [
+              "groups",
+              1
+            ]
+          ]
+        }
+      },
+      "tensors": [
+        {
+          "id": "a",
+          "values": [
+            2,
+            4,
+            2,
+            2,
+            2,
+            3,
+            -1,
+            0,
+            2
+          ],
+          "color": "cyan",
+          "shape": [
+            3,
+            3
+          ],
+          "major": "col",
+          "detail": "FP32 · 列主序",
+          "dtype": "FP32"
+        },
+        {
+          "id": "lu",
+          "size": 9,
+          "output": true,
+          "color": "gold",
+          "shape": [
+            3,
+            3
+          ],
+          "major": "col",
+          "detail": "FP32 · 列主序",
+          "dtype": "FP32"
+        },
+        {
+          "id": "pivots",
+          "size": 3,
+          "color": "violet",
+          "output": true,
+          "detail": "INT32 · 从 1 数"
+        },
+        {
+          "id": "info",
+          "size": 1,
+          "color": "rose",
+          "output": true,
+          "detail": "INT32 · 0 表示成功"
+        },
+        {
+          "id": "shared",
+          "role": "workspace",
+          "color": "mint",
+          "size": 5,
+          "detail": "GM Workspace · 主元条",
+          "indices": [
+            "乘子0",
+            "乘子1",
+            "乘子2",
+            "行号",
+            "零标志"
+          ],
+          "offsets": [
+            0,
+            1,
+            2,
+            8,
+            9
+          ]
+        }
+      ],
+      "cores": [
+        {
+          "note": "持有列 0、1",
+          "banks": [
+            {
+              "id": "data",
+              "caption": "驻留列",
+              "color": "cyan",
+              "size": 6,
+              "shape": [
+                3,
+                2
+              ],
+              "major": "col",
+              "offsets": [
+                0,
+                1,
+                2,
+                8,
+                9,
+                10
+              ],
+              "indices": [
+                "0,0",
+                "1,0",
+                "2,0",
+                "0,1",
+                "1,1",
+                "2,1"
+              ]
+            },
+            {
+              "id": "strip",
+              "caption": "主元条",
+              "color": "mint",
+              "size": 5,
+              "slotLabels": [
+                "乘子0",
+                "乘子1",
+                "乘子2",
+                "行号",
+                "零标志"
+              ],
+              "offsets": [
+                0,
+                1,
+                2,
+                8,
+                9
+              ]
+            },
+            {
+              "id": "swaps",
+              "caption": "换行记录",
+              "color": "violet",
+              "size": 4,
+              "slotLabels": [
+                "主元0",
+                "主元1",
+                "主元2",
+                "info"
+              ],
+              "offsets": [
+                0,
+                1,
+                2,
+                8
+              ]
+            },
+            {
+              "id": "status",
+              "color": "rose",
+              "size": 1,
+              "space": "scalar",
+              "slotLabels": [
+                "singular"
+              ]
+            }
+          ],
+          "parallel": true
+        },
+        {
+          "note": "持有列 2",
+          "banks": [
+            {
+              "id": "data",
+              "caption": "驻留列",
+              "color": "cyan",
+              "size": 3,
+              "shape": [
+                3,
+                1
+              ],
+              "major": "col",
+              "offsets": [
+                0,
+                1,
+                2
+              ],
+              "indices": [
+                "0,2",
+                "1,2",
+                "2,2"
+              ]
+            },
+            {
+              "id": "strip",
+              "caption": "主元条",
+              "color": "mint",
+              "size": 5,
+              "slotLabels": [
+                "乘子0",
+                "乘子1",
+                "乘子2",
+                "行号",
+                "零标志"
+              ],
+              "offsets": [
+                0,
+                1,
+                2,
+                8,
+                9
+              ]
+            },
+            {
+              "id": "swaps",
+              "caption": "换行记录",
+              "color": "violet",
+              "size": 4,
+              "slotLabels": [
+                "主元0",
+                "主元1",
+                "主元2",
+                "info"
+              ],
+              "offsets": [
+                0,
+                1,
+                2,
+                8
+              ]
+            },
+            {
+              "id": "status",
+              "color": "rose",
+              "size": 1,
+              "space": "scalar",
+              "slotLabels": [
+                "singular"
+              ]
+            }
+          ],
+          "parallel": true
+        }
+      ],
+      "steps": [
+        {
+          "name": "分核",
+          "code": "TileColumns → Factor",
+          "note": "缩小演示协作路径，真实 3×3 不会分核。每步两次 SyncAll，所有核都要到齐。",
+          "ms": 2300,
+          "barrier": "",
+          "events": []
+        },
+        {
+          "name": "搬列",
+          "code": "DataCopyPad(data, src[offset], columns, …)",
+          "note": "每列三个数连续。UB 列间距补齐至 8，图中省略填充。",
+          "ms": 2600,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                22
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "load0",
+              "rows": [
+                {
+                  "to": "data:0",
+                  "read": [
+                    "a:0"
+                  ]
+                },
+                {
+                  "to": "data:1",
+                  "read": [
+                    "a:1"
+                  ]
+                },
+                {
+                  "to": "data:2",
+                  "read": [
+                    "a:2"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                22,
+                44
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "load1",
+              "rows": [
+                {
+                  "to": "data:3",
+                  "read": [
+                    "a:3"
+                  ]
+                },
+                {
+                  "to": "data:4",
+                  "read": [
+                    "a:4"
+                  ]
+                },
+                {
+                  "to": "data:5",
+                  "read": [
+                    "a:5"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 1,
+              "time": [
+                44,
+                66
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "load2",
+              "rows": [
+                {
+                  "to": "data:0",
+                  "read": [
+                    "a:6"
+                  ]
+                },
+                {
+                  "to": "data:1",
+                  "read": [
+                    "a:7"
+                  ]
+                },
+                {
+                  "to": "data:2",
+                  "read": [
+                    "a:8"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "主元 0",
+          "code": "Abs → Duplicate → ReduceMax → Swap",
+          "note": "列 0 只比较后缀 [2, 4, 2]。最大绝对值在行 1。交换行 0 和行 1。",
+          "ms": 4200,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                33
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Abs",
+              "tag": "abs0",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "data:0"
+                  ],
+                  "value": 2
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "data:1"
+                  ],
+                  "value": 4
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "data:2"
+                  ],
+                  "value": 2
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                44,
+                60
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "ReduceMax",
+              "tag": "peak0",
+              "rows": [
+                {
+                  "to": "strip:3",
+                  "read": [
+                    "strip:0",
+                    "strip:1",
+                    "strip:2"
+                  ],
+                  "value": 1
+                }
+              ],
+              "note": "取最大绝对值首次出现的行下标。"
+            },
+            {
+              "core": 0,
+              "time": [
+                60,
+                85
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap0_0",
+              "rows": [
+                {
+                  "to": "data:0",
+                  "read": [
+                    "data:1"
+                  ],
+                  "value": 4,
+                  "controls": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "data:1",
+                  "read": [
+                    "data:0"
+                  ],
+                  "value": 2,
+                  "controls": [
+                    "strip:3"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                85,
+                100
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "=",
+              "tag": "flag0",
+              "rows": [
+                {
+                  "to": "strip:4",
+                  "read": [
+                    "data:0"
+                  ],
+                  "value": 0
+                }
+              ],
+              "scalar": 0,
+              "note": "对角主元等于 0 才置 1。"
+            }
+          ]
+        },
+        {
+          "name": "乘子 0",
+          "code": "Muls → Duplicate → Copy",
+          "note": "整列除以 4，对角线及以上的乘子清零。只将下方的乘子拷回原列。",
+          "ms": 2800,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                45
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Muls",
+              "tag": "ratio0",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "data:0",
+                    "data:0"
+                  ],
+                  "value": 1.0
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "data:1",
+                    "data:0"
+                  ],
+                  "value": 0.5
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "data:2",
+                    "data:0"
+                  ],
+                  "value": 0.5
+                }
+              ],
+              "scalar": 0.25
+            },
+            {
+              "core": 0,
+              "time": [
+                45,
+                68
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "fill",
+              "tag": "clear0",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [],
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                68,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "keep0",
+              "rows": [
+                {
+                  "to": "data:1",
+                  "read": [
+                    "strip:1"
+                  ]
+                },
+                {
+                  "to": "data:2",
+                  "read": [
+                    "strip:2"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "广播 0",
+          "code": "DataCopy(shared, strip, pitch + 8) → SyncAll()",
+          "note": "AIV 0 发布乘子、行号和零标志。全核到齐后才能读。",
+          "ms": 2100,
+          "barrier": "SyncAll · 发布",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                72
+              ],
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "tag": "send0",
+              "rows": [
+                {
+                  "to": "shared:0",
+                  "read": [
+                    "strip:0"
+                  ]
+                },
+                {
+                  "to": "shared:1",
+                  "read": [
+                    "strip:1"
+                  ]
+                },
+                {
+                  "to": "shared:2",
+                  "read": [
+                    "strip:2"
+                  ]
+                },
+                {
+                  "to": "shared:3",
+                  "read": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "shared:4",
+                  "read": [
+                    "strip:4"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "更新 0",
+          "code": "swaps[step] = row + 1 → Swap → Axpy",
+          "note": "记录 pivots[0] = 2。其他列同步换行，右列再减去上方系数乘主元条。",
+          "ms": 4900,
+          "barrier": "SyncAll · 步末",
+          "events": [
+            {
+              "core": 1,
+              "time": [
+                0,
+                19
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "recv0",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "shared:0"
+                  ]
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "shared:1"
+                  ]
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "shared:2"
+                  ]
+                },
+                {
+                  "to": "strip:3",
+                  "read": [
+                    "shared:3"
+                  ]
+                },
+                {
+                  "to": "strip:4",
+                  "read": [
+                    "shared:4"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                19,
+                29
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "inc",
+              "tag": "pivot0",
+              "rows": [
+                {
+                  "to": "swaps:0",
+                  "read": [
+                    "strip:3"
+                  ],
+                  "value": 2
+                }
+              ],
+              "scalar": 1
+            },
+            {
+              "core": 0,
+              "time": [
+                29,
+                38
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "singular",
+              "tag": "status0",
+              "rows": [
+                {
+                  "to": "status:0",
+                  "read": [
+                    "strip:4"
+                  ],
+                  "value": 0
+                }
+              ],
+              "note": "只记录首个零主元的步骤号。"
+            },
+            {
+              "core": 1,
+              "time": [
+                19,
+                29
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "inc",
+              "tag": "pivot0",
+              "rows": [
+                {
+                  "to": "swaps:0",
+                  "read": [
+                    "strip:3"
+                  ],
+                  "value": 2
+                }
+              ],
+              "scalar": 1
+            },
+            {
+              "core": 1,
+              "time": [
+                29,
+                38
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "singular",
+              "tag": "status0",
+              "rows": [
+                {
+                  "to": "status:0",
+                  "read": [
+                    "strip:4"
+                  ],
+                  "value": 0
+                }
+              ],
+              "note": "只记录首个零主元的步骤号。"
+            },
+            {
+              "core": 0,
+              "time": [
+                38,
+                47
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap0_1",
+              "rows": [
+                {
+                  "to": "data:3",
+                  "read": [
+                    "data:4"
+                  ],
+                  "value": 2,
+                  "controls": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "data:4",
+                  "read": [
+                    "data:3"
+                  ],
+                  "value": 2,
+                  "controls": [
+                    "strip:3"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                47,
+                67
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Axpy",
+              "tag": "axpy0_1",
+              "rows": [
+                {
+                  "to": "data:3",
+                  "read": [
+                    "data:3",
+                    "strip:0",
+                    "data:3"
+                  ],
+                  "value": 2
+                },
+                {
+                  "to": "data:4",
+                  "read": [
+                    "data:4",
+                    "strip:1",
+                    "data:3"
+                  ],
+                  "value": 1.0
+                },
+                {
+                  "to": "data:5",
+                  "read": [
+                    "data:5",
+                    "strip:2",
+                    "data:3"
+                  ],
+                  "value": 2.0
+                }
+              ],
+              "scalar": -2,
+              "note": "列 1 的三个元素同时加上 -2 × 主元条。"
+            },
+            {
+              "core": 1,
+              "time": [
+                67,
+                76
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap0_2",
+              "rows": [
+                {
+                  "to": "data:0",
+                  "read": [
+                    "data:1"
+                  ],
+                  "value": 0,
+                  "controls": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "data:1",
+                  "read": [
+                    "data:0"
+                  ],
+                  "value": -1,
+                  "controls": [
+                    "strip:3"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 1,
+              "time": [
+                76,
+                96
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Axpy",
+              "tag": "axpy0_2",
+              "rows": [
+                {
+                  "to": "data:0",
+                  "read": [
+                    "data:0",
+                    "strip:0",
+                    "data:0"
+                  ],
+                  "value": 0
+                },
+                {
+                  "to": "data:1",
+                  "read": [
+                    "data:1",
+                    "strip:1",
+                    "data:0"
+                  ],
+                  "value": -1.0
+                },
+                {
+                  "to": "data:2",
+                  "read": [
+                    "data:2",
+                    "strip:2",
+                    "data:0"
+                  ],
+                  "value": 2.0
+                }
+              ],
+              "scalar": 0,
+              "note": "列 2 的三个元素同时加上 0 × 主元条。"
+            }
+          ]
+        },
+        {
+          "name": "主元 1",
+          "code": "Abs → Duplicate → ReduceMax → Swap",
+          "note": "列 1 只比较后缀 [1.0, 2.0]。最大绝对值在行 2。交换行 1 和行 2。",
+          "ms": 4200,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                33
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Abs",
+              "tag": "abs1",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "data:3"
+                  ],
+                  "value": 2
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "data:4"
+                  ],
+                  "value": 1.0
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "data:5"
+                  ],
+                  "value": 2.0
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                33,
+                44
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "fill",
+              "tag": "mask1",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [],
+                  "value": -1
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                44,
+                60
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "ReduceMax",
+              "tag": "peak1",
+              "rows": [
+                {
+                  "to": "strip:3",
+                  "read": [
+                    "strip:0",
+                    "strip:1",
+                    "strip:2"
+                  ],
+                  "value": 2
+                }
+              ],
+              "note": "取最大绝对值首次出现的行下标。"
+            },
+            {
+              "core": 0,
+              "time": [
+                60,
+                85
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap1_1",
+              "rows": [
+                {
+                  "to": "data:4",
+                  "read": [
+                    "data:5"
+                  ],
+                  "value": 2.0,
+                  "controls": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "data:5",
+                  "read": [
+                    "data:4"
+                  ],
+                  "value": 1.0,
+                  "controls": [
+                    "strip:3"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                85,
+                100
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "=",
+              "tag": "flag1",
+              "rows": [
+                {
+                  "to": "strip:4",
+                  "read": [
+                    "data:4"
+                  ],
+                  "value": 0
+                }
+              ],
+              "scalar": 0,
+              "note": "对角主元等于 0 才置 1。"
+            }
+          ]
+        },
+        {
+          "name": "乘子 1",
+          "code": "Muls → Duplicate → Copy",
+          "note": "整列除以 2.0，对角线及以上的乘子清零。只将下方的乘子拷回原列。",
+          "ms": 2800,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                45
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Muls",
+              "tag": "ratio1",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "data:3",
+                    "data:4"
+                  ],
+                  "value": 1.0
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "data:4",
+                    "data:4"
+                  ],
+                  "value": 1.0
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "data:5",
+                    "data:4"
+                  ],
+                  "value": 0.5
+                }
+              ],
+              "scalar": 0.5
+            },
+            {
+              "core": 0,
+              "time": [
+                45,
+                68
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "fill",
+              "tag": "clear1",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [],
+                  "value": 0
+                },
+                {
+                  "to": "strip:1",
+                  "read": [],
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                68,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "keep1",
+              "rows": [
+                {
+                  "to": "data:5",
+                  "read": [
+                    "strip:2"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "广播 1",
+          "code": "DataCopy(shared, strip, pitch + 8) → SyncAll()",
+          "note": "AIV 0 发布乘子、行号和零标志。全核到齐后才能读。",
+          "ms": 2100,
+          "barrier": "SyncAll · 发布",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                72
+              ],
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "tag": "send1",
+              "rows": [
+                {
+                  "to": "shared:0",
+                  "read": [
+                    "strip:0"
+                  ]
+                },
+                {
+                  "to": "shared:1",
+                  "read": [
+                    "strip:1"
+                  ]
+                },
+                {
+                  "to": "shared:2",
+                  "read": [
+                    "strip:2"
+                  ]
+                },
+                {
+                  "to": "shared:3",
+                  "read": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "shared:4",
+                  "read": [
+                    "strip:4"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "更新 1",
+          "code": "swaps[step] = row + 1 → Swap → Axpy",
+          "note": "记录 pivots[1] = 3。其他列同步换行，右列再减去上方系数乘主元条。",
+          "ms": 4900,
+          "barrier": "SyncAll · 步末",
+          "events": [
+            {
+              "core": 1,
+              "time": [
+                0,
+                19
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "recv1",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "shared:0"
+                  ]
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "shared:1"
+                  ]
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "shared:2"
+                  ]
+                },
+                {
+                  "to": "strip:3",
+                  "read": [
+                    "shared:3"
+                  ]
+                },
+                {
+                  "to": "strip:4",
+                  "read": [
+                    "shared:4"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                19,
+                29
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "inc",
+              "tag": "pivot1",
+              "rows": [
+                {
+                  "to": "swaps:1",
+                  "read": [
+                    "strip:3"
+                  ],
+                  "value": 3
+                }
+              ],
+              "scalar": 1
+            },
+            {
+              "core": 0,
+              "time": [
+                29,
+                38
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "singular",
+              "tag": "status1",
+              "rows": [
+                {
+                  "to": "status:0",
+                  "read": [
+                    "status:0",
+                    "strip:4"
+                  ],
+                  "value": 0
+                }
+              ],
+              "note": "只记录首个零主元的步骤号。"
+            },
+            {
+              "core": 1,
+              "time": [
+                19,
+                29
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "inc",
+              "tag": "pivot1",
+              "rows": [
+                {
+                  "to": "swaps:1",
+                  "read": [
+                    "strip:3"
+                  ],
+                  "value": 3
+                }
+              ],
+              "scalar": 1
+            },
+            {
+              "core": 1,
+              "time": [
+                29,
+                38
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "singular",
+              "tag": "status1",
+              "rows": [
+                {
+                  "to": "status:0",
+                  "read": [
+                    "status:0",
+                    "strip:4"
+                  ],
+                  "value": 0
+                }
+              ],
+              "note": "只记录首个零主元的步骤号。"
+            },
+            {
+              "core": 0,
+              "time": [
+                38,
+                47
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap1_0",
+              "rows": [
+                {
+                  "to": "data:1",
+                  "read": [
+                    "data:2"
+                  ],
+                  "value": 0.5,
+                  "controls": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "data:2",
+                  "read": [
+                    "data:1"
+                  ],
+                  "value": 0.5,
+                  "controls": [
+                    "strip:3"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 1,
+              "time": [
+                67,
+                76
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap1_2",
+              "rows": [
+                {
+                  "to": "data:1",
+                  "read": [
+                    "data:2"
+                  ],
+                  "value": 2.0,
+                  "controls": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "data:2",
+                  "read": [
+                    "data:1"
+                  ],
+                  "value": -1.0,
+                  "controls": [
+                    "strip:3"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 1,
+              "time": [
+                76,
+                96
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Axpy",
+              "tag": "axpy1_2",
+              "rows": [
+                {
+                  "to": "data:0",
+                  "read": [
+                    "data:0",
+                    "strip:0",
+                    "data:1"
+                  ],
+                  "value": 0.0
+                },
+                {
+                  "to": "data:1",
+                  "read": [
+                    "data:1",
+                    "strip:1",
+                    "data:1"
+                  ],
+                  "value": 2.0
+                },
+                {
+                  "to": "data:2",
+                  "read": [
+                    "data:2",
+                    "strip:2",
+                    "data:1"
+                  ],
+                  "value": -2.0
+                }
+              ],
+              "scalar": -2.0,
+              "note": "列 2 的三个元素同时加上 -2.0 × 主元条。"
+            }
+          ]
+        },
+        {
+          "name": "主元 2",
+          "code": "Abs → Duplicate → ReduceMax → Swap",
+          "note": "列 2 只比较后缀 [-2.0]。最大绝对值在行 2。无需换行。",
+          "ms": 4200,
+          "barrier": "",
+          "events": [
+            {
+              "core": 1,
+              "time": [
+                0,
+                33
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Abs",
+              "tag": "abs2",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "data:0"
+                  ],
+                  "value": 0.0
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "data:1"
+                  ],
+                  "value": 2.0
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "data:2"
+                  ],
+                  "value": 2.0
+                }
+              ]
+            },
+            {
+              "core": 1,
+              "time": [
+                33,
+                44
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "fill",
+              "tag": "mask2",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [],
+                  "value": -1
+                },
+                {
+                  "to": "strip:1",
+                  "read": [],
+                  "value": -1
+                }
+              ]
+            },
+            {
+              "core": 1,
+              "time": [
+                44,
+                60
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "ReduceMax",
+              "tag": "peak2",
+              "rows": [
+                {
+                  "to": "strip:3",
+                  "read": [
+                    "strip:0",
+                    "strip:1",
+                    "strip:2"
+                  ],
+                  "value": 2
+                }
+              ],
+              "note": "取最大绝对值首次出现的行下标。"
+            },
+            {
+              "core": 1,
+              "time": [
+                85,
+                100
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "=",
+              "tag": "flag2",
+              "rows": [
+                {
+                  "to": "strip:4",
+                  "read": [
+                    "data:2"
+                  ],
+                  "value": 0
+                }
+              ],
+              "scalar": 0,
+              "note": "对角主元等于 0 才置 1。"
+            }
+          ]
+        },
+        {
+          "name": "乘子 2",
+          "code": "Muls → Duplicate → Copy",
+          "note": "整列除以 -2.0，对角线及以上的乘子清零。只将下方的乘子拷回原列。",
+          "ms": 2800,
+          "barrier": "",
+          "events": [
+            {
+              "core": 1,
+              "time": [
+                0,
+                45
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Muls",
+              "tag": "ratio2",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "data:0",
+                    "data:2"
+                  ],
+                  "value": -0.0
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "data:1",
+                    "data:2"
+                  ],
+                  "value": -1.0
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "data:2",
+                    "data:2"
+                  ],
+                  "value": 1.0
+                }
+              ],
+              "scalar": -0.5
+            },
+            {
+              "core": 1,
+              "time": [
+                45,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "fill",
+              "tag": "clear2",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [],
+                  "value": 0
+                },
+                {
+                  "to": "strip:1",
+                  "read": [],
+                  "value": 0
+                },
+                {
+                  "to": "strip:2",
+                  "read": [],
+                  "value": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "广播 2",
+          "code": "DataCopy(shared, strip, pitch + 8) → SyncAll()",
+          "note": "AIV 1 发布乘子、行号和零标志。全核到齐后才能读。",
+          "ms": 2100,
+          "barrier": "SyncAll · 发布",
+          "events": [
+            {
+              "core": 1,
+              "time": [
+                0,
+                72
+              ],
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "tag": "send2",
+              "rows": [
+                {
+                  "to": "shared:0",
+                  "read": [
+                    "strip:0"
+                  ]
+                },
+                {
+                  "to": "shared:1",
+                  "read": [
+                    "strip:1"
+                  ]
+                },
+                {
+                  "to": "shared:2",
+                  "read": [
+                    "strip:2"
+                  ]
+                },
+                {
+                  "to": "shared:3",
+                  "read": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "shared:4",
+                  "read": [
+                    "strip:4"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "更新 2",
+          "code": "swaps[step] = row + 1",
+          "note": "记录 pivots[2] = 3。最后一列无右列，检查零主元。",
+          "ms": 2300,
+          "barrier": "SyncAll · 步末",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                19
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "recv2",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "shared:0"
+                  ]
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "shared:1"
+                  ]
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "shared:2"
+                  ]
+                },
+                {
+                  "to": "strip:3",
+                  "read": [
+                    "shared:3"
+                  ]
+                },
+                {
+                  "to": "strip:4",
+                  "read": [
+                    "shared:4"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                19,
+                29
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "inc",
+              "tag": "pivot2",
+              "rows": [
+                {
+                  "to": "swaps:2",
+                  "read": [
+                    "strip:3"
+                  ],
+                  "value": 3
+                }
+              ],
+              "scalar": 1
+            },
+            {
+              "core": 0,
+              "time": [
+                29,
+                84
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "singular",
+              "tag": "status2",
+              "rows": [
+                {
+                  "to": "status:0",
+                  "read": [
+                    "status:0",
+                    "strip:4"
+                  ],
+                  "value": 0
+                }
+              ],
+              "note": "只记录首个零主元的步骤号。"
+            },
+            {
+              "core": 1,
+              "time": [
+                19,
+                29
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "inc",
+              "tag": "pivot2",
+              "rows": [
+                {
+                  "to": "swaps:2",
+                  "read": [
+                    "strip:3"
+                  ],
+                  "value": 3
+                }
+              ],
+              "scalar": 1
+            },
+            {
+              "core": 1,
+              "time": [
+                29,
+                84
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "singular",
+              "tag": "status2",
+              "rows": [
+                {
+                  "to": "status:0",
+                  "read": [
+                    "status:0",
+                    "strip:4"
+                  ],
+                  "value": 0
+                }
+              ],
+              "note": "只记录首个零主元的步骤号。"
+            }
+          ]
+        },
+        {
+          "name": "写回",
+          "code": "DataCopyPad(dst, data) · first == 0 → pivots, info",
+          "note": "各核写自己的列。只有首列核写回主元历史和首个零主元位置。",
+          "ms": 3500,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                10
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "saveStatus",
+              "rows": [
+                {
+                  "to": "swaps:3",
+                  "read": [
+                    "status:0"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                10,
+                60
+              ],
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "tag": "write",
+              "rows": [
+                {
+                  "to": "lu:0",
+                  "read": [
+                    "data:0"
+                  ]
+                },
+                {
+                  "to": "lu:1",
+                  "read": [
+                    "data:1"
+                  ]
+                },
+                {
+                  "to": "lu:2",
+                  "read": [
+                    "data:2"
+                  ]
+                },
+                {
+                  "to": "lu:3",
+                  "read": [
+                    "data:3"
+                  ]
+                },
+                {
+                  "to": "lu:4",
+                  "read": [
+                    "data:4"
+                  ]
+                },
+                {
+                  "to": "lu:5",
+                  "read": [
+                    "data:5"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 1,
+              "time": [
+                0,
+                10
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "saveStatus",
+              "rows": [
+                {
+                  "to": "swaps:3",
+                  "read": [
+                    "status:0"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 1,
+              "time": [
+                10,
+                60
+              ],
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "tag": "write",
+              "rows": [
+                {
+                  "to": "lu:6",
+                  "read": [
+                    "data:0"
+                  ]
+                },
+                {
+                  "to": "lu:7",
+                  "read": [
+                    "data:1"
+                  ]
+                },
+                {
+                  "to": "lu:8",
+                  "read": [
+                    "data:2"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                60,
+                84
+              ],
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "tag": "indices",
+              "rows": [
+                {
+                  "to": "pivots:0",
+                  "read": [
+                    "swaps:0"
+                  ]
+                },
+                {
+                  "to": "pivots:1",
+                  "read": [
+                    "swaps:1"
+                  ]
+                },
+                {
+                  "to": "pivots:2",
+                  "read": [
+                    "swaps:2"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                84,
+                100
+              ],
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "tag": "info",
+              "rows": [
+                {
+                  "to": "info:0",
+                  "read": [
+                    "swaps:3"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "projections": {
+    "delayed": {
+      "label": "高精度延迟累加",
+      "meta": "3×3 · FP32 · 列主序",
+      "expression": "P A = L U · 下方存乘子，对角线及上方存 U",
+      "sources": [
+        "data/pyg-ascend/kernels/linalg/arch22/column_tiling.h",
+        "data/pyg-ascend/kernels/linalg/linalg_lu_factor/op_host/arch22/linalg_lu_factor_tiling.cpp",
+        "data/pyg-ascend/kernels/linalg/linalg_lu_factor/op_kernel/arch22/lu_factor_tiling.h",
+        "data/pyg-ascend/kernels/linalg/linalg_lu_factor/op_kernel/arch22/pyg_ascend_lu_factor.cpp"
+      ],
+      "hint": "缩小演示协作路径，真实 3×3 不会分核。每步两次 SyncAll，所有核都要到齐。",
+      "dispatch": {
+        "policy": "arch22",
+        "selected": "delayed",
+        "facts": {
+          "split": true,
+          "accumulate": true
+        },
+        "inputs": [
+          [
+            "投影",
+            "3 × 3 FP32"
+          ],
+          [
+            "列主序",
+            "a[b,col,row]"
+          ]
+        ],
+        "resources": [
+          [
+            "演示 AIV",
+            2
+          ],
+          [
+            "pitch",
+            8
+          ]
+        ],
+        "note": "缩小演示协作路径，真实 3×3 不会分核。每步两次 SyncAll，所有核都要到齐。",
+        "emit": {
+          "blocks": 2,
+          "fields": [
+            [
+              "columns",
+              2
+            ],
+            [
+              "groups",
+              1
+            ]
+          ]
+        }
+      },
+      "tensors": [
+        {
+          "id": "a",
+          "values": [
+            2,
+            4,
+            2,
+            2,
+            2,
+            3,
+            -1,
+            0,
+            2
+          ],
+          "color": "cyan",
+          "shape": [
+            3,
+            3
+          ],
+          "major": "col",
+          "detail": "FP32 · 列主序",
+          "dtype": "FP32"
+        },
+        {
+          "id": "lu",
+          "size": 9,
+          "output": true,
+          "color": "gold",
+          "shape": [
+            3,
+            3
+          ],
+          "major": "col",
+          "detail": "FP32 · 列主序",
+          "dtype": "FP32"
+        },
+        {
+          "id": "pivots",
+          "size": 3,
+          "color": "violet",
+          "output": true,
+          "detail": "INT32 · 从 1 数"
+        },
+        {
+          "id": "info",
+          "size": 1,
+          "color": "rose",
+          "output": true,
+          "detail": "INT32 · 0 表示成功"
+        },
+        {
+          "id": "shared",
+          "role": "workspace",
+          "color": "mint",
+          "size": 5,
+          "detail": "GM Workspace · 主元条",
+          "indices": [
+            "乘子0",
+            "乘子1",
+            "乘子2",
+            "行号",
+            "零标志"
+          ],
+          "offsets": [
+            0,
+            1,
+            2,
+            8,
+            9
+          ]
+        }
+      ],
+      "cores": [
+        {
+          "note": "持有列 0、1",
+          "banks": [
+            {
+              "id": "data",
+              "caption": "驻留列",
+              "color": "cyan",
+              "size": 6,
+              "shape": [
+                3,
+                2
+              ],
+              "major": "col",
+              "offsets": [
+                0,
+                1,
+                2,
+                8,
+                9,
+                10
+              ],
+              "indices": [
+                "0,0",
+                "1,0",
+                "2,0",
+                "0,1",
+                "1,1",
+                "2,1"
+              ]
+            },
+            {
+              "id": "updates",
+              "caption": "累计更新",
+              "color": "gold",
+              "size": 6,
+              "shape": [
+                3,
+                2
+              ],
+              "major": "col",
+              "offsets": [
+                0,
+                1,
+                2,
+                8,
+                9,
+                10
+              ],
+              "indices": [
+                "0,0",
+                "1,0",
+                "2,0",
+                "0,1",
+                "1,1",
+                "2,1"
+              ]
+            },
+            {
+              "id": "strip",
+              "caption": "主元条",
+              "color": "mint",
+              "size": 5,
+              "slotLabels": [
+                "乘子0",
+                "乘子1",
+                "乘子2",
+                "行号",
+                "零标志"
+              ],
+              "offsets": [
+                0,
+                1,
+                2,
+                8,
+                9
+              ]
+            },
+            {
+              "id": "swaps",
+              "caption": "换行记录",
+              "color": "violet",
+              "size": 4,
+              "slotLabels": [
+                "主元0",
+                "主元1",
+                "主元2",
+                "info"
+              ],
+              "offsets": [
+                0,
+                1,
+                2,
+                8
+              ]
+            },
+            {
+              "id": "status",
+              "color": "rose",
+              "size": 1,
+              "space": "scalar",
+              "slotLabels": [
+                "singular"
+              ]
+            }
+          ],
+          "parallel": true
+        },
+        {
+          "note": "持有列 2",
+          "banks": [
+            {
+              "id": "data",
+              "caption": "驻留列",
+              "color": "cyan",
+              "size": 3,
+              "shape": [
+                3,
+                1
+              ],
+              "major": "col",
+              "offsets": [
+                0,
+                1,
+                2
+              ],
+              "indices": [
+                "0,2",
+                "1,2",
+                "2,2"
+              ]
+            },
+            {
+              "id": "updates",
+              "caption": "累计更新",
+              "color": "gold",
+              "size": 3,
+              "shape": [
+                3,
+                1
+              ],
+              "major": "col",
+              "offsets": [
+                0,
+                1,
+                2
+              ],
+              "indices": [
+                "0,2",
+                "1,2",
+                "2,2"
+              ]
+            },
+            {
+              "id": "strip",
+              "caption": "主元条",
+              "color": "mint",
+              "size": 5,
+              "slotLabels": [
+                "乘子0",
+                "乘子1",
+                "乘子2",
+                "行号",
+                "零标志"
+              ],
+              "offsets": [
+                0,
+                1,
+                2,
+                8,
+                9
+              ]
+            },
+            {
+              "id": "swaps",
+              "caption": "换行记录",
+              "color": "violet",
+              "size": 4,
+              "slotLabels": [
+                "主元0",
+                "主元1",
+                "主元2",
+                "info"
+              ],
+              "offsets": [
+                0,
+                1,
+                2,
+                8
+              ]
+            },
+            {
+              "id": "status",
+              "color": "rose",
+              "size": 1,
+              "space": "scalar",
+              "slotLabels": [
+                "singular"
+              ]
+            }
+          ],
+          "parallel": true
+        }
+      ],
+      "steps": [
+        {
+          "name": "分核",
+          "code": "TileColumns → Factor",
+          "note": "缩小演示协作路径，真实 3×3 不会分核。每步两次 SyncAll，所有核都要到齐。",
+          "ms": 2300,
+          "barrier": "",
+          "events": []
+        },
+        {
+          "name": "搬列",
+          "code": "DataCopyPad(data, src[offset], columns, …)",
+          "note": "每列三个数连续。UB 列间距补齐至 8，图中省略填充。",
+          "ms": 2600,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                22
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "load0",
+              "rows": [
+                {
+                  "to": "data:0",
+                  "read": [
+                    "a:0"
+                  ]
+                },
+                {
+                  "to": "data:1",
+                  "read": [
+                    "a:1"
+                  ]
+                },
+                {
+                  "to": "data:2",
+                  "read": [
+                    "a:2"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                67,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "fill",
+              "tag": "zero",
+              "rows": [
+                {
+                  "to": "updates:0",
+                  "read": [],
+                  "value": 0
+                },
+                {
+                  "to": "updates:1",
+                  "read": [],
+                  "value": 0
+                },
+                {
+                  "to": "updates:2",
+                  "read": [],
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                22,
+                44
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "load1",
+              "rows": [
+                {
+                  "to": "data:3",
+                  "read": [
+                    "a:3"
+                  ]
+                },
+                {
+                  "to": "data:4",
+                  "read": [
+                    "a:4"
+                  ]
+                },
+                {
+                  "to": "data:5",
+                  "read": [
+                    "a:5"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                67,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "fill",
+              "tag": "zero",
+              "rows": [
+                {
+                  "to": "updates:3",
+                  "read": [],
+                  "value": 0
+                },
+                {
+                  "to": "updates:4",
+                  "read": [],
+                  "value": 0
+                },
+                {
+                  "to": "updates:5",
+                  "read": [],
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "core": 1,
+              "time": [
+                44,
+                66
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "load2",
+              "rows": [
+                {
+                  "to": "data:0",
+                  "read": [
+                    "a:6"
+                  ]
+                },
+                {
+                  "to": "data:1",
+                  "read": [
+                    "a:7"
+                  ]
+                },
+                {
+                  "to": "data:2",
+                  "read": [
+                    "a:8"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 1,
+              "time": [
+                67,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "fill",
+              "tag": "zero",
+              "rows": [
+                {
+                  "to": "updates:0",
+                  "read": [],
+                  "value": 0
+                },
+                {
+                  "to": "updates:1",
+                  "read": [],
+                  "value": 0
+                },
+                {
+                  "to": "updates:2",
+                  "read": [],
+                  "value": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "主元 0",
+          "code": "Add → Abs → Duplicate → ReduceMax → Swap",
+          "note": "列 0 只比较后缀 [2, 4, 2]。最大绝对值在行 1。交换行 0 和行 1。",
+          "ms": 4200,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                15
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "+",
+              "tag": "add0",
+              "rows": [
+                {
+                  "to": "data:0",
+                  "read": [
+                    "data:0",
+                    "updates:0"
+                  ]
+                },
+                {
+                  "to": "data:1",
+                  "read": [
+                    "data:1",
+                    "updates:1"
+                  ]
+                },
+                {
+                  "to": "data:2",
+                  "read": [
+                    "data:2",
+                    "updates:2"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                15,
+                33
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Abs",
+              "tag": "abs0",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "data:0"
+                  ],
+                  "value": 2
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "data:1"
+                  ],
+                  "value": 4
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "data:2"
+                  ],
+                  "value": 2
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                44,
+                60
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "ReduceMax",
+              "tag": "peak0",
+              "rows": [
+                {
+                  "to": "strip:3",
+                  "read": [
+                    "strip:0",
+                    "strip:1",
+                    "strip:2"
+                  ],
+                  "value": 1
+                }
+              ],
+              "note": "取最大绝对值首次出现的行下标。"
+            },
+            {
+              "core": 0,
+              "time": [
+                60,
+                85
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap0_0",
+              "rows": [
+                {
+                  "to": "data:0",
+                  "read": [
+                    "data:1"
+                  ],
+                  "value": 4,
+                  "controls": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "data:1",
+                  "read": [
+                    "data:0"
+                  ],
+                  "value": 2,
+                  "controls": [
+                    "strip:3"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                85,
+                100
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "=",
+              "tag": "flag0",
+              "rows": [
+                {
+                  "to": "strip:4",
+                  "read": [
+                    "data:0"
+                  ],
+                  "value": 0
+                }
+              ],
+              "scalar": 0,
+              "note": "对角主元等于 0 才置 1。"
+            }
+          ]
+        },
+        {
+          "name": "乘子 0",
+          "code": "Muls → Duplicate → Copy",
+          "note": "整列除以 4，对角线及以上的乘子清零。只将下方的乘子拷回原列。",
+          "ms": 2800,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                45
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Muls",
+              "tag": "ratio0",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "data:0",
+                    "data:0"
+                  ],
+                  "value": 1.0
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "data:1",
+                    "data:0"
+                  ],
+                  "value": 0.5
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "data:2",
+                    "data:0"
+                  ],
+                  "value": 0.5
+                }
+              ],
+              "scalar": 0.25
+            },
+            {
+              "core": 0,
+              "time": [
+                45,
+                68
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "fill",
+              "tag": "clear0",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [],
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                68,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "keep0",
+              "rows": [
+                {
+                  "to": "data:1",
+                  "read": [
+                    "strip:1"
+                  ]
+                },
+                {
+                  "to": "data:2",
+                  "read": [
+                    "strip:2"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "广播 0",
+          "code": "DataCopy(shared, strip, pitch + 8) → SyncAll()",
+          "note": "AIV 0 发布乘子、行号和零标志。全核到齐后才能读。",
+          "ms": 2100,
+          "barrier": "SyncAll · 发布",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                72
+              ],
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "tag": "send0",
+              "rows": [
+                {
+                  "to": "shared:0",
+                  "read": [
+                    "strip:0"
+                  ]
+                },
+                {
+                  "to": "shared:1",
+                  "read": [
+                    "strip:1"
+                  ]
+                },
+                {
+                  "to": "shared:2",
+                  "read": [
+                    "strip:2"
+                  ]
+                },
+                {
+                  "to": "shared:3",
+                  "read": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "shared:4",
+                  "read": [
+                    "strip:4"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "更新 0",
+          "code": "swaps[step] = row + 1 → Swap → Axpy",
+          "note": "记录 pivots[0] = 2。其他列同步换行，右列再减去上方系数乘主元条。",
+          "ms": 4900,
+          "barrier": "SyncAll · 步末",
+          "events": [
+            {
+              "core": 1,
+              "time": [
+                0,
+                19
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "recv0",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "shared:0"
+                  ]
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "shared:1"
+                  ]
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "shared:2"
+                  ]
+                },
+                {
+                  "to": "strip:3",
+                  "read": [
+                    "shared:3"
+                  ]
+                },
+                {
+                  "to": "strip:4",
+                  "read": [
+                    "shared:4"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                19,
+                29
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "inc",
+              "tag": "pivot0",
+              "rows": [
+                {
+                  "to": "swaps:0",
+                  "read": [
+                    "strip:3"
+                  ],
+                  "value": 2
+                }
+              ],
+              "scalar": 1
+            },
+            {
+              "core": 0,
+              "time": [
+                29,
+                38
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "singular",
+              "tag": "status0",
+              "rows": [
+                {
+                  "to": "status:0",
+                  "read": [
+                    "strip:4"
+                  ],
+                  "value": 0
+                }
+              ],
+              "note": "只记录首个零主元的步骤号。"
+            },
+            {
+              "core": 1,
+              "time": [
+                19,
+                29
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "inc",
+              "tag": "pivot0",
+              "rows": [
+                {
+                  "to": "swaps:0",
+                  "read": [
+                    "strip:3"
+                  ],
+                  "value": 2
+                }
+              ],
+              "scalar": 1
+            },
+            {
+              "core": 1,
+              "time": [
+                29,
+                38
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "singular",
+              "tag": "status0",
+              "rows": [
+                {
+                  "to": "status:0",
+                  "read": [
+                    "strip:4"
+                  ],
+                  "value": 0
+                }
+              ],
+              "note": "只记录首个零主元的步骤号。"
+            },
+            {
+              "core": 0,
+              "time": [
+                38,
+                47
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap0_1",
+              "rows": [
+                {
+                  "to": "data:3",
+                  "read": [
+                    "data:4"
+                  ],
+                  "value": 2,
+                  "controls": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "data:4",
+                  "read": [
+                    "data:3"
+                  ],
+                  "value": 2,
+                  "controls": [
+                    "strip:3"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                47,
+                53
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "delta0_1",
+              "rows": [
+                {
+                  "to": "updates:3",
+                  "read": [
+                    "updates:4"
+                  ],
+                  "value": 0,
+                  "controls": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "updates:4",
+                  "read": [
+                    "updates:3"
+                  ],
+                  "value": 0,
+                  "controls": [
+                    "strip:3"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                53,
+                67
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Axpy",
+              "tag": "axpy0_1",
+              "rows": [
+                {
+                  "to": "updates:3",
+                  "read": [
+                    "updates:3",
+                    "strip:0",
+                    "data:3",
+                    "updates:3"
+                  ],
+                  "value": 0
+                },
+                {
+                  "to": "updates:4",
+                  "read": [
+                    "updates:4",
+                    "strip:1",
+                    "data:3",
+                    "updates:3"
+                  ],
+                  "value": -1.0
+                },
+                {
+                  "to": "updates:5",
+                  "read": [
+                    "updates:5",
+                    "strip:2",
+                    "data:3",
+                    "updates:3"
+                  ],
+                  "value": -1.0
+                }
+              ],
+              "scalar": -2,
+              "note": "列 1 的三个元素同时加上 -2 × 主元条。"
+            },
+            {
+              "core": 1,
+              "time": [
+                67,
+                76
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap0_2",
+              "rows": [
+                {
+                  "to": "data:0",
+                  "read": [
+                    "data:1"
+                  ],
+                  "value": 0,
+                  "controls": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "data:1",
+                  "read": [
+                    "data:0"
+                  ],
+                  "value": -1,
+                  "controls": [
+                    "strip:3"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 1,
+              "time": [
+                76,
+                82
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "delta0_2",
+              "rows": [
+                {
+                  "to": "updates:0",
+                  "read": [
+                    "updates:1"
+                  ],
+                  "value": 0,
+                  "controls": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "updates:1",
+                  "read": [
+                    "updates:0"
+                  ],
+                  "value": 0,
+                  "controls": [
+                    "strip:3"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 1,
+              "time": [
+                82,
+                96
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Axpy",
+              "tag": "axpy0_2",
+              "rows": [
+                {
+                  "to": "updates:0",
+                  "read": [
+                    "updates:0",
+                    "strip:0",
+                    "data:0",
+                    "updates:0"
+                  ],
+                  "value": 0
+                },
+                {
+                  "to": "updates:1",
+                  "read": [
+                    "updates:1",
+                    "strip:1",
+                    "data:0",
+                    "updates:0"
+                  ],
+                  "value": 0.0
+                },
+                {
+                  "to": "updates:2",
+                  "read": [
+                    "updates:2",
+                    "strip:2",
+                    "data:0",
+                    "updates:0"
+                  ],
+                  "value": 0.0
+                }
+              ],
+              "scalar": 0,
+              "note": "列 2 的三个元素同时加上 0 × 主元条。"
+            }
+          ]
+        },
+        {
+          "name": "主元 1",
+          "code": "Add → Abs → Duplicate → ReduceMax → Swap",
+          "note": "列 1 只比较后缀 [1.0, 2.0]。最大绝对值在行 2。交换行 1 和行 2。",
+          "ms": 4200,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                15
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "+",
+              "tag": "add1",
+              "rows": [
+                {
+                  "to": "data:3",
+                  "read": [
+                    "data:3",
+                    "updates:3"
+                  ]
+                },
+                {
+                  "to": "data:4",
+                  "read": [
+                    "data:4",
+                    "updates:4"
+                  ]
+                },
+                {
+                  "to": "data:5",
+                  "read": [
+                    "data:5",
+                    "updates:5"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                15,
+                33
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Abs",
+              "tag": "abs1",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "data:3"
+                  ],
+                  "value": 2
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "data:4"
+                  ],
+                  "value": 1.0
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "data:5"
+                  ],
+                  "value": 2.0
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                33,
+                44
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "fill",
+              "tag": "mask1",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [],
+                  "value": -1
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                44,
+                60
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "ReduceMax",
+              "tag": "peak1",
+              "rows": [
+                {
+                  "to": "strip:3",
+                  "read": [
+                    "strip:0",
+                    "strip:1",
+                    "strip:2"
+                  ],
+                  "value": 2
+                }
+              ],
+              "note": "取最大绝对值首次出现的行下标。"
+            },
+            {
+              "core": 0,
+              "time": [
+                60,
+                85
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap1_1",
+              "rows": [
+                {
+                  "to": "data:4",
+                  "read": [
+                    "data:5"
+                  ],
+                  "value": 2.0,
+                  "controls": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "data:5",
+                  "read": [
+                    "data:4"
+                  ],
+                  "value": 1.0,
+                  "controls": [
+                    "strip:3"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                85,
+                100
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "=",
+              "tag": "flag1",
+              "rows": [
+                {
+                  "to": "strip:4",
+                  "read": [
+                    "data:4"
+                  ],
+                  "value": 0
+                }
+              ],
+              "scalar": 0,
+              "note": "对角主元等于 0 才置 1。"
+            }
+          ]
+        },
+        {
+          "name": "乘子 1",
+          "code": "Muls → Duplicate → Copy",
+          "note": "整列除以 2.0，对角线及以上的乘子清零。只将下方的乘子拷回原列。",
+          "ms": 2800,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                45
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Muls",
+              "tag": "ratio1",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "data:3",
+                    "data:4"
+                  ],
+                  "value": 1.0
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "data:4",
+                    "data:4"
+                  ],
+                  "value": 1.0
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "data:5",
+                    "data:4"
+                  ],
+                  "value": 0.5
+                }
+              ],
+              "scalar": 0.5
+            },
+            {
+              "core": 0,
+              "time": [
+                45,
+                68
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "fill",
+              "tag": "clear1",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [],
+                  "value": 0
+                },
+                {
+                  "to": "strip:1",
+                  "read": [],
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                68,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "keep1",
+              "rows": [
+                {
+                  "to": "data:5",
+                  "read": [
+                    "strip:2"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "广播 1",
+          "code": "DataCopy(shared, strip, pitch + 8) → SyncAll()",
+          "note": "AIV 0 发布乘子、行号和零标志。全核到齐后才能读。",
+          "ms": 2100,
+          "barrier": "SyncAll · 发布",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                72
+              ],
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "tag": "send1",
+              "rows": [
+                {
+                  "to": "shared:0",
+                  "read": [
+                    "strip:0"
+                  ]
+                },
+                {
+                  "to": "shared:1",
+                  "read": [
+                    "strip:1"
+                  ]
+                },
+                {
+                  "to": "shared:2",
+                  "read": [
+                    "strip:2"
+                  ]
+                },
+                {
+                  "to": "shared:3",
+                  "read": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "shared:4",
+                  "read": [
+                    "strip:4"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "更新 1",
+          "code": "swaps[step] = row + 1 → Swap → Axpy",
+          "note": "记录 pivots[1] = 3。其他列同步换行，右列再减去上方系数乘主元条。",
+          "ms": 4900,
+          "barrier": "SyncAll · 步末",
+          "events": [
+            {
+              "core": 1,
+              "time": [
+                0,
+                19
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "recv1",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "shared:0"
+                  ]
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "shared:1"
+                  ]
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "shared:2"
+                  ]
+                },
+                {
+                  "to": "strip:3",
+                  "read": [
+                    "shared:3"
+                  ]
+                },
+                {
+                  "to": "strip:4",
+                  "read": [
+                    "shared:4"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                19,
+                29
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "inc",
+              "tag": "pivot1",
+              "rows": [
+                {
+                  "to": "swaps:1",
+                  "read": [
+                    "strip:3"
+                  ],
+                  "value": 3
+                }
+              ],
+              "scalar": 1
+            },
+            {
+              "core": 0,
+              "time": [
+                29,
+                38
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "singular",
+              "tag": "status1",
+              "rows": [
+                {
+                  "to": "status:0",
+                  "read": [
+                    "status:0",
+                    "strip:4"
+                  ],
+                  "value": 0
+                }
+              ],
+              "note": "只记录首个零主元的步骤号。"
+            },
+            {
+              "core": 1,
+              "time": [
+                19,
+                29
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "inc",
+              "tag": "pivot1",
+              "rows": [
+                {
+                  "to": "swaps:1",
+                  "read": [
+                    "strip:3"
+                  ],
+                  "value": 3
+                }
+              ],
+              "scalar": 1
+            },
+            {
+              "core": 1,
+              "time": [
+                29,
+                38
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "singular",
+              "tag": "status1",
+              "rows": [
+                {
+                  "to": "status:0",
+                  "read": [
+                    "status:0",
+                    "strip:4"
+                  ],
+                  "value": 0
+                }
+              ],
+              "note": "只记录首个零主元的步骤号。"
+            },
+            {
+              "core": 0,
+              "time": [
+                38,
+                47
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap1_0",
+              "rows": [
+                {
+                  "to": "data:1",
+                  "read": [
+                    "data:2"
+                  ],
+                  "value": 0.5,
+                  "controls": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "data:2",
+                  "read": [
+                    "data:1"
+                  ],
+                  "value": 0.5,
+                  "controls": [
+                    "strip:3"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 1,
+              "time": [
+                67,
+                76
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap1_2",
+              "rows": [
+                {
+                  "to": "data:1",
+                  "read": [
+                    "data:2"
+                  ],
+                  "value": 2,
+                  "controls": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "data:2",
+                  "read": [
+                    "data:1"
+                  ],
+                  "value": -1,
+                  "controls": [
+                    "strip:3"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 1,
+              "time": [
+                76,
+                82
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "delta1_2",
+              "rows": [
+                {
+                  "to": "updates:1",
+                  "read": [
+                    "updates:2"
+                  ],
+                  "value": 0.0,
+                  "controls": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "updates:2",
+                  "read": [
+                    "updates:1"
+                  ],
+                  "value": 0.0,
+                  "controls": [
+                    "strip:3"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 1,
+              "time": [
+                82,
+                96
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Axpy",
+              "tag": "axpy1_2",
+              "rows": [
+                {
+                  "to": "updates:0",
+                  "read": [
+                    "updates:0",
+                    "strip:0",
+                    "data:1",
+                    "updates:1"
+                  ],
+                  "value": 0.0
+                },
+                {
+                  "to": "updates:1",
+                  "read": [
+                    "updates:1",
+                    "strip:1",
+                    "data:1",
+                    "updates:1"
+                  ],
+                  "value": 0.0
+                },
+                {
+                  "to": "updates:2",
+                  "read": [
+                    "updates:2",
+                    "strip:2",
+                    "data:1",
+                    "updates:1"
+                  ],
+                  "value": -1.0
+                }
+              ],
+              "scalar": -2.0,
+              "note": "列 2 的三个元素同时加上 -2.0 × 主元条。"
+            }
+          ]
+        },
+        {
+          "name": "主元 2",
+          "code": "Add → Abs → Duplicate → ReduceMax → Swap",
+          "note": "列 2 只比较后缀 [-2.0]。最大绝对值在行 2。无需换行。",
+          "ms": 4200,
+          "barrier": "",
+          "events": [
+            {
+              "core": 1,
+              "time": [
+                0,
+                15
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "+",
+              "tag": "add2",
+              "rows": [
+                {
+                  "to": "data:0",
+                  "read": [
+                    "data:0",
+                    "updates:0"
+                  ]
+                },
+                {
+                  "to": "data:1",
+                  "read": [
+                    "data:1",
+                    "updates:1"
+                  ]
+                },
+                {
+                  "to": "data:2",
+                  "read": [
+                    "data:2",
+                    "updates:2"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 1,
+              "time": [
+                15,
+                33
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Abs",
+              "tag": "abs2",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "data:0"
+                  ],
+                  "value": 0.0
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "data:1"
+                  ],
+                  "value": 2.0
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "data:2"
+                  ],
+                  "value": 2.0
+                }
+              ]
+            },
+            {
+              "core": 1,
+              "time": [
+                33,
+                44
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "fill",
+              "tag": "mask2",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [],
+                  "value": -1
+                },
+                {
+                  "to": "strip:1",
+                  "read": [],
+                  "value": -1
+                }
+              ]
+            },
+            {
+              "core": 1,
+              "time": [
+                44,
+                60
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "ReduceMax",
+              "tag": "peak2",
+              "rows": [
+                {
+                  "to": "strip:3",
+                  "read": [
+                    "strip:0",
+                    "strip:1",
+                    "strip:2"
+                  ],
+                  "value": 2
+                }
+              ],
+              "note": "取最大绝对值首次出现的行下标。"
+            },
+            {
+              "core": 1,
+              "time": [
+                85,
+                100
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "=",
+              "tag": "flag2",
+              "rows": [
+                {
+                  "to": "strip:4",
+                  "read": [
+                    "data:2"
+                  ],
+                  "value": 0
+                }
+              ],
+              "scalar": 0,
+              "note": "对角主元等于 0 才置 1。"
+            }
+          ]
+        },
+        {
+          "name": "乘子 2",
+          "code": "Muls → Duplicate → Copy",
+          "note": "整列除以 -2.0，对角线及以上的乘子清零。只将下方的乘子拷回原列。",
+          "ms": 2800,
+          "barrier": "",
+          "events": [
+            {
+              "core": 1,
+              "time": [
+                0,
+                45
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Muls",
+              "tag": "ratio2",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "data:0",
+                    "data:2"
+                  ],
+                  "value": -0.0
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "data:1",
+                    "data:2"
+                  ],
+                  "value": -1.0
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "data:2",
+                    "data:2"
+                  ],
+                  "value": 1.0
+                }
+              ],
+              "scalar": -0.5
+            },
+            {
+              "core": 1,
+              "time": [
+                45,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "fill",
+              "tag": "clear2",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [],
+                  "value": 0
+                },
+                {
+                  "to": "strip:1",
+                  "read": [],
+                  "value": 0
+                },
+                {
+                  "to": "strip:2",
+                  "read": [],
+                  "value": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "广播 2",
+          "code": "DataCopy(shared, strip, pitch + 8) → SyncAll()",
+          "note": "AIV 1 发布乘子、行号和零标志。全核到齐后才能读。",
+          "ms": 2100,
+          "barrier": "SyncAll · 发布",
+          "events": [
+            {
+              "core": 1,
+              "time": [
+                0,
+                72
+              ],
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "tag": "send2",
+              "rows": [
+                {
+                  "to": "shared:0",
+                  "read": [
+                    "strip:0"
+                  ]
+                },
+                {
+                  "to": "shared:1",
+                  "read": [
+                    "strip:1"
+                  ]
+                },
+                {
+                  "to": "shared:2",
+                  "read": [
+                    "strip:2"
+                  ]
+                },
+                {
+                  "to": "shared:3",
+                  "read": [
+                    "strip:3"
+                  ]
+                },
+                {
+                  "to": "shared:4",
+                  "read": [
+                    "strip:4"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "更新 2",
+          "code": "swaps[step] = row + 1",
+          "note": "记录 pivots[2] = 3。最后一列无右列，检查零主元。",
+          "ms": 2300,
+          "barrier": "SyncAll · 步末",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                19
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "recv2",
+              "rows": [
+                {
+                  "to": "strip:0",
+                  "read": [
+                    "shared:0"
+                  ]
+                },
+                {
+                  "to": "strip:1",
+                  "read": [
+                    "shared:1"
+                  ]
+                },
+                {
+                  "to": "strip:2",
+                  "read": [
+                    "shared:2"
+                  ]
+                },
+                {
+                  "to": "strip:3",
+                  "read": [
+                    "shared:3"
+                  ]
+                },
+                {
+                  "to": "strip:4",
+                  "read": [
+                    "shared:4"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                19,
+                29
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "inc",
+              "tag": "pivot2",
+              "rows": [
+                {
+                  "to": "swaps:2",
+                  "read": [
+                    "strip:3"
+                  ],
+                  "value": 3
+                }
+              ],
+              "scalar": 1
+            },
+            {
+              "core": 0,
+              "time": [
+                29,
+                84
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "singular",
+              "tag": "status2",
+              "rows": [
+                {
+                  "to": "status:0",
+                  "read": [
+                    "status:0",
+                    "strip:4"
+                  ],
+                  "value": 0
+                }
+              ],
+              "note": "只记录首个零主元的步骤号。"
+            },
+            {
+              "core": 1,
+              "time": [
+                19,
+                29
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "inc",
+              "tag": "pivot2",
+              "rows": [
+                {
+                  "to": "swaps:2",
+                  "read": [
+                    "strip:3"
+                  ],
+                  "value": 3
+                }
+              ],
+              "scalar": 1
+            },
+            {
+              "core": 1,
+              "time": [
+                29,
+                84
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "singular",
+              "tag": "status2",
+              "rows": [
+                {
+                  "to": "status:0",
+                  "read": [
+                    "status:0",
+                    "strip:4"
+                  ],
+                  "value": 0
+                }
+              ],
+              "note": "只记录首个零主元的步骤号。"
+            }
+          ]
+        },
+        {
+          "name": "写回",
+          "code": "DataCopyPad(dst, data) · first == 0 → pivots, info",
+          "note": "各核写自己的列。只有首列核写回主元历史和首个零主元位置。",
+          "ms": 3500,
+          "barrier": "",
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                10
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "saveStatus",
+              "rows": [
+                {
+                  "to": "swaps:3",
+                  "read": [
+                    "status:0"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                10,
+                60
+              ],
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "tag": "write",
+              "rows": [
+                {
+                  "to": "lu:0",
+                  "read": [
+                    "data:0"
+                  ]
+                },
+                {
+                  "to": "lu:1",
+                  "read": [
+                    "data:1"
+                  ]
+                },
+                {
+                  "to": "lu:2",
+                  "read": [
+                    "data:2"
+                  ]
+                },
+                {
+                  "to": "lu:3",
+                  "read": [
+                    "data:3"
+                  ]
+                },
+                {
+                  "to": "lu:4",
+                  "read": [
+                    "data:4"
+                  ]
+                },
+                {
+                  "to": "lu:5",
+                  "read": [
+                    "data:5"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 1,
+              "time": [
+                0,
+                10
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "saveStatus",
+              "rows": [
+                {
+                  "to": "swaps:3",
+                  "read": [
+                    "status:0"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 1,
+              "time": [
+                10,
+                60
+              ],
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "tag": "write",
+              "rows": [
+                {
+                  "to": "lu:6",
+                  "read": [
+                    "data:0"
+                  ]
+                },
+                {
+                  "to": "lu:7",
+                  "read": [
+                    "data:1"
+                  ]
+                },
+                {
+                  "to": "lu:8",
+                  "read": [
+                    "data:2"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                60,
+                84
+              ],
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "tag": "indices",
+              "rows": [
+                {
+                  "to": "pivots:0",
+                  "read": [
+                    "swaps:0"
+                  ]
+                },
+                {
+                  "to": "pivots:1",
+                  "read": [
+                    "swaps:1"
+                  ]
+                },
+                {
+                  "to": "pivots:2",
+                  "read": [
+                    "swaps:2"
+                  ]
+                }
+              ]
+            },
+            {
+              "core": 0,
+              "time": [
+                84,
+                100
+              ],
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "tag": "info",
+              "rows": [
+                {
+                  "to": "info:0",
+                  "read": [
+                    "swaps:3"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

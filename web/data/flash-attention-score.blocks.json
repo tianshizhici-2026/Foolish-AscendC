@@ -1,0 +1,24 @@
+{
+  "schema":"ascendc-blocks/1", "axis":"attention",
+  "versions":[{"id":"dense","name":"arch22 · 稠密 BNSD"}],
+  "types":{"FP16":2,"BF16":2},
+  "defaults":{"version":"dense","B":2,"N2":4,"G":1,"S1":512,"S2":2048,"D":128,"cores":4,"type":"FP16"},
+  "presets":[
+    {"name":"长序列 · S1S2 分块刷新","route":"S1S2"},
+    {"name":"中序列 · S1 整行不刷新","S2":1024,"route":"S1"},
+    {"name":"超长序列 · 4 块 Online 迭代","B":1,"N2":2,"G":2,"S1":256,"S2":4096,"route":"S1S2"},
+    {"name":"小序列 · B 模板合并批次","B":8,"N2":2,"S1":64,"S2":128,"D":64,"route":"B"}
+  ],
+  "attention":{"mix":"1:2","kvTile":1024,"short":128,"l1":524288,"scoreLimit":65536,"vecBytes":32768,
+    "source":"arch22/flash_attention_score_tiling_general.cpp · FA_design.md §3 / §5.1"},
+  "strategies":{
+    "S1S2":{"split":"sweep","example":1,"card":{"order":1,"label":"分块 Online Softmax","text":"逐块刷新，最后除分母"}},
+    "S1":{"split":"rows","example":0,"card":{"order":0,"label":"整行 Softmax","text":"S2 不切分"}},
+    "B":{"split":"heads","example":0,"card":{"order":2,"label":"按批分核","text":"同批多头共用 CV 块"}}
+  },
+  "ports":[
+    ["Q","Q","input","cyan","query"],["K","K","input","violet","key"],["V","V","input","rose","value"],
+    ["S_ws","S_ws","workspace","mint","score"],["P_ws","P_ws","workspace","mint","weight"],["O_ws","O_ws","workspace","mint","partial"],
+    ["attention_out","attention_out","output","gold","out"],["softmax_max","softmax_max","output","gold","stats"],["softmax_sum","softmax_sum","output","gold","stats"]
+  ]
+}

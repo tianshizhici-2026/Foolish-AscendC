@@ -44,6 +44,29 @@ function planning(plan,frame) {
 }
 
 export function stageCue(plan,frame) {
+  if (plan.attention) {
+    if (frame.overview || frame.command) return [frame.overview?'overview':'host',plan.choice.name,'核组分工',plan.loop.why]
+    return [frame.step.kind,frame.step.who,frame.step.name,frame.event.note]
+  }
+  if (plan.linalg) {
+    if (frame.overview) return ['overview',plan.choice.name,'执行原理',plan.loop.why]
+    if (frame.command) return ['host','Host','分核与切分',plan.loop.why]
+    const {step,event}=frame
+    const who=step.kind==='sync'?'全核':step.who==='owner'?'主元核':step.who==='peers'?'协作核':'各核'
+    const last=event.block.step===plan.p.order-1
+    const note=last && step.lastNote?step.lastNote:step.note
+    return [step.kind,who,step.name,note]
+  }
+  if (plan.matmul) {
+    if (frame.overview) return ['overview',plan.choice.name,'执行原理',plan.loop.why]
+    if (frame.command) {
+      const c=frame.command
+      return ['host','Host',c.verb??'选择路径',c.note??plan.dispatch.note]
+    }
+    const {item,op,id,task}=frame.event
+    return [op.kind,op.unit+' '+id,op.sync?'CrossCoreSync '+op.sync:item.label,
+      partitionId(task.index)+' · '+item.detail+' · '+item.note]
+  }
   if (plan.segmented && frame.overview) return ['overview',routeLabel(plan.choice.name),'执行原理',plan.r.summary]
   if (plan.segmented && frame.command) {
     const c=frame.command
@@ -112,7 +135,7 @@ export function showCue(root,plan,timeline,frame) {
     el.title=value
   }
   byId('replay-op').hidden=!replay
-  const path=frame.event.op?.gate==='scalar'?'GM → Scalar':
+  const path=plan.linalg || plan.attention?(frame.event.op?.code??''):plan.matmul?(frame.event.op?.engine??''):frame.event.op?.gate==='scalar'?'GM → Scalar':
     frame.event.op?.unit==='scalar'?'Scalar · 标量计算':stage==='load'?plan.program.gate==='dcache'?'GM → L2 → DCache → Scalar':'GM → L2 → MTE2 → UB':
     stage==='write'?'UB → MTE3 → L2 → GM':stage==='compute'?
     plan.program.gate==='dcache'?'Scalar → UB':
@@ -122,5 +145,5 @@ export function showCue(root,plan,timeline,frame) {
   setText(byId('route-reading'),frame.event.item?.skip?'':path)
   byId('operation').dataset.phase=stage
   byId('barrier').hidden=stage!=='sync'
-  setText(byId('barrier'),stage==='sync'?'全核屏障':'')
+  setText(byId('barrier'),stage==='sync'?(plan.linalg?frame.step.code:plan.matmul?frame.event.op.sync:'全核屏障'):'')
 }

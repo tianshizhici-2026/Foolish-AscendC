@@ -1,4 +1,4 @@
-import { clamp, format } from './execution.js'
+import { clamp, displayed } from './execution.js'
 
 const phase = (event,t) => clamp((t-event.begin)/(event.end-event.begin))
 export const arrival = (event,ratio) => event.begin+(event.end-event.begin)*ratio
@@ -48,6 +48,12 @@ export function positions(scene, frame, trace) {
   const current=frame.operations?.current?.u
   const executing=frame.operations?.executing
   const moves = [], active = new Set(moving)
+  function add(u,move) {
+    const owner=u.event.core.id
+    const receded=scene.cores.length>1 && trace.owners.size && !trace.owners.has(owner)
+    moves.push({...move,focus:trace.revisions.has(u) || u===current,primary:u===current,
+      accent:receded?' receded worker-'+owner:''})
+  }
   if (command) {
     for (const link of scene.controls) {
       if (link.stage===command.link) moves.push({point:link.travel(command.ratio),color:link.color || 'control'})
@@ -58,32 +64,32 @@ export function positions(scene, frame, trace) {
     for (const a of p.accesses) {
       const u=a.update
       if (!active.has(u.event)) continue
-      moves.push({point:a.travel(phase(u.event,time)),color:p.global.color,value:a.source.value,
-        focus:u===current || trace.revisions.has(u),primary:u===current,computing:executing?.has(u)})
+      add(u,{point:a.travel(phase(u.event,time)),color:p.global.color,value:displayed(a.source),computing:executing?.has(u)})
     }
   }
+  // On-chip transfers (including MTE1) carry the recorded source revision
+  // without visiting either an ALU operand port or the shared L2 cache.
   for (const core of scene.cores) for (const {u,source,travel} of core.copies) {
-    if (active.has(u.event)) moves.push({point:travel(phase(u.event,time)),color:source.bank.color,
-      value:u.value,focus:trace.revisions.has(u) || u===current,primary:u===current})
+    if (!active.has(u.event)) continue
+    const read=u.args.find(r=>r.cell===source)
+    add(u,{point:travel(phase(u.event,time)),color:source.bank.color,value:displayed(read??u)})
   }
   for (const edge of scene.edges) {
     const {u,operands} = edge
     if (!active.has(u.event) || (frame.panels && !frame.panels.has(edge.panel))) continue
-    const focus = trace.revisions.has(u) || current===u
     const t = phase(u.event,time)
     if (t < .34) {
       for (const a of edge.arrivals) {
         const read = u.parents.find(rev=>rev.cell===a.cell)
-        moves.push({point:a.travel(t/.34),color:a.cell.bank.color,value:read.value,focus,primary:u===current})
+        add(u,{point:a.travel(t/.34),color:a.cell.bank.color,value:displayed(read)})
       }
     } else if (t < .72) {
       const f = (t-.34)/.38
       const original = u.args.find(r=>r.cell===operands[0]) ?? u
       const r = f<.8 ? original : u
-      moves.push({point:edge.travel(f),color:r.cell.bank.color,value:r.value,focus,primary:u===current,
-        computing:executing?.has(u)})
+      add(u,{point:edge.travel(f),color:r.cell.bank.color,value:displayed(r),computing:executing?.has(u)})
     } else {
-      moves.push({point:edge.back((t-.72)/.28),color:u.dest.bank.color,value:u.value,focus,primary:u===current})
+      add(u,{point:edge.back((t-.72)/.28),color:u.dest.bank.color,value:displayed(u)})
     }
   }
   return moves.sort((a,b) => Number(b.primary)-Number(a.primary) || Number(b.focus)-Number(a.focus))
@@ -113,7 +119,7 @@ export function packetLayer(parent,bounds) {
   const pool = []
   // Captions and packets share device coordinates. Measure once per scene,
   // independent of the viewport scale or the current playback position.
-  const captions=Array.from(parent.ownerSVGElement.querySelectorAll('.bank-caption'),el=>{
+  const captions=Array.from(parent.ownerSVGElement.querySelectorAll('.bank-caption,.slot-name'),el=>{
     const {x,y,width:w,height:h}=el.getBBox()
     return {x:x+w/2,y:y+h/2,w,h}
   })
@@ -135,23 +141,23 @@ export function packetLayer(parent,bounds) {
   }
   return moves => {
     const shown = [...captions]
-    for (const [i,{point,color,value,focus,computing}] of moves.entries()) {
-      const msg = format(value)
-      const w = value==null ? 11 : Math.max(29,msg.length*10+10)
+    for (const [i,{point,color,value,focus,computing,accent=''}] of moves.entries()) {
+      const msg = value??''
+      const w = value==null ? 11 : Math.max(29,[...msg].reduce((n,c)=>n+(c.codePointAt(0)>255?16:10),10))
       const h = value==null ? 11 : 25
       const [x,y]=value==null ? point : labelPoint(point,w,h,shown,bounds)
       if (pool.length<=i) allocate()
       const {group,body,text,anchor,pointer} = pool[i]
       if (Math.abs(x-point[0])>w/2 || Math.abs(y-point[1])>h/2) {
         anchor.removeAttribute('display')
-        anchor.setAttribute('class',color)
+        anchor.setAttribute('class',color+accent)
         anchor.setAttribute('transform',`translate(${point})`)
         pointer.setAttribute('x2',x-point[0])
         pointer.setAttribute('y2',y-point[1])
       } else anchor.setAttribute('display','none')
       group.removeAttribute('display')
       group.setAttribute('transform',`translate(${x.toFixed(2)} ${y.toFixed(2)})`)
-      group.setAttribute('class',color + (focus?' primary':'') + (computing?' calculating':''))
+      group.setAttribute('class',color + (focus?' primary':'') + (computing?' calculating':'') + accent)
       for (const [k,v] of Object.entries({x:-w/2, y:-h/2, width:w,height:h,rx:h/2})) body.setAttribute(k,v)
       text.textContent = value==null ? '' : msg
       shown.push({x,y,w,h})

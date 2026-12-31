@@ -100,7 +100,7 @@ export function bindOperations(canvas,plan,nodes,pick) {
   strip.onpointerleave=()=>highlight()
   verb.onclick=()=>current && pick(current.u,false)
   replay.onclick=()=>current && pick(current.u,true)
-  function update(frame) {
+  function update(frame,mathBadge) {
     const {byCore,current:op,phase:stage}=frame.operations
     const u=op?.u
     const changed=current?.u!==u
@@ -123,7 +123,8 @@ export function bindOperations(canvas,plan,nodes,pick) {
       const title=row.title+' · 点击定位到此条完成时'
       setText(chip.title,title)
       el.setAttribute('aria-label',title)
-      fit(chip.label,row.label,63)
+      const badge=row===op?mathBadge:''
+      fit(chip.label,badge||row.label,badge?74:63)
       fit(chip.formula,row.short,121)
     }
     for (const {el,edge} of nodes.edges) {
@@ -160,7 +161,7 @@ export function bindOperations(canvas,plan,nodes,pick) {
       linked.push(t.el)
     }
     if (changed) {
-      setText(context,`AIV ${u.event.core.number} · ${op.unit}`)
+      setText(context,`${u.event.core.label} · ${op.unit}`)
       setText(verb,op.label)
       verb.title=op.title+' · 点击定位到此条完成时'
       setText(effect,op.effect)
@@ -170,7 +171,7 @@ export function bindOperations(canvas,plan,nodes,pick) {
         setText(effect,emptyGroup)
         effect.title=emptyGroup
       } else effect.removeAttribute('title')
-      replay.title=`慢放 AIV ${u.event.core.number} 的这一条操作，完成后暂停`
+      replay.title=`慢放 ${u.event.core.label} 的这一条操作，完成后暂停`
     }
     const syncing=frame.step.barrier && !frame.overview && !frame.moving.length &&
       !plan.events.some(e=>e.step===frame.step && e.end>frame.time)

@@ -87,7 +87,7 @@ export function hostClock(plan,selection) {
   section('assign')
   for (const [i,b] of parts.entries()) {
     const id=b.first%r.blocks,round=Math.floor(b.first/r.blocks)
-    const formula=b.end-b.first===1?`${partitionId(b.first)} → AIV ${id} · 第 ${n(round+1)} 轮`:
+    const formula=b.end-b.first===1?`${partitionId(b.first)} → ${plan.label??'AIV'} ${id} · 第 ${n(round+1)} 轮`:
       `${partitionId(b.first,b.end)} 按核号轮转`
     action(Math.max(180,Math.min(540,1460/parts.length))+(i===parts.length-1?320:0),
       '分配任务',formula,`${n(b.end)} / ${n(primary.count)} 区`,
@@ -112,11 +112,11 @@ export function hostClock(plan,selection) {
   section('packet')
   const shape=r.split==='balanced'?`quotient = ${n(r.sizing.quotient)}  ·  remainder = ${r.sizing.remainder}`:
     `chunkLength = ${n(r.chunk)} ${r.unit}`
-  action(1290,'写入参数',plan.segmented?packet.packed:`${shape}   ·   tileLength = ${n(r.tile)}`,
+  action(1290,'写入参数',plan.segmented || plan.matmul?packet.packed:`${shape}   ·   tileLength = ${n(r.tile)}`,
     'blockDim = '+r.blocks,model.packet.hint.split('\n')[0]+'。下发的长度决定每个核访问的区间。',
     {...path[emit],code:plan.model.host?.illustrative?'示例 · TilingData':'TilingData · SaveToBuffer',
       proof:packet.packed})
-  action(1070,'工作区',packet.workspace,plan.segmented?'workspace[0]':plan.key==null?'示例模型':'TilingKey = '+plan.key,packet.workNote,
+  action(1070,'工作区',packet.workspace,plan.matmul?'GM 中转':plan.segmented?'workspace[0]':plan.key==null?'示例模型':'TilingKey = '+plan.key,packet.workNote,
     {ready:true,code:'Host · workspace',proof:packet.packed})
   section('launch')
   for (const cmd of path.slice(emit+1)) add(cmd.link==='aiv'?880:380,cmd)

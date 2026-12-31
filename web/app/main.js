@@ -1,4 +1,6 @@
+import { captureSync } from './timeline-sync.js'
 import { clamp } from './execution.js'
+import { zoomShortcut } from './zoom-bridge.js'
 import { explorer } from './explorer.js'
 import { library } from './library.js'
 import { legendLayout } from './blocks/legend-layout.js'
@@ -22,7 +24,7 @@ let lastTick = 0
 let animation = 0
 let following = false
 let fine = false
-let timeline, view
+let timeline, view, baseline
 let scale = 1
 let windowHeight = 1
 
@@ -31,10 +33,12 @@ function measure() {
   scale = el('hardware').getBoundingClientRect().height / view.height
   windowHeight = viewport.clientHeight
 }
-function paint(scroll = 'none') {
+el('scene').addEventListener('zoomsettled',measure)
+function paint(scroll = 'none', reveal = false) {
   if (!view) return
+  if (baseline && (time!==baseline.time || overview!==baseline.overview)) baseline.changed=true
   const y = view.draw(time, overview, playing)
-  if (!following || scroll === 'none') return
+  if ((!reveal && !following) || scroll === 'none') return
   const start = y ? el('hardware').offsetTop : 0
   const goal = clamp(start + y * scale - windowHeight * 0.5, 0,
     Math.max(0, start + view.activeBottom * scale - windowHeight))
@@ -72,32 +76,31 @@ function clock() {
     planExpanded:view.bar.expanded,debugOpen:!debug.hidden,
     targetOpen:targetToggle.getAttribute('aria-expanded')==='true',legend:view.legend?.snapshot()}
 }
+function snapshot(point) {
+  return captureSync(timeline,{time,overview,lane:view.lane(),core:point?.core,point},baseline)
+}
 function origin() { return timeline.program?0n:0 }
 function bounded(value,end=timeline.duration) {
   const t=timeline.program && typeof value!=='bigint'?BigInt(Math.round(value)):value
   return t<origin()?origin():t>end?end:t
 }
-function restorePanels(saved) {
+function restorePanels(saved,host=false) {
   debug.hidden=!saved?.debugOpen
   el('debug-toggle').setAttribute('aria-expanded',String(!debug.hidden))
   targetToggle.setAttribute('aria-expanded',String(!!saved?.targetOpen))
   // The first draw follows Host automatically. Manual expansion and the
   // scroll position must win after the drawing has its final dimensions.
-  if (saved) view.bar.expand(saved.planExpanded)
+  if (saved && !host) view.bar.expand(saved.planExpanded)
   measure()
-  viewport.scrollTop=saved?.scrollTop??0
+  viewport.scrollTop=host?0:saved?.scrollTop??0
   if (saved?.legend) el('block-legend').scrollTop=saved.legend.scrollTop
 }
 function restoreProjection(saved) {
   pause()
-  if (saved) {
-    overview=saved.overview
-    time=bounded(saved.time)
-  }
   paint()
-  if (saved) restorePanels(saved)
+  if (saved) restorePanels(saved,!overview && time<=timeline.commands.at(-1)?.finish)
 }
-function install(next,nextView,{saved,initial,where,values,panels=saved}) {
+function install(next,nextView,{saved,initial,where,landing,changed,panels=saved}) {
   const resume=where==='core' && playing && !scrub && !review && next.program
   pause()
   view?.dispose?.()
@@ -107,9 +110,10 @@ function install(next,nextView,{saved,initial,where,values,panels=saved}) {
   if (panels?.legend) view.legend?.restore(panels.legend)
   el('repeat').hidden=!timeline.program
   showRate()
-  if (saved) {
-    overview=saved.overview
-    time=bounded(saved.time)
+  const position=landing??saved
+  if (position) {
+    overview=position.overview
+    time=bounded(position.time)
   } else if (initial!=null) {
     overview=false
     time=bounded(initial)
@@ -117,6 +121,7 @@ function install(next,nextView,{saved,initial,where,values,panels=saved}) {
     overview = true
     time = origin()
   }
+  baseline={time,overview,changed:!!changed}
   el('toggle').disabled=false
   el('seek').disabled=false
   if (resume) {
@@ -125,11 +130,9 @@ function install(next,nextView,{saved,initial,where,values,panels=saved}) {
     animation=requestAnimationFrame(tick)
   }
   paint()
-  restorePanels(panels)
-  if (!saved && values) {
-    const core=el('drawing').querySelector('.core')
-    if (core) viewport.scrollTop+=core.getBoundingClientRect().top-viewport.getBoundingClientRect().top-8
-  }
+  const reveal=landing && !overview
+  restorePanels(panels,reveal && view.bar.expanded)
+  if (reveal) paint('auto',true)
 }
 function pause() {
   cancelAnimationFrame(animation)
@@ -367,9 +370,11 @@ document.addEventListener('keyup', event => {
   if (event.key === 'ArrowRight') endScrub(1)
 })
 document.addEventListener('keydown', event => {
-  if (!view || !(event.target instanceof Element) || event.defaultPrevented || event.isComposing || el('parameters').open) return
+  if (!view || !(event.target instanceof Element) || event.defaultPrevented || event.isComposing ||
+      el('parameters').open || !el('operator-menu').hidden) return
   const dir = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
-  if (event.metaKey || event.altKey || (event.ctrlKey && event.shiftKey)) return
+  if (event.metaKey || (event.ctrlKey && event.shiftKey)) return
+  if (event.altKey) return zoomShortcut(event,dir)
   if (event.target.isContentEditable || event.target.matches('select,textarea,input:not([type="range"])')) return
   if (dir) {
     event.preventDefault()
@@ -413,4 +418,4 @@ targetToggle.onclick=()=>{
   targetToggle.setAttribute('aria-expanded',String(open))
   if (open) el('out-offset').focus()
 }
-library(explorer({install,clock,restoreProjection,pause:()=>{pause();paint()},chooseStep:seekTo,replayOne,replayCuts,replayRound}))
+library(explorer({install,clock,snapshot,restoreProjection,pause:()=>{pause();paint()},chooseStep:seekTo,replayOne,replayCuts,replayRound}))

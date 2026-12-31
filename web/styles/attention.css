@@ -1,0 +1,15 @@
+#params-form.attention label:has(:is([name=e],[name=ub],[name=tile])),
+#attention-guide,body[data-axis=attention] #legend-body > :not(#attention-guide),
+body[data-axis=attention] .step span {display:none}
+body[data-axis=attention] #attention-guide {display:block;padding:8px 17px}
+#attention-guide p {line-height:1.65;color:#425c7c;font-size:14px}
+#attention-guide h3 {margin:18px 0 5px;font-size:15px}
+body[data-axis=attention] #definition {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#flow .attention-map .running .la-engine {fill:#e1eeff;stroke:#2865c5;stroke-width:2}
+#flow .attention-map .running .la-code {fill:#174ca3}
+#flow .attention-map .idle {opacity:.42}
+#flow .attention-map .la-address {font-size:15px}
+#flow .att-dot {fill:#148878}
+#flow .att-tile {fill:#f0f5fc;stroke:#bfd1e6}
+#flow .current .att-tile {fill:#d3f6eb;stroke:#19856c;stroke-width:2}
+#flow .attention-map [data-inspect] {cursor:help}

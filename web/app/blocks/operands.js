@@ -148,6 +148,6 @@ function describe(plan,lane,frame,state) {
 export function formula(plan,lane,frame,state) {
   const [title,a,b]=describe(plan,lane,frame,state)
   const first=!plan.program.groups && plan.loop.whole && !plan.byRow && !plan.p.self && state.kind==='compute' && lane.block.hits
-  return fitted(1405,221,title,'math-title',221,9.6)+line(256,a)+line(289,b)+
-    (first?fitted(1405,320,'首次命中直接填入','math-note',82,9):'')
+  return fitted(1405,218,title,'math-title',first?126:221,9.6)+
+    (first?fitted(1538,218,'首次命中直接填入','math-note',92,9):'')+line(249,a)+line(281,b)
 }

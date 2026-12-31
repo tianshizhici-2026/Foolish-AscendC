@@ -1,0 +1,2240 @@
+{
+  "schema": "ascendc-flow/1",
+  "name": "LinalgLuSolve",
+  "mathTemplate": "lu-solve",
+  "focus": 0,
+  "hostPolicies": {
+    "arch22": [
+      {
+        "id": "transpose",
+        "name": "转置求解 Aᵀx = b",
+        "method": "先解 Uᵀ，再解 Lᵀ，最后逆序换行",
+        "checks": [
+          {
+            "label": "transpose",
+            "left": "$transpose",
+            "op": "==",
+            "right": true
+          }
+        ]
+      },
+      {
+        "id": "normal",
+        "name": "常规求解 Ax = b",
+        "method": "先正序换行，再依次解 L 和 U"
+      }
+    ]
+  },
+  "runs": [
+    {
+      "label": "常规求解 Ax = b",
+      "meta": "3×3 · k = 1 · lu.mT() → LU 的列",
+      "math": {
+        "transpose": false
+      },
+      "expression": "Ax = b  →  LUx = Pb",
+      "sources": [
+        "data/pyg-ascend/pyg_ascend/csrc/linalg/linalg_lu_solve.cpp",
+        "data/pyg-ascend/kernels/linalg/linalg_lu_solve/op_host/arch22/linalg_lu_solve_tiling.cpp",
+        "data/pyg-ascend/kernels/linalg/linalg_lu_solve/op_kernel/arch22/lu_solve_tiling.h",
+        "data/pyg-ascend/kernels/linalg/linalg_lu_solve/op_kernel/arch22/pyg_ascend_lu_solve.cpp"
+      ],
+      "hint": "沿用 LinalgLuFactor 的 LU 与两次换行记录。先按 pivots 换行，把 b 与已换行的 A 对齐。",
+      "dispatch": {
+        "policy": "arch22",
+        "selected": "normal",
+        "facts": {
+          "order": 3,
+          "rhs": 1,
+          "tasks": 1,
+          "transpose": false,
+          "sharedLu": true,
+          "sharedRhs": true
+        },
+        "inputs": [
+          [
+            "矩阵",
+            "3 × 3 FP32"
+          ],
+          [
+            "布局",
+            "lu.mT() → LU 的列"
+          ],
+          [
+            "transpose",
+            false
+          ]
+        ],
+        "resources": [
+          [
+            "AIV",
+            1
+          ],
+          [
+            "pitch",
+            8
+          ],
+          [
+            "UB",
+            "128 B"
+          ]
+        ],
+        "note": "沿用 LinalgLuFactor 的 LU 与两次换行记录。先按 pivots 换行，把 b 与已换行的 A 对齐。",
+        "emit": {
+          "blocks": 1,
+          "fields": [
+            [
+              "tasks",
+              1
+            ],
+            [
+              "rhs",
+              1
+            ]
+          ]
+        }
+      },
+      "tensors": [
+        {
+          "id": "lu",
+          "values": [
+            4,
+            0.5,
+            0.5,
+            2,
+            2,
+            0.5,
+            0,
+            2,
+            -2
+          ],
+          "color": "cyan",
+          "detail": "lu.mT() → LU 的列",
+          "shape": [
+            3,
+            3
+          ],
+          "major": "col"
+        },
+        {
+          "id": "pivots",
+          "values": [
+            2,
+            3,
+            3
+          ],
+          "color": "violet",
+          "detail": "INT32 · 行号从 1 数"
+        },
+        {
+          "id": "rhs",
+          "values": [
+            5,
+            8,
+            10
+          ],
+          "color": "mint",
+          "detail": "FP32 · b 的一列"
+        },
+        {
+          "id": "result",
+          "size": 3,
+          "output": true,
+          "color": "gold",
+          "detail": "FP32 · 解向量 x"
+        }
+      ],
+      "cores": [
+        {
+          "note": "一个右端列 · 两次逐列代入",
+          "banks": [
+            {
+              "id": "y",
+              "size": 3,
+              "color": "gold",
+              "dtype": "FP32",
+              "shape": [
+                1,
+                3
+              ],
+              "indices": [
+                0,
+                1,
+                2
+              ],
+              "caption": "残差 / 回代解"
+            },
+            {
+              "id": "tmp",
+              "size": 3,
+              "color": "mint",
+              "dtype": "FP32",
+              "shape": [
+                1,
+                3
+              ],
+              "indices": [
+                0,
+                1,
+                2
+              ],
+              "caption": "前代解 / 残差"
+            },
+            {
+              "id": "col",
+              "size": 3,
+              "color": "cyan",
+              "dtype": "FP32",
+              "shape": [
+                1,
+                3
+              ],
+              "indices": [
+                0,
+                1,
+                2
+              ],
+              "caption": "当前切片"
+            },
+            {
+              "id": "p",
+              "size": 3,
+              "color": "violet",
+              "dtype": "INT32",
+              "shape": [
+                1,
+                3
+              ],
+              "indices": [
+                0,
+                1,
+                2
+              ],
+              "caption": "主元行号"
+            }
+          ],
+          "parallel": true
+        }
+      ],
+      "steps": [
+        {
+          "name": "准备切片",
+          "code": "matrix = transpose ? lu : lu.mT()",
+          "note": "lu.mT() → LU 的列。每片连续存三个数。一个右端列交给一个 AIV，Workspace 为 0 B。",
+          "ms": 2400,
+          "events": []
+        },
+        {
+          "name": "读入",
+          "code": "DataCopyPad(y, b[source], …) → DataCopyPad(p, swaps[base], …)",
+          "note": "把 b 放进 y，把行号放进 p。每个槽位按 8 个数对齐，只展示有效的三个数。接下来按正序换行。",
+          "ms": 3200,
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                49
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "rhs",
+              "rows": [
+                {
+                  "to": "y:0",
+                  "read": [
+                    "rhs:0"
+                  ]
+                },
+                {
+                  "to": "y:1",
+                  "read": [
+                    "rhs:1"
+                  ]
+                },
+                {
+                  "to": "y:2",
+                  "read": [
+                    "rhs:2"
+                  ]
+                }
+              ],
+              "note": ""
+            },
+            {
+              "core": 0,
+              "time": [
+                50,
+                100
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "pivots",
+              "rows": [
+                {
+                  "to": "p:0",
+                  "read": [
+                    "pivots:0"
+                  ]
+                },
+                {
+                  "to": "p:1",
+                  "read": [
+                    "pivots:1"
+                  ]
+                },
+                {
+                  "to": "p:2",
+                  "read": [
+                    "pivots:2"
+                  ]
+                }
+              ],
+              "note": ""
+            }
+          ]
+        },
+        {
+          "name": "正序换行",
+          "code": "Permute(y, p, n, false)",
+          "note": "从 i = 0 正序换行，得到 Pb。行下标是 p[i] − 1，所以 i = 0、1 都换行，i = 2 不动。",
+          "ms": 4800,
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                33
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap",
+              "rows": [
+                {
+                  "to": "y:0",
+                  "read": [
+                    "y:1"
+                  ],
+                  "controls": [
+                    "p:0"
+                  ],
+                  "value": 8
+                },
+                {
+                  "to": "y:1",
+                  "read": [
+                    "y:0"
+                  ],
+                  "controls": [
+                    "p:0"
+                  ],
+                  "value": 5
+                }
+              ],
+              "note": ""
+            },
+            {
+              "core": 0,
+              "time": [
+                33,
+                66
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap",
+              "rows": [
+                {
+                  "to": "y:1",
+                  "read": [
+                    "y:2"
+                  ],
+                  "controls": [
+                    "p:1"
+                  ],
+                  "value": 10
+                },
+                {
+                  "to": "y:2",
+                  "read": [
+                    "y:1"
+                  ],
+                  "controls": [
+                    "p:1"
+                  ],
+                  "value": 5
+                }
+              ],
+              "note": ""
+            },
+            {
+              "core": 0,
+              "time": [
+                66,
+                100
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Permute",
+              "tag": "skip",
+              "rows": [
+                {
+                  "read": [
+                    "p:2"
+                  ]
+                }
+              ],
+              "note": "行号减一等于当前下标，不写入。"
+            }
+          ]
+        },
+        {
+          "name": "前代 L · 0",
+          "code": "DataCopyPad(col, matrix[0 * n], …) → SetValue → Axpy",
+          "note": "读切片 0。单位对角，直接取残差，存入 tmp[0]。Axpy 更新 y 整列。下一步取 y[1]。",
+          "ms": 4800,
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                34
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "f0col",
+              "rows": [
+                {
+                  "to": "col:0",
+                  "read": [
+                    "lu:0"
+                  ]
+                },
+                {
+                  "to": "col:1",
+                  "read": [
+                    "lu:1"
+                  ]
+                },
+                {
+                  "to": "col:2",
+                  "read": [
+                    "lu:2"
+                  ]
+                }
+              ],
+              "note": ""
+            },
+            {
+              "core": 0,
+              "time": [
+                35,
+                59
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "SetValue",
+              "tag": "f0",
+              "rows": [
+                {
+                  "to": "tmp:0",
+                  "read": [
+                    "y:0"
+                  ],
+                  "value": 8
+                }
+              ],
+              "note": "unit = true，单位对角，直接取残差。"
+            },
+            {
+              "core": 0,
+              "time": [
+                60,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Axpy",
+              "tag": "f0axpy",
+              "rows": [
+                {
+                  "to": "y:0",
+                  "read": [
+                    "y:0",
+                    "col:0",
+                    "tmp:0"
+                  ],
+                  "value": -24
+                },
+                {
+                  "to": "y:1",
+                  "read": [
+                    "y:1",
+                    "col:1",
+                    "tmp:0"
+                  ],
+                  "value": 6.0
+                },
+                {
+                  "to": "y:2",
+                  "read": [
+                    "y:2",
+                    "col:2",
+                    "tmp:0"
+                  ],
+                  "value": 1.0
+                }
+              ],
+              "note": "y ← y − tmp[0] × col。下一步取 y[1]。"
+            }
+          ]
+        },
+        {
+          "name": "前代 L · 1",
+          "code": "DataCopyPad(col, matrix[1 * n], …) → SetValue → Axpy",
+          "note": "读切片 1。单位对角，直接取残差，存入 tmp[1]。Axpy 更新 y 整列。下一步取 y[2]。",
+          "ms": 4800,
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                34
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "f1col",
+              "rows": [
+                {
+                  "to": "col:0",
+                  "read": [
+                    "lu:3"
+                  ]
+                },
+                {
+                  "to": "col:1",
+                  "read": [
+                    "lu:4"
+                  ]
+                },
+                {
+                  "to": "col:2",
+                  "read": [
+                    "lu:5"
+                  ]
+                }
+              ],
+              "note": ""
+            },
+            {
+              "core": 0,
+              "time": [
+                35,
+                59
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "SetValue",
+              "tag": "f1",
+              "rows": [
+                {
+                  "to": "tmp:1",
+                  "read": [
+                    "y:1"
+                  ],
+                  "value": 6.0
+                }
+              ],
+              "note": "unit = true，单位对角，直接取残差。"
+            },
+            {
+              "core": 0,
+              "time": [
+                60,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Axpy",
+              "tag": "f1axpy",
+              "rows": [
+                {
+                  "to": "y:0",
+                  "read": [
+                    "y:0",
+                    "col:0",
+                    "tmp:1"
+                  ],
+                  "value": -36.0
+                },
+                {
+                  "to": "y:1",
+                  "read": [
+                    "y:1",
+                    "col:1",
+                    "tmp:1"
+                  ],
+                  "value": -6.0
+                },
+                {
+                  "to": "y:2",
+                  "read": [
+                    "y:2",
+                    "col:2",
+                    "tmp:1"
+                  ],
+                  "value": -2.0
+                }
+              ],
+              "note": "y ← y − tmp[1] × col。下一步取 y[2]。"
+            }
+          ]
+        },
+        {
+          "name": "前代 L · 2",
+          "code": "DataCopyPad(col, matrix[2 * n], …) → SetValue → Axpy",
+          "note": "读切片 2。单位对角，直接取残差，存入 tmp[2]。Axpy 更新 y 整列。本轮已解完，残差不再使用。",
+          "ms": 4800,
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                34
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "f2col",
+              "rows": [
+                {
+                  "to": "col:0",
+                  "read": [
+                    "lu:6"
+                  ]
+                },
+                {
+                  "to": "col:1",
+                  "read": [
+                    "lu:7"
+                  ]
+                },
+                {
+                  "to": "col:2",
+                  "read": [
+                    "lu:8"
+                  ]
+                }
+              ],
+              "note": ""
+            },
+            {
+              "core": 0,
+              "time": [
+                35,
+                59
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "SetValue",
+              "tag": "f2",
+              "rows": [
+                {
+                  "to": "tmp:2",
+                  "read": [
+                    "y:2"
+                  ],
+                  "value": -2.0
+                }
+              ],
+              "note": "unit = true，单位对角，直接取残差。"
+            },
+            {
+              "core": 0,
+              "time": [
+                60,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Axpy",
+              "tag": "f2axpy",
+              "rows": [
+                {
+                  "to": "y:0",
+                  "read": [
+                    "y:0",
+                    "col:0",
+                    "tmp:2"
+                  ],
+                  "value": -36.0
+                },
+                {
+                  "to": "y:1",
+                  "read": [
+                    "y:1",
+                    "col:1",
+                    "tmp:2"
+                  ],
+                  "value": -2.0
+                },
+                {
+                  "to": "y:2",
+                  "read": [
+                    "y:2",
+                    "col:2",
+                    "tmp:2"
+                  ],
+                  "value": -6.0
+                }
+              ],
+              "note": "y ← y − tmp[2] × col。本轮已解完，残差不再使用。"
+            }
+          ]
+        },
+        {
+          "name": "回代 U · 2",
+          "code": "DataCopyPad(col, matrix[2 * n], …) → SetValue → Axpy",
+          "note": "读切片 2。用残差除以对角元，存入 y[2]。Axpy 更新 tmp 整列。下一步取 tmp[1]。",
+          "ms": 4800,
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                34
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "r2col",
+              "rows": [
+                {
+                  "to": "col:0",
+                  "read": [
+                    "lu:6"
+                  ]
+                },
+                {
+                  "to": "col:1",
+                  "read": [
+                    "lu:7"
+                  ]
+                },
+                {
+                  "to": "col:2",
+                  "read": [
+                    "lu:8"
+                  ]
+                }
+              ],
+              "note": ""
+            },
+            {
+              "core": 0,
+              "time": [
+                35,
+                59
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "÷",
+              "tag": "r2",
+              "rows": [
+                {
+                  "to": "y:2",
+                  "read": [
+                    "tmp:2",
+                    "col:2"
+                  ]
+                }
+              ],
+              "note": "unit = false，用残差除以对角元。"
+            },
+            {
+              "core": 0,
+              "time": [
+                60,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Axpy",
+              "tag": "r2axpy",
+              "rows": [
+                {
+                  "to": "tmp:0",
+                  "read": [
+                    "tmp:0",
+                    "col:0",
+                    "y:2"
+                  ],
+                  "value": 8.0
+                },
+                {
+                  "to": "tmp:1",
+                  "read": [
+                    "tmp:1",
+                    "col:1",
+                    "y:2"
+                  ],
+                  "value": 4.0
+                },
+                {
+                  "to": "tmp:2",
+                  "read": [
+                    "tmp:2",
+                    "col:2",
+                    "y:2"
+                  ],
+                  "value": 0.0
+                }
+              ],
+              "note": "tmp ← tmp − y[2] × col。下一步取 tmp[1]。"
+            }
+          ]
+        },
+        {
+          "name": "回代 U · 1",
+          "code": "DataCopyPad(col, matrix[1 * n], …) → SetValue → Axpy",
+          "note": "读切片 1。用残差除以对角元，存入 y[1]。Axpy 更新 tmp 整列。下一步取 tmp[0]。",
+          "ms": 4800,
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                34
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "r1col",
+              "rows": [
+                {
+                  "to": "col:0",
+                  "read": [
+                    "lu:3"
+                  ]
+                },
+                {
+                  "to": "col:1",
+                  "read": [
+                    "lu:4"
+                  ]
+                },
+                {
+                  "to": "col:2",
+                  "read": [
+                    "lu:5"
+                  ]
+                }
+              ],
+              "note": ""
+            },
+            {
+              "core": 0,
+              "time": [
+                35,
+                59
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "÷",
+              "tag": "r1",
+              "rows": [
+                {
+                  "to": "y:1",
+                  "read": [
+                    "tmp:1",
+                    "col:1"
+                  ]
+                }
+              ],
+              "note": "unit = false，用残差除以对角元。"
+            },
+            {
+              "core": 0,
+              "time": [
+                60,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Axpy",
+              "tag": "r1axpy",
+              "rows": [
+                {
+                  "to": "tmp:0",
+                  "read": [
+                    "tmp:0",
+                    "col:0",
+                    "y:1"
+                  ],
+                  "value": 4.0
+                },
+                {
+                  "to": "tmp:1",
+                  "read": [
+                    "tmp:1",
+                    "col:1",
+                    "y:1"
+                  ],
+                  "value": 0.0
+                },
+                {
+                  "to": "tmp:2",
+                  "read": [
+                    "tmp:2",
+                    "col:2",
+                    "y:1"
+                  ],
+                  "value": -1.0
+                }
+              ],
+              "note": "tmp ← tmp − y[1] × col。下一步取 tmp[0]。"
+            }
+          ]
+        },
+        {
+          "name": "回代 U · 0",
+          "code": "DataCopyPad(col, matrix[0 * n], …) → SetValue → Axpy",
+          "note": "读切片 0。用残差除以对角元，存入 y[0]。Axpy 更新 tmp 整列。本轮已解完，残差不再使用。",
+          "ms": 4800,
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                34
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "r0col",
+              "rows": [
+                {
+                  "to": "col:0",
+                  "read": [
+                    "lu:0"
+                  ]
+                },
+                {
+                  "to": "col:1",
+                  "read": [
+                    "lu:1"
+                  ]
+                },
+                {
+                  "to": "col:2",
+                  "read": [
+                    "lu:2"
+                  ]
+                }
+              ],
+              "note": ""
+            },
+            {
+              "core": 0,
+              "time": [
+                35,
+                59
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "÷",
+              "tag": "r0",
+              "rows": [
+                {
+                  "to": "y:0",
+                  "read": [
+                    "tmp:0",
+                    "col:0"
+                  ]
+                }
+              ],
+              "note": "unit = false，用残差除以对角元。"
+            },
+            {
+              "core": 0,
+              "time": [
+                60,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Axpy",
+              "tag": "r0axpy",
+              "rows": [
+                {
+                  "to": "tmp:0",
+                  "read": [
+                    "tmp:0",
+                    "col:0",
+                    "y:0"
+                  ],
+                  "value": 0.0
+                },
+                {
+                  "to": "tmp:1",
+                  "read": [
+                    "tmp:1",
+                    "col:1",
+                    "y:0"
+                  ],
+                  "value": -0.5
+                },
+                {
+                  "to": "tmp:2",
+                  "read": [
+                    "tmp:2",
+                    "col:2",
+                    "y:0"
+                  ],
+                  "value": -1.5
+                }
+              ],
+              "note": "tmp ← tmp − y[0] × col。本轮已解完，残差不再使用。"
+            }
+          ]
+        },
+        {
+          "name": "写回",
+          "code": "DataCopyPad(x[offset], y, vector)",
+          "note": "从 y 写回 result。代回方程，三行恰好得到 [5, 8, 10]。",
+          "ms": 2300,
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                100
+              ],
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "tag": "write",
+              "rows": [
+                {
+                  "to": "result:0",
+                  "read": [
+                    "y:0"
+                  ]
+                },
+                {
+                  "to": "result:1",
+                  "read": [
+                    "y:1"
+                  ]
+                },
+                {
+                  "to": "result:2",
+                  "read": [
+                    "y:2"
+                  ]
+                }
+              ],
+              "note": ""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "转置求解 Aᵀx = b",
+      "meta": "3×3 · k = 1 · lu → LUᵀ 的列",
+      "math": {
+        "transpose": true
+      },
+      "expression": "Aᵀx = b  →  UᵀLᵀPx = b",
+      "sources": [
+        "data/pyg-ascend/pyg_ascend/csrc/linalg/linalg_lu_solve.cpp",
+        "data/pyg-ascend/kernels/linalg/linalg_lu_solve/op_host/arch22/linalg_lu_solve_tiling.cpp",
+        "data/pyg-ascend/kernels/linalg/linalg_lu_solve/op_kernel/arch22/lu_solve_tiling.h",
+        "data/pyg-ascend/kernels/linalg/linalg_lu_solve/op_kernel/arch22/pyg_ascend_lu_solve.cpp"
+      ],
+      "hint": "沿用 LinalgLuFactor 的 LU 与两次换行记录。这次先解两个三角方程，最后才换行。",
+      "dispatch": {
+        "policy": "arch22",
+        "selected": "transpose",
+        "facts": {
+          "order": 3,
+          "rhs": 1,
+          "tasks": 1,
+          "transpose": true,
+          "sharedLu": true,
+          "sharedRhs": true
+        },
+        "inputs": [
+          [
+            "矩阵",
+            "3 × 3 FP32"
+          ],
+          [
+            "布局",
+            "lu → LUᵀ 的列"
+          ],
+          [
+            "transpose",
+            true
+          ]
+        ],
+        "resources": [
+          [
+            "AIV",
+            1
+          ],
+          [
+            "pitch",
+            8
+          ],
+          [
+            "UB",
+            "128 B"
+          ]
+        ],
+        "note": "沿用 LinalgLuFactor 的 LU 与两次换行记录。这次先解两个三角方程，最后才换行。",
+        "emit": {
+          "blocks": 1,
+          "fields": [
+            [
+              "tasks",
+              1
+            ],
+            [
+              "rhs",
+              1
+            ]
+          ]
+        }
+      },
+      "tensors": [
+        {
+          "id": "lu",
+          "values": [
+            4,
+            2,
+            0,
+            0.5,
+            2,
+            2,
+            0.5,
+            0.5,
+            -2
+          ],
+          "color": "cyan",
+          "detail": "lu → LUᵀ 的列",
+          "shape": [
+            3,
+            3
+          ],
+          "major": "row"
+        },
+        {
+          "id": "pivots",
+          "values": [
+            2,
+            3,
+            3
+          ],
+          "color": "violet",
+          "detail": "INT32 · 行号从 1 数"
+        },
+        {
+          "id": "rhs",
+          "values": [
+            16,
+            15,
+            5
+          ],
+          "color": "mint",
+          "detail": "FP32 · b 的一列"
+        },
+        {
+          "id": "result",
+          "size": 3,
+          "output": true,
+          "color": "gold",
+          "detail": "FP32 · 解向量 x"
+        }
+      ],
+      "cores": [
+        {
+          "note": "一个右端列 · 两次逐列代入",
+          "banks": [
+            {
+              "id": "y",
+              "size": 3,
+              "color": "gold",
+              "dtype": "FP32",
+              "shape": [
+                1,
+                3
+              ],
+              "indices": [
+                0,
+                1,
+                2
+              ],
+              "caption": "残差 / 回代解"
+            },
+            {
+              "id": "tmp",
+              "size": 3,
+              "color": "mint",
+              "dtype": "FP32",
+              "shape": [
+                1,
+                3
+              ],
+              "indices": [
+                0,
+                1,
+                2
+              ],
+              "caption": "前代解 / 残差"
+            },
+            {
+              "id": "col",
+              "size": 3,
+              "color": "cyan",
+              "dtype": "FP32",
+              "shape": [
+                1,
+                3
+              ],
+              "indices": [
+                0,
+                1,
+                2
+              ],
+              "caption": "当前切片"
+            },
+            {
+              "id": "p",
+              "size": 3,
+              "color": "violet",
+              "dtype": "INT32",
+              "shape": [
+                1,
+                3
+              ],
+              "indices": [
+                0,
+                1,
+                2
+              ],
+              "caption": "主元行号"
+            }
+          ],
+          "parallel": true
+        }
+      ],
+      "steps": [
+        {
+          "name": "准备切片",
+          "code": "matrix = transpose ? lu : lu.mT()",
+          "note": "lu → LUᵀ 的列。每片连续存三个数。一个右端列交给一个 AIV，Workspace 为 0 B。",
+          "ms": 2400,
+          "events": []
+        },
+        {
+          "name": "读入",
+          "code": "DataCopyPad(y, b[source], …) → DataCopyPad(p, swaps[base], …)",
+          "note": "把 b 放进 y，把行号放进 p。每个槽位按 8 个数对齐，只展示有效的三个数。转置路径暂不换行。",
+          "ms": 3200,
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                49
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "rhs",
+              "rows": [
+                {
+                  "to": "y:0",
+                  "read": [
+                    "rhs:0"
+                  ]
+                },
+                {
+                  "to": "y:1",
+                  "read": [
+                    "rhs:1"
+                  ]
+                },
+                {
+                  "to": "y:2",
+                  "read": [
+                    "rhs:2"
+                  ]
+                }
+              ],
+              "note": ""
+            },
+            {
+              "core": 0,
+              "time": [
+                50,
+                100
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "pivots",
+              "rows": [
+                {
+                  "to": "p:0",
+                  "read": [
+                    "pivots:0"
+                  ]
+                },
+                {
+                  "to": "p:1",
+                  "read": [
+                    "pivots:1"
+                  ]
+                },
+                {
+                  "to": "p:2",
+                  "read": [
+                    "pivots:2"
+                  ]
+                }
+              ],
+              "note": ""
+            }
+          ]
+        },
+        {
+          "name": "前代 Uᵀ · 0",
+          "code": "DataCopyPad(col, matrix[0 * n], …) → SetValue → Axpy",
+          "note": "读切片 0。用残差除以对角元，存入 tmp[0]。Axpy 更新 y 整列。下一步取 y[1]。",
+          "ms": 4800,
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                34
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "f0col",
+              "rows": [
+                {
+                  "to": "col:0",
+                  "read": [
+                    "lu:0"
+                  ]
+                },
+                {
+                  "to": "col:1",
+                  "read": [
+                    "lu:1"
+                  ]
+                },
+                {
+                  "to": "col:2",
+                  "read": [
+                    "lu:2"
+                  ]
+                }
+              ],
+              "note": ""
+            },
+            {
+              "core": 0,
+              "time": [
+                35,
+                59
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "÷",
+              "tag": "f0",
+              "rows": [
+                {
+                  "to": "tmp:0",
+                  "read": [
+                    "y:0",
+                    "col:0"
+                  ]
+                }
+              ],
+              "note": "unit = false，用残差除以对角元。"
+            },
+            {
+              "core": 0,
+              "time": [
+                60,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Axpy",
+              "tag": "f0axpy",
+              "rows": [
+                {
+                  "to": "y:0",
+                  "read": [
+                    "y:0",
+                    "col:0",
+                    "tmp:0"
+                  ],
+                  "value": 0.0
+                },
+                {
+                  "to": "y:1",
+                  "read": [
+                    "y:1",
+                    "col:1",
+                    "tmp:0"
+                  ],
+                  "value": 7.0
+                },
+                {
+                  "to": "y:2",
+                  "read": [
+                    "y:2",
+                    "col:2",
+                    "tmp:0"
+                  ],
+                  "value": 5.0
+                }
+              ],
+              "note": "y ← y − tmp[0] × col。下一步取 y[1]。"
+            }
+          ]
+        },
+        {
+          "name": "前代 Uᵀ · 1",
+          "code": "DataCopyPad(col, matrix[1 * n], …) → SetValue → Axpy",
+          "note": "读切片 1。用残差除以对角元，存入 tmp[1]。Axpy 更新 y 整列。下一步取 y[2]。",
+          "ms": 4800,
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                34
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "f1col",
+              "rows": [
+                {
+                  "to": "col:0",
+                  "read": [
+                    "lu:3"
+                  ]
+                },
+                {
+                  "to": "col:1",
+                  "read": [
+                    "lu:4"
+                  ]
+                },
+                {
+                  "to": "col:2",
+                  "read": [
+                    "lu:5"
+                  ]
+                }
+              ],
+              "note": ""
+            },
+            {
+              "core": 0,
+              "time": [
+                35,
+                59
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "÷",
+              "tag": "f1",
+              "rows": [
+                {
+                  "to": "tmp:1",
+                  "read": [
+                    "y:1",
+                    "col:1"
+                  ]
+                }
+              ],
+              "note": "unit = false，用残差除以对角元。"
+            },
+            {
+              "core": 0,
+              "time": [
+                60,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Axpy",
+              "tag": "f1axpy",
+              "rows": [
+                {
+                  "to": "y:0",
+                  "read": [
+                    "y:0",
+                    "col:0",
+                    "tmp:1"
+                  ],
+                  "value": -1.75
+                },
+                {
+                  "to": "y:1",
+                  "read": [
+                    "y:1",
+                    "col:1",
+                    "tmp:1"
+                  ],
+                  "value": 0.0
+                },
+                {
+                  "to": "y:2",
+                  "read": [
+                    "y:2",
+                    "col:2",
+                    "tmp:1"
+                  ],
+                  "value": -2.0
+                }
+              ],
+              "note": "y ← y − tmp[1] × col。下一步取 y[2]。"
+            }
+          ]
+        },
+        {
+          "name": "前代 Uᵀ · 2",
+          "code": "DataCopyPad(col, matrix[2 * n], …) → SetValue → Axpy",
+          "note": "读切片 2。用残差除以对角元，存入 tmp[2]。Axpy 更新 y 整列。本轮已解完，残差不再使用。",
+          "ms": 4800,
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                34
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "f2col",
+              "rows": [
+                {
+                  "to": "col:0",
+                  "read": [
+                    "lu:6"
+                  ]
+                },
+                {
+                  "to": "col:1",
+                  "read": [
+                    "lu:7"
+                  ]
+                },
+                {
+                  "to": "col:2",
+                  "read": [
+                    "lu:8"
+                  ]
+                }
+              ],
+              "note": ""
+            },
+            {
+              "core": 0,
+              "time": [
+                35,
+                59
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "÷",
+              "tag": "f2",
+              "rows": [
+                {
+                  "to": "tmp:2",
+                  "read": [
+                    "y:2",
+                    "col:2"
+                  ]
+                }
+              ],
+              "note": "unit = false，用残差除以对角元。"
+            },
+            {
+              "core": 0,
+              "time": [
+                60,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Axpy",
+              "tag": "f2axpy",
+              "rows": [
+                {
+                  "to": "y:0",
+                  "read": [
+                    "y:0",
+                    "col:0",
+                    "tmp:2"
+                  ],
+                  "value": -2.25
+                },
+                {
+                  "to": "y:1",
+                  "read": [
+                    "y:1",
+                    "col:1",
+                    "tmp:2"
+                  ],
+                  "value": -0.5
+                },
+                {
+                  "to": "y:2",
+                  "read": [
+                    "y:2",
+                    "col:2",
+                    "tmp:2"
+                  ],
+                  "value": 0.0
+                }
+              ],
+              "note": "y ← y − tmp[2] × col。本轮已解完，残差不再使用。"
+            }
+          ]
+        },
+        {
+          "name": "回代 Lᵀ · 2",
+          "code": "DataCopyPad(col, matrix[2 * n], …) → SetValue → Axpy",
+          "note": "读切片 2。单位对角，直接取残差，存入 y[2]。Axpy 更新 tmp 整列。下一步取 tmp[1]。",
+          "ms": 4800,
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                34
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "r2col",
+              "rows": [
+                {
+                  "to": "col:0",
+                  "read": [
+                    "lu:6"
+                  ]
+                },
+                {
+                  "to": "col:1",
+                  "read": [
+                    "lu:7"
+                  ]
+                },
+                {
+                  "to": "col:2",
+                  "read": [
+                    "lu:8"
+                  ]
+                }
+              ],
+              "note": ""
+            },
+            {
+              "core": 0,
+              "time": [
+                35,
+                59
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "SetValue",
+              "tag": "r2",
+              "rows": [
+                {
+                  "to": "y:2",
+                  "read": [
+                    "tmp:2"
+                  ],
+                  "value": 1.0
+                }
+              ],
+              "note": "unit = true，单位对角，直接取残差。"
+            },
+            {
+              "core": 0,
+              "time": [
+                60,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Axpy",
+              "tag": "r2axpy",
+              "rows": [
+                {
+                  "to": "tmp:0",
+                  "read": [
+                    "tmp:0",
+                    "col:0",
+                    "y:2"
+                  ],
+                  "value": 3.5
+                },
+                {
+                  "to": "tmp:1",
+                  "read": [
+                    "tmp:1",
+                    "col:1",
+                    "y:2"
+                  ],
+                  "value": 3.0
+                },
+                {
+                  "to": "tmp:2",
+                  "read": [
+                    "tmp:2",
+                    "col:2",
+                    "y:2"
+                  ],
+                  "value": 3.0
+                }
+              ],
+              "note": "tmp ← tmp − y[2] × col。下一步取 tmp[1]。"
+            }
+          ]
+        },
+        {
+          "name": "回代 Lᵀ · 1",
+          "code": "DataCopyPad(col, matrix[1 * n], …) → SetValue → Axpy",
+          "note": "读切片 1。单位对角，直接取残差，存入 y[1]。Axpy 更新 tmp 整列。下一步取 tmp[0]。",
+          "ms": 4800,
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                34
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "r1col",
+              "rows": [
+                {
+                  "to": "col:0",
+                  "read": [
+                    "lu:3"
+                  ]
+                },
+                {
+                  "to": "col:1",
+                  "read": [
+                    "lu:4"
+                  ]
+                },
+                {
+                  "to": "col:2",
+                  "read": [
+                    "lu:5"
+                  ]
+                }
+              ],
+              "note": ""
+            },
+            {
+              "core": 0,
+              "time": [
+                35,
+                59
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "SetValue",
+              "tag": "r1",
+              "rows": [
+                {
+                  "to": "y:1",
+                  "read": [
+                    "tmp:1"
+                  ],
+                  "value": 3.0
+                }
+              ],
+              "note": "unit = true，单位对角，直接取残差。"
+            },
+            {
+              "core": 0,
+              "time": [
+                60,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Axpy",
+              "tag": "r1axpy",
+              "rows": [
+                {
+                  "to": "tmp:0",
+                  "read": [
+                    "tmp:0",
+                    "col:0",
+                    "y:1"
+                  ],
+                  "value": 2.0
+                },
+                {
+                  "to": "tmp:1",
+                  "read": [
+                    "tmp:1",
+                    "col:1",
+                    "y:1"
+                  ],
+                  "value": -3.0
+                },
+                {
+                  "to": "tmp:2",
+                  "read": [
+                    "tmp:2",
+                    "col:2",
+                    "y:1"
+                  ],
+                  "value": -3.0
+                }
+              ],
+              "note": "tmp ← tmp − y[1] × col。下一步取 tmp[0]。"
+            }
+          ]
+        },
+        {
+          "name": "回代 Lᵀ · 0",
+          "code": "DataCopyPad(col, matrix[0 * n], …) → SetValue → Axpy",
+          "note": "读切片 0。单位对角，直接取残差，存入 y[0]。Axpy 更新 tmp 整列。本轮已解完，残差不再使用。",
+          "ms": 4800,
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                34
+              ],
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "op": "copy",
+              "tag": "r0col",
+              "rows": [
+                {
+                  "to": "col:0",
+                  "read": [
+                    "lu:0"
+                  ]
+                },
+                {
+                  "to": "col:1",
+                  "read": [
+                    "lu:1"
+                  ]
+                },
+                {
+                  "to": "col:2",
+                  "read": [
+                    "lu:2"
+                  ]
+                }
+              ],
+              "note": ""
+            },
+            {
+              "core": 0,
+              "time": [
+                35,
+                59
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "SetValue",
+              "tag": "r0",
+              "rows": [
+                {
+                  "to": "y:0",
+                  "read": [
+                    "tmp:0"
+                  ],
+                  "value": 2.0
+                }
+              ],
+              "note": "unit = true，单位对角，直接取残差。"
+            },
+            {
+              "core": 0,
+              "time": [
+                60,
+                100
+              ],
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "op": "Axpy",
+              "tag": "r0axpy",
+              "rows": [
+                {
+                  "to": "tmp:0",
+                  "read": [
+                    "tmp:0",
+                    "col:0",
+                    "y:0"
+                  ],
+                  "value": -6.0
+                },
+                {
+                  "to": "tmp:1",
+                  "read": [
+                    "tmp:1",
+                    "col:1",
+                    "y:0"
+                  ],
+                  "value": -7.0
+                },
+                {
+                  "to": "tmp:2",
+                  "read": [
+                    "tmp:2",
+                    "col:2",
+                    "y:0"
+                  ],
+                  "value": -3.0
+                }
+              ],
+              "note": "tmp ← tmp − y[0] × col。本轮已解完，残差不再使用。"
+            }
+          ]
+        },
+        {
+          "name": "逆序换行",
+          "code": "Permute(y, p, n, true)",
+          "note": "从 i = 2 倒序撤销换行，得到 x。行下标是 p[i] − 1，所以 i = 0、1 都换行，i = 2 不动。",
+          "ms": 4800,
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                33
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Permute",
+              "tag": "skip",
+              "rows": [
+                {
+                  "read": [
+                    "p:2"
+                  ]
+                }
+              ],
+              "note": "行号减一等于当前下标，不写入。"
+            },
+            {
+              "core": 0,
+              "time": [
+                33,
+                66
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap",
+              "rows": [
+                {
+                  "to": "y:1",
+                  "read": [
+                    "y:2"
+                  ],
+                  "controls": [
+                    "p:1"
+                  ],
+                  "value": 1.0
+                },
+                {
+                  "to": "y:2",
+                  "read": [
+                    "y:1"
+                  ],
+                  "controls": [
+                    "p:1"
+                  ],
+                  "value": 3.0
+                }
+              ],
+              "note": ""
+            },
+            {
+              "core": 0,
+              "time": [
+                66,
+                100
+              ],
+              "via": [
+                "ub",
+                "scalar",
+                "ub"
+              ],
+              "op": "Swap",
+              "tag": "swap",
+              "rows": [
+                {
+                  "to": "y:0",
+                  "read": [
+                    "y:1"
+                  ],
+                  "controls": [
+                    "p:0"
+                  ],
+                  "value": 1.0
+                },
+                {
+                  "to": "y:1",
+                  "read": [
+                    "y:0"
+                  ],
+                  "controls": [
+                    "p:0"
+                  ],
+                  "value": 2.0
+                }
+              ],
+              "note": ""
+            }
+          ]
+        },
+        {
+          "name": "写回",
+          "code": "DataCopyPad(x[offset], y, vector)",
+          "note": "从 y 写回 result。代回方程，三行恰好得到 [16, 15, 5]。",
+          "ms": 2300,
+          "events": [
+            {
+              "core": 0,
+              "time": [
+                0,
+                100
+              ],
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "op": "copy",
+              "tag": "write",
+              "rows": [
+                {
+                  "to": "result:0",
+                  "read": [
+                    "y:0"
+                  ]
+                },
+                {
+                  "to": "result:1",
+                  "read": [
+                    "y:1"
+                  ]
+                },
+                {
+                  "to": "result:2",
+                  "read": [
+                    "y:2"
+                  ]
+                }
+              ],
+              "note": ""
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "meanings": {
+    "lu": "合存 L 与 U · 行,列",
+    "pivots": "换行记录 · 从 1 数",
+    "rhs": "右端向量 b",
+    "result": "最终解 x",
+    "y": "先存残差，再存回代解",
+    "tmp": "前代解，回代时作残差",
+    "col": "当前切片",
+    "p": "换行记录"
+  }
+}

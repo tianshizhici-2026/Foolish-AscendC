@@ -23,15 +23,27 @@ export function percent(a,b) {
 }
 export const interval=s=>s?.size ? `[${s.start}, ${s.end})` : '∅'
 export const outputName=(p,index)=>{
-  const coords=p.ptr?[Math.floor(index/p.width),Math.floor(index/p.c)%p.h,index%p.c]:
+  if (p.N1) {
+    const q=Math.floor(index/p.D),head=Math.floor(q/p.S1)
+    return 'out['+[Math.floor(head/p.N1),head%p.N1,q%p.S1,index%p.D].join(',')+']'
+  }
+  if (p.order) {
+    const col=Math.floor(index/p.order),width=p.rhs??p.order
+    return p.primary.name+'['+[Math.floor(col/width),col%width,index%p.order].join(', ')+']'
+  }
+  const coords=p.m?[Math.floor(index/p.n),index%p.n]:p.ptr?[Math.floor(index/p.width),Math.floor(index/p.c)%p.h,index%p.c]:
     p.rank?[Math.floor(index/p.c),index%p.c]:[index]
   return p.primary.name+'['+coords.join(', ')+']'
 }
-export const shape=p=>p.ptr?`${p.n} 组 · ${p.h} 头 · ${p.c} 通道 · ${integer(p.e)} 条边`:
+export const shape=p=>p.N1?`B ${p.B} · N1 ${p.N2}×${p.G} · S1 ${p.S1} × S2 ${p.S2} · D ${p.D}`:p.order?`${p.batch} × ${p.order} × ${p.order}`+(p.rhs?' · k = '+p.rhs:''):p.m?`${p.m} × ${p.k} @ ${p.k} × ${p.n}`:p.ptr?`${p.n} 组 · ${p.h} 头 · ${p.c} 通道 · ${integer(p.e)} 条边`:
   p.rank ? `输入 ${p.e}×${p.c} → 输出 ${p.n}×${p.c}` : `共 ${integer(p.input)} 项`
 
 export function blockSummary(plan,tiles,shown) {
   const {p,r,choice,segmented,byInput,loop}=plan
+  if (plan.attention) return `${choice.name} · ${r.blocks} AIC + ${2*r.blocks} AIV · ${r.tasks} 份任务 × ${r.depth} 块 · ${r.summary}`
+  if (plan.linalg) return `${shape(p)} · ${choice.name} · ${r.blocks} AIV · ${r.parallel} 份并行 · 每核 UB ≤ ${bytes(r.used)} · Workspace ${bytes(r.workspace)}`
+  if (plan.matmul) return `${shape(p)} → ${p.type} · ${choice.name} · ${r.blocks} ${plan.label} · ${r.rows}×${r.cols} 输出块 P · K × ${r.depth}`+
+    (plan.cv?` · UB × ${tiles-r.depth}（每次 ≤ ${r.ubCalcM} 行）`:'')
   const size=shape(p)+(segmented?'':` (${p.type}${p.rank?' · '+p.rank+'D':''})`)
   const cores=r.blocks+' 核分工'+(r.blocks>shown?`（图示 ${shown} 核）`:'')
   const parts=segmented?'任务':!p.rank?'分区':byInput?'输入区':'输出区'

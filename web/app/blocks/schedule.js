@@ -1,3 +1,8 @@
+import {blockSpan,syncPoints} from '../timeline-sync.js'
+import {simtClock} from './simt-clock.js'
+import {attentionClock} from './attention-clock.js'
+import {linalgClock} from './linalg-clock.js'
+import {matrixClock} from './matmul-clock.js'
 import {segmentClock} from './segment-clock.js'
 import {hostClock} from './host-clock.js'
 import {commandAt} from '../motion.js'
@@ -29,6 +34,10 @@ const preceding=t=>t>0n?t-1n:0n
 // Prefix lengths are formulas. Even a seek to the final iteration creates
 // just one block, one event and one address window per displayed core.
 export function schedule(plan,selection) {
+  if (plan.simt) return simtClock(plan,selection)
+  if (plan.attention) return attentionClock(plan,selection)
+  if (plan.linalg) return linalgClock(plan,selection)
+  if (plan.matmul) return matrixClock(plan,selection)
   if (plan.segmented) return segmentClock(plan,selection)
   const {program}=plan
   const {ops,commit}=program
@@ -128,6 +137,27 @@ export function schedule(plan,selection) {
     const tileEnd=matchStart+BigInt(rows)*matches.duration
     const roundEnd=begin+m.roundAt(task.round+1)
     return {roundStart,tilesStart,tileStart,matchStart,tileEnd,roundEnd,rows}
+  }
+  function syncSpans({core,round,tile:index,out}) {
+    const m=machines[core],task=plan.task(core,round)
+    const b=bounds(m,task,slice(plan,task,index))
+    const spans=[]
+    function add(seq,start,extra) {
+      for (const op of seq.sequence) spans.push(blockSpan(op,start+op.start,op.duration,extra))
+    }
+    add(before,launched)
+    add(enter,b.roundStart)
+    add(tile,b.tileStart,{local:true})
+    if (b.rows) add(matches,b.matchStart,{local:true,count:b.rows,stride:matches.duration})
+    add(leave,b.roundEnd-leave.duration)
+    add(after,begin+m.end)
+    if (after.sequence.at(-1)?.kind==='sync') spans.at(-1).end=finalStart
+    if (m.countFinal) {
+      const offset=(out??task.owned.start)-task.owned.start
+      const final=Math.max(0,Math.min(m.countFinal-1,Math.floor(offset/r.tile)))
+      add(finish,finalStart+BigInt(final)*finish.duration)
+    }
+    return spans
   }
   function seekPoint(point,where='block') {
     const m=machines[point.core],task=plan.task(point.core,point.round)
@@ -283,5 +313,6 @@ export function schedule(plan,selection) {
   const fromRail=q=>BigInt(Math.round(Math.max(0,Math.min(1,q))*scale))*duration/BigInt(scale)
   const work=workClock({plan,program,machines,launched,begin,joined,finalStart,duration,sectionAt,completed})
   return {program,duration,commands,steps,visible,chosen,host,launched,begin,joined,finalStart,writeCount,
-    scale,fromRail,at,boundary,seekPoint,loadTime,stageTime,writesAt,writtenAt,work,memoryAt}
+    scale,fromRail,at,boundary,
+    ...syncPoints(selection.point,launched,syncSpans,seekPoint),loadTime,stageTime,writesAt,writtenAt,work,memoryAt}
 }

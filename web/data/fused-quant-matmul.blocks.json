@@ -1,0 +1,84 @@
+{
+  "schema":"ascendc-blocks/1",
+  "axis":"matmul",
+  "exampleHint":"3×3 手算",
+  "definition":"把输出按行列切块。AIC 沿 K 累加整数点积，经 GM 双缓冲交给 AIV 反量化、激活和写回。",
+  "ports":[
+    ["out","out","output","gold",["m","n"],"value"],
+    ["mmOut","mmOut","workspace","mint",["ws"],4],
+    ["x1","x1","input","cyan",["m","k"],1],
+    ["x2","x2","input","violet",["k","n"],1],
+    ["x2Scale","x2Scale","input","violet",["n"],4],
+    ["x1Scale","x1Scale","input","cyan",["m"],4]
+  ],
+  "types":{"FP16":2,"BF16":2},
+  "defaults":{"m":512,"n":512,"k":512,"cores":3,"type":"FP16","version":"gelu_tanh","baseM":128,"baseN":256,"baseK":128,"ub":192},
+  "presets":[
+    {"name":"默认 · 3 核矩阵分块 (GELU_TANH)","route":"GELU_TANH"},
+    {"name":"对照 · GELU_ERF 多缓冲","version":"gelu_erf","route":"GELU_ERF"},
+    {"name":"大 K 维多块累加","m":256,"k":1024,"route":"GELU_TANH"},
+    {"name":"非对齐尾块","m":300,"n":400,"k":320,"route":"GELU_TANH"}
+  ],
+  "versions":[
+    {"id":"gelu_tanh","name":"GELU_TANH","policy":"a2a3","facts":{"fused":"GELU_TANH"}},
+    {"id":"gelu_erf","name":"GELU_ERF","policy":"a2a3","facts":{"fused":"GELU_ERF"}}
+  ],
+  "matmul":{
+    "mix":"1:1","l1":512,"l0a":64,"l0b":64,"l0c":128,"ub":192,
+    "baseM":128,"baseN":256,"baseK":128,"accBytes":4,"workspaceBuffers":2,
+    "source":"quant_batch_matmul_v3_pertoken_basic.h · InitLocalBuffers / BasicMMCVFusionCompute",
+    "projection":{"banks":{"A1":"x1","A2":"x1","B1":"x2","B2":"x2","C1":"out","mmIn":"mmOut","tmp":"out","z":"out","broadcast":"out","s1":"x1Scale","s2":"x2Scale","outLocal":"out"}},
+    "slots":[
+      {"key":"ab","unit":"AIC","tone":"violet","name":"L1 / L0A·B","short":"x1 · x2"},
+      {"key":"acc","unit":"AIC","tone":"mint","name":"L0C · INT32","short":"L0C"},
+      {"key":"aux","unit":"AIV","tone":"cyan","name":"UB · mmIn / Scale / GELU","short":"UB 输入"},
+      {"key":"res","unit":"AIV","tone":"gold","name":"UB · out {type}","short":"UB 输出"}
+    ],
+    "buffers":[
+      ["vecQueSrc_","mn",4,2],["vecQueOut_","mn","value",2],
+      ["vecQueScale_","n",4,2],["vecQuePertokenScale_","m",4,2],
+      ["outFp32Tmp_","mn",4,1],["broadcastFp32Tmp_","mn",4,1],
+      ["vecQueTmp_（估算）","fixed",8192,1]
+    ],
+    "program":{
+      "stages":["搬入 L1","装载 L0","矩阵乘加","C → V","读 UB","反量化","激活","转型写回","V → C"],
+      "enter":[],
+      "kLoop":[
+        {"stage":0,"load":"x1","engine":"MTE2","slot":"ab","label":"搬入左矩阵","lines":["x1 → L1 · A1","取当前行和 K 段"]},
+        {"stage":0,"load":"x2","engine":"MTE2","slot":"ab","label":"搬入右矩阵","lines":["x2 → L1 · B1","取同一 K 段和当前列"]},
+        {"stage":1,"compute":"ab","engine":"MTE1","label":"装载操作数","lines":["A1 → L0A","B1 → L0B"]},
+        {"stage":2,"compute":"acc","use":["ab","acc"],"engine":"CUBE","label":"矩阵乘加","lines":["L0C += x1 × x2","INT8 点积累加到 INT32"]}
+      ],
+      "handoff":[
+        {"stage":3,"write":"mmOut","slot":"acc","engine":"FixPipe","label":"写入 GM 中转槽","lines":["K 已扫完 · L0C → GM","mmOut · {buffer}"]},
+        {"stage":3,"sync":"C→V","engine":"CrossCoreSync","label":"通知 AIV 读取","lines":["C → V · {buffer} 就绪","AIV 等到信号再搬入"]}
+      ],
+      "ubLoop":[
+        {"stage":4,"load":"mmOut","slot":"aux","engine":"MTE2","label":"读回整数点积","lines":["{buffer} → UB · mmIn","只搬这一次要算的行"]},
+        {"stage":4,"load":"x2Scale","slot":"aux","engine":"MTE2","label":"搬入列系数","lines":["x2Scale → UB","每一列用一个 s₂"]},
+        {"stage":4,"load":"x1Scale","slot":"aux","engine":"MTE2","label":"搬入行系数","lines":["x1Scale → UB","每一行用一个 s₁"]},
+        {"stage":5,"compute":"aux","engine":"Vector","label":"反量化","lines":["d = q × s₂（按列）","z = d × s₁（按行广播）"]},
+        {"stage":6,"compute":"aux","engine":"Vector","label":"{activation}","lines":["z ← {activation}(z)","{scratch}"]},
+        {"stage":7,"compute":"res","use":["aux"],"engine":"Vector","label":"Cast 转精度","lines":["out = {type}(GELU(z))","就近舍入 · CAST_RINT"]},
+        {"stage":7,"write":"out","slot":"res","engine":"MTE3","label":"写回输出","commit":true,"lines":["UB → GM · out","DataCopyPad 只写有效行列"]}
+      ],
+      "leave":[
+        {"stage":8,"sync":"V→C","engine":"CrossCoreSync","label":"释放中转槽","lines":["V → C · {buffer} 空闲","AIC 下次可复用此槽"]}
+      ]
+    }
+  },
+  "strategies":{
+    "GELU_TANH":{
+      "card":{"order":1,"label":"反量化 + GELU_TANH","text":"一个激活临时块"},
+      "scratch":["outFp32Tmp_"],"scratchNote":"单块依次存平方和立方",
+      "source":"quant_batch_matmul_v3_basic_epilogue.h · EpilogueDequantGeluTanh",
+      "summary":"点积经 GM 交给向量核，乘列、行系数后，用同一临时块依次算平方和立方。"
+    },
+    "GELU_ERF":{
+      "card":{"order":2,"label":"反量化 + GELU_ERF","text":"复用广播缓冲存平方"},
+      "scratch":["outFp32Tmp_","broadcastFp32Tmp_"],"scratchNote":"复用广播块存平方",
+      "source":"quant_batch_matmul_v3_basic_epilogue.h · EpilogueDequantGeluErf",
+      "summary":"行广播结束后，复用 broadcastFp32Tmp_ 保存平方，另一块临时空间同时算多项式。"
+    }
+  }
+}

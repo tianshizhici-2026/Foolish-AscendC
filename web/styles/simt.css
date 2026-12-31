@@ -1,0 +1,70 @@
+#flow:has(.simt-map:not(.expanded)) {width:min(98%,calc((100cqh - 49px)*2.09),1940px)}
+#flow .simt-map {font-variant-numeric:tabular-nums}
+#flow .simt-map .s-panel {fill:white;stroke:#ccdaec;stroke-width:1.6}
+#flow .simt-map .s-title {font-size:24px; font-weight:680;fill:#183858}
+#flow .simt-map .s-small {font-size:19px;fill:#506987}
+#flow .simt-map .s-accent,#flow .simt-map .s-step {font-size:20px;font-weight:630;fill:#195bab}
+#flow .simt-map .s-thread,#flow .simt-map .s-val {font:650 21px var(--mono);fill:#183e6c}
+#flow .simt-map .s-state {font-size:18px;fill:#006957;font-weight:620}
+#flow .simt-map .s-track {fill:#ecf4fb}
+#flow .simt-map .s-warp-label {font:650 19px var(--mono);fill:#506987}
+#flow .simt-map .s-warp-bar {fill:#95b0d0}
+#flow .simt-map .s-lane.active .s-track {fill:#d4f5ee;stroke:#52b7a6;stroke-width:1.6}
+#flow .simt-map .s-lane.idle {opacity:.48}
+#flow .simt-map .s-lane.waiting .s-track {fill:#f1ebff;stroke:#c4b0ec}
+#flow .simt-map .s-lane.waiting :is(.s-state,.s-thread) {fill:#6842ad}
+#flow .simt-map .syncing .s-state {fill:#6842ad}
+#flow .simt-map .s-cache {fill:#e4eff9;stroke:#b4d0eb;stroke-width:1.5}
+#flow .simt-map .s-cache.lit {fill:#b7f2e9;stroke:#079a8e}
+#flow .simt-map .s-cell .cell-frame {fill:var(--pale,#eff5ff);stroke:#cfdfef;stroke-width:1.3}
+#flow .simt-map .s-reg .cell-frame {fill:white}
+#flow .simt-map .s-reg .s-val {font-size:18px;letter-spacing:-.5px}
+#flow .simt-map .s-shared .cell-frame {fill:#e3f8ef;stroke:#a0ddc7}
+#flow .simt-map .s-cell.related .cell-frame {stroke:#4885cb;stroke-width:2.2}
+#flow .simt-map .s-cell.lit .cell-frame {fill:#c8f5ed;stroke:#098576;stroke-width:2}
+#flow .simt-map .s-cell.selected .cell-frame,#flow .simt-map .s-chosen {fill:#2057bd;stroke:#103587;stroke-width:2}
+#flow .simt-map .s-cell.selected text,#flow .simt-map .s-chosen + text {fill:white}
+#flow .simt-map .s-cell,#flow .simt-map [role=button] {cursor:pointer}
+#flow .simt-map [role=button]:is(:hover,:focus-visible)>rect:first-of-type,
+#flow .simt-map .s-cell:is(:hover,.math-lit) .cell-frame {stroke:#1959cc;stroke-width:3.2;filter:drop-shadow(0 0 4px #42acffaa)}
+#flow .simt-map .masked :is(.s-track,.cell-frame) {fill:#eef0f4;stroke:#e0e5eb}
+#flow .simt-map .masked text {fill:#8792a2}
+#flow .simt-map .masked .s-state {fill:#59697b}
+#flow .simt-map .s-arrow {fill:none;stroke:#8664c4;stroke-width:2.6;stroke-linecap:round}
+#flow .simt-map .s-arrow.win {stroke:#008a70;stroke-width:4}
+#flow .simt-map .s-gate {fill:#6645b6}
+#flow .simt-map .s-sync {fill:white;font:650 20px var(--mono)}
+.simt-map .s-fence,.simt-map .syncing .s-step {display:none}
+.simt-map .syncing .s-fence {display:block}
+#flow .simt-map .s-warp {fill:#e0edfc;stroke:#8bb9ed}
+#flow .simt-map .s-warp.on,#flow .simt-map .s-finished {fill:#bef0e1;stroke:#2cae91}
+#flow .simt-map .s-current {fill:#e7f1ff;stroke:#4685d3;stroke-width:1.7}
+#flow .simt-map .s-syncing {fill:#e9deff;stroke:#7e4ece;stroke-width:2}
+#params-form.simt label:has(:is([name=pattern],[name=ub],[name=tile])),
+#simt-guide,body[data-axis=simt] :is(.step span,.budget-meter,.reading-switch,#inspector,.element-key,#tile-kind),
+body[data-axis=simt] .tool:has(#tile-number),body[data-axis=simt] #legend-body > :not(#simt-guide),
+body[data-axis=simt] #inactive-hardware:empty {display:none!important}
+body[data-axis=simt] #legend-body #simt-guide {display:block!important;padding:6px 14px;overflow-wrap:anywhere}
+#simt-guide h3 {font-size:15px;margin:12px 0 4px}
+#simt-guide p {font-size:14px;line-height:1.6;color:#455f7e;margin:0}
+body[data-axis=simt] .loop-step {padding-inline:4px}
+body[data-axis=simt] .loop-step::after {margin-left:1px}
+body[data-mode=blocks][data-axis=simt] .legend-heading::before {content:"调度与访存";font-weight:650}
+body[data-axis=simt] .simt-map .s-traffic {pointer-events:none}
+body[data-axis=simt] #op-expression {font-family:inherit;font-size:15px}
+body[data-axis=simt] .math-row {overflow-wrap:anywhere}
+body[data-axis=simt] .step {white-space:normal;line-height:1.15;font-size:clamp(12px,.9vw,15px)}
+body[data-axis=simt] #steps {align-items:flex-end}
+@media(max-width:1140px) {
+  body[data-axis=simt] .loop-count {display:none}
+  body[data-axis=simt] #steps {overflow-x:auto;flex-wrap:nowrap}
+  body[data-axis=simt] .step {min-width:45px;font-size:12px}
+}
+@media(max-width:740px) {
+  #flow:has(.simt-map) {min-width:890px}
+}
+#flow .simt-map .s-column {font:600 16px var(--mono);fill:#536c8d}
+.s-traffic {pointer-events:none;fill:none;stroke-linecap:round}
+.s-wire {stroke:#0d89ac;stroke-width:2;opacity:.41}
+.s-pulse {stroke-dasharray:4 100;stroke-width:5;stroke:#008677}
+.s-pulse.store {stroke:#cf6611}

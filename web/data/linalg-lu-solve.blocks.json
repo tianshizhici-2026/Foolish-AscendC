@@ -1,0 +1,47 @@
+{
+  "schema":"ascendc-blocks/1", "axis":"linalg",
+  "definition":"接着 LinalgLuFactor，用已分解的 L、U 和换行记录求 x。每个右端列独立求解，先前代，再回代。",
+  "exampleHint":"3×3 手算", "types":{"FP32":4},
+  "versions":[{"id":"arch22","name":"Atlas A2 / A3 · arch22"}],
+  "defaults":{"version":"arch22","type":"FP32","batch":4,"order":64,"rhs":4,"cores":4,"transpose":false,"sharedLu":false,"sharedRhs":false},
+  "presets":[
+    {"name":"常规求解 Ax = b","route":"normal","batch":4,"order":64,"rhs":4,"cores":4,"transpose":false},
+    {"name":"转置求解 Aᵀx = b","route":"transpose","batch":4,"order":64,"rhs":4,"cores":4,"transpose":true},
+    {"name":"共享 LU 广播求解","route":"normal","batch":4,"order":64,"rhs":4,"cores":4,"sharedLu":true}
+  ],
+  "ports":[
+    ["lu","lu","input","cyan","matrix"],
+    ["pivots","pivots","input","violet","vector"],
+    ["rhs","rhs","input","mint","rhs"],
+    ["result","result","output","gold","result"]
+  ],
+  "strategies":{
+    "normal":{"run":0,"card":{"order":0,"label":"正序换行","text":"Host 将 lu.mT() 连续化。先正序换行，再解 L 和 U。共享 LU 时，各批从同一份 lu 和 pivots 取数。"}},
+    "transpose":{"run":1,"card":{"order":1,"label":"逆序换行","text":"Host 将 lu 连续化，按 LUᵀ 的列读入。先解 Uᵀ，再解 Lᵀ，最后逆序换行。"}}
+  },
+  "linalg":{
+    "source":"arch22/lu_solve_tiling.h · linalg_lu_solve_tiling.cpp · pyg_ascend_lu_solve.cpp",
+    "slots":[["y","vector","gold"],["tmp","vector","mint"],["col","vector","cyan"],["p","vector","violet"]],
+    "enter":[
+      {"kind":"load","name":"读右端","code":"DataCopyPad · rhs → y","ports":["rhs"],"slots":["y"],"note":"每个任务搬一列右端。共享右端时，按 task % k 选列，所有批次复用。"},
+      {"kind":"load","name":"读行号","code":"DataCopyPad · pivots → p","ports":["pivots"],"slots":["p"],"note":"每行一个 INT32 行号。共享 LU 时，所有批次都从偏移 0 读同一组行号。"},
+      {"kind":"compute","name":"正序换行","code":"Permute(reverse=false)","when":"normal","slots":["y","p"],"note":"从 i = 0 开始，依次交换 y 的第 i 行和第 p[i] − 1 行，得到 Pb。"}
+    ],
+    "forward":[
+      {"kind":"load","name":"正序搬列","code":"DataCopyPad · lu → col","ports":["lu"],"slots":["col"],"note":"i 从 0 增到 n − 1。每次读连续的 n 个数，放到 col。"},
+      {"kind":"compute","name":"前代 L","code":"tmp[i] = y[i]","when":"normal","slots":["y","tmp"],"note":"L 的对角为 1，直接把当前残差存到 tmp。"},
+      {"kind":"compute","name":"前代 Uᵀ","code":"tmp[i] = y[i] / col[i]","when":"transpose","slots":["y","col","tmp"],"note":"Uᵀ 是下三角。用当前残差除以对角元，把解存到 tmp。"},
+      {"kind":"compute","name":"更新残差","code":"Axpy(y, col, −tmp[i], n)","slots":["y","col","tmp"],"note":"从 y 整列扣去已解分量的贡献。下一步只看 i 下方的残差。","lastNote":"最后一次 Axpy 后不再读 y 的残差。前代解已完整存入 tmp。"}
+    ],
+    "reverse":[
+      {"kind":"load","name":"逆序搬列","code":"DataCopyPad · lu → col","ports":["lu"],"slots":["col"],"note":"i 从 n − 1 减到 0。第一个切片也要从 GM 重读，复用同一个 col。"},
+      {"kind":"compute","name":"回代 U","code":"y[i] = tmp[i] / col[i]","when":"normal","slots":["tmp","col","y"],"note":"现在 tmp 作残差。除以上三角 U 的对角元，把解存到 y。"},
+      {"kind":"compute","name":"回代 Lᵀ","code":"y[i] = tmp[i]","when":"transpose","slots":["tmp","y"],"note":"Lᵀ 是单位上三角。直接将 tmp 的当前分量存到 y。"},
+      {"kind":"compute","name":"更新残差","code":"Axpy(tmp, col, −y[i], n)","slots":["tmp","col","y"],"note":"更新 tmp 整列，只有 i 上方的残差还会用到。i = 0 时，回代解已全部存入 y。"}
+    ],
+    "leave":[
+      {"kind":"compute","name":"逆序换行","code":"Permute(reverse=true)","when":"transpose","slots":["y","p"],"note":"从 i = n − 1 倒序撤销换行，将 Px 还原成 x。"},
+      {"kind":"write","name":"写回解","code":"DataCopyPad · y → result","ports":["result"],"slots":["y"],"note":"写回到 task × n 处。各核按 blockDim 跨步领取下一个任务，输出列互不重叠。"}
+    ]
+  }
+}

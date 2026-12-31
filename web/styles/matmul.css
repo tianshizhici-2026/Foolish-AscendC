@@ -1,0 +1,15 @@
+#params-form:not(.matmul) .matrix-only,
+#params-form.matmul label:has(input:is([name=e],[name=ub],[name=tile])) {display:none}
+#params-form.matmul label:has([name=n]) {display:grid}
+#flow .matrix-ws .b-bank-bg {stroke:#13906c;stroke-dasharray:7 4;stroke-width:2;fill:#effcf6}
+#flow .matrix-line {font:600 17px var(--mono);fill:#254064}
+#flow .b-sync .matrix-line,#flow .b-sync .math-title {fill:#1256ac}
+#flow .tl-piece.matrix-vector {--core:#008673}
+#flow .tl-piece.matrix-vector:not(.watch) .tl-piece-bg {fill:#e1f8f1;stroke:#13906c}
+body[data-axis=matmul] .loop-step {padding-inline:4px}
+body[data-axis=matmul] .step span {display:none}
+body[data-axis=matmul] .route {gap:4px;padding-inline:6px}
+body[data-axis=matmul] #definition {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:1230px) {
+  body[data-axis=matmul] :is(#example-hint,.route-icon) {display:none}
+}

@@ -32,7 +32,7 @@ export function tileRef(plan,task,first,end=first+1,final=false) {
   const range=span(domain.at(first).start,domain.at(end-1).end)
   // For a full scan every output owner reuses the same input Tile. Local
   // tiles, including the finalization loop, keep their own address scope.
-  const shared=!plan.segmented && !final && !plan.byInput && plan.r.split!=='scan'
+  const shared=!plan.matmul && !plan.segmented && !final && !plan.byInput && plan.r.split!=='scan'
   return {kind:'tile',first,end,range,task,final,shared,unit:domain.unit,group:end-first>1,
     title:domain.name+' Tile',tag:tileId(first,end),key:`t/${final?'f':shared?'s':'l'}/${range.start}/${range.end}`}
 }
@@ -45,6 +45,7 @@ export function stateRef(key,label) { return {kind:'state',state:key,tag:label,k
 // domain. Aggregated cells spanning multiple workers have no single T id.
 export function gridRef(plan,t,first,end) {
   const {axis}=t.grid
+  if (plan.matmul) return t.prop==='output'?partitionRef(plan,first,end):null
   if (axis.unit!=='块') return null
   if (t.prop==='output' && plan.program.commit.section==='leave')
     return partitionRef(plan,first,end)
@@ -68,6 +69,14 @@ export function gridRef(plan,t,first,end) {
 // atomic input partition has no exclusive output region.
 export function bankRange(plan,t,ref) {
   const output=t.prop==='output'
+  if (plan.matmul) {
+    if (ref.kind==='part' && output) return span(ref.first,ref.end)
+    if (!['part','tile'].includes(ref.kind) || ref.group) return null
+    if (ref.kind==='part' && t.axes.includes('k')) return null
+    if (ref.kind==='tile' && t.axes.includes('k') && ref.first>=plan.r.depth) return null
+    const k=t.grid.axis.at(ref.task,ref.kind==='part'?0:ref.first)
+    return span(k,k+1)
+  }
   if (plan.segmented) {
     if (ref.kind==='part') {
       if (output) return span(ref.first*t.unit,ref.end*t.unit)

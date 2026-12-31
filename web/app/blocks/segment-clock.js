@@ -1,3 +1,4 @@
+import {blockSpan,syncPoints} from '../timeline-sync.js'
 import {commandAt} from '../motion.js'
 import {hostClock} from './host-clock.js'
 import {bytes,interval} from './format.js'
@@ -111,6 +112,18 @@ export function segmentClock(plan,selection) {
     const step=event.op?.stage??command?.hostStep??steps[0]
     return {time,lanes,driver,event,command,step,written:memory.completed.n,moving:[{note:event.item?.note}]}
   }
+  function syncSpans({core,round,tile}) {
+    const s=stripe(workers[core],'rounds',round),origin=atRound(s,round)
+    return s.t.groups.flatMap(g=>{
+      const first=(g.prefix[0]??g.edge[0]).op
+      const local=first.pass && !first.commit
+      if (local && (tile<g.first || tile>=g.first+g.repeats)) return []
+      const start=origin+g.start+(local?BigInt(tile-g.first)*g.stride:0n)
+      return [...g.prefix.map(a=>blockSpan(a.op,start+a.start,a.op.duration,{local})),
+        ...g.edge.map(a=>blockSpan(a.op,start+g.once+a.start,a.op.duration,
+          {local,count:g.count,stride:g.per}))]
+    })
+  }
   function seekPoint(point,where) {
     const {core,round,tile}=point
     const lane=workers[core],s=stripe(lane,'rounds',round)
@@ -162,5 +175,6 @@ export function segmentClock(plan,selection) {
   const scale=Number(duration>10000000n?10000000n:duration)
   const fromRail=q=>BigInt(Math.round(Math.max(0,Math.min(1,q))*scale))*duration/BigInt(scale)
   return {program,duration,visible,chosen,host,commands,steps,launched,at,work,memoryAt,scale,fromRail,
-    rail,stageTime,seekPoint,boundary,writeCount:r.tasks}
+    rail,stageTime,
+    ...syncPoints(selection.point,launched,syncSpans,seekPoint),boundary,writeCount:r.tasks}
 }

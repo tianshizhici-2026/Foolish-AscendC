@@ -9,9 +9,13 @@ body { grid-template-rows:var(--top-size) auto minmax(0,1fr) auto; }
 body > * { min-width:0; }
 .topbar { gap:12px; }
 .identity { flex:1; min-width:0; gap:12px; }
-.identity img { width:29px; height:29px; }
-.identity h1,#operator {font-size:clamp(18px,1.42vw,23px);flex:none}
+.identity img { flex:none; width:29px; height:29px; }
+.identity h1 {font-size:clamp(18px,1.42vw,23px);flex:none}
 #definition {
+  flex:1;
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
   font-size:clamp(13px,1vw,16px);
   color:#50647e;
   border-left:1px solid var(--line);
@@ -82,7 +86,7 @@ body > * { min-width:0; }
 #element-tools {flex:auto;gap:14px}
 #element-source {background:#e7eef8;height:30px;padding:2px}
 #element-source button {font-size:13px;height:26px;padding-inline:9px}
-#element-tools:has(#element-source:not([hidden])) .metadata {display:none}
+body:has(#element-source:not([hidden])) .metadata {display:none}
 #element-tools .core-picker {margin:0;gap:6px;font-size:13px}
 #element-tools select {padding-block:3px}
 #element-tools .options span {width:28px;height:24px;font-size:13px}
@@ -93,8 +97,6 @@ body > * { min-width:0; }
 .element-key .arrival {background:white;border:2px solid #008569;clip-path:polygon(0 0,36% 0,36% 34%,64% 34%,64% 0,100% 0,100% 38%,74% 38%,74% 62%,100% 62%,100% 100%,64% 100%,64% 66%,36% 66%,36% 100%,0 100%,0 62%,26% 62%,26% 38%,0 38%)}
 .element-key .target {outline:1px solid #516f99;outline-offset:1px}
 .projection {gap:12px;margin-left:9px;color:#465f7c;font-size:13px}
-.projection button {font-size:13px;font-weight:600;color:var(--accent);height:30px}
-.projection button:hover {text-decoration:underline}
 #element-tools .trace {margin-left:0;gap:6px;padding-left:14px;border-left:1px solid var(--line)}
 #element-tools .trace-hint {font-size:14px}
 #element-tools #formula {overflow:visible;font-size:clamp(14px,1.04vw,17px)}
@@ -178,7 +180,7 @@ body[data-mode=blocks] .operation[data-phase=write] #action-label {background:#c
   body[data-axis=indexed][data-mode=examples] .route {gap:5px;padding-inline:7px}
 }
 @media(max-width:1370px) {
-  #definition {display:none}
+  #example-hint {display:none}
   #overview-bar,#element-tools,#metrics {gap:9px}
   .route {gap:5px;padding-inline:7px}
   .projection {gap:8px}
@@ -191,6 +193,7 @@ body[data-mode=blocks] .operation[data-phase=write] #action-label {background:#c
   .note {display:none}
 }
 @media(max-width:1000px) {
+  #definition {display:none}
   .identity h1,.slash,.loop-count,.budget-meter {display:none}
   .transport,#plan-toggle {flex-wrap:wrap;gap:6px}
   .topbar {gap:6px}
@@ -200,8 +203,7 @@ body[data-mode=blocks] .operation[data-phase=write] #action-label {background:#c
 }
 @media(max-width:740px) {
   :root {--top-size:auto;--gutter:10px}
-  .topbar {padding:7px;flex-wrap:wrap}
-  .identity {flex-basis:100%}
+  .topbar {padding:6px 12px}
   .transport {padding-block:6px;justify-content:space-between}
   .sequence {order:3;flex-basis:100%;padding-bottom:8px}
   .operation {flex-wrap:wrap;padding-block:5px;white-space:normal}
@@ -211,7 +213,12 @@ body[data-mode=blocks] .operation[data-phase=write] #action-label {background:#c
   .status {flex-wrap:wrap;white-space:normal}
 }
 
-#debug-panel[hidden] ~ .status {display:none}
+body[data-mode=blocks] #debug-panel[hidden] ~ .status,
+#debug-panel[hidden] ~ .status :is(.code-icon,#instruction,.note) {display:none}
+body:not([data-mode=blocks]) .status {min-height:28px;gap:8px}
+body:not([data-mode=blocks]) #caption {white-space:normal;line-height:1.4;padding:3px 0;margin:0}
+body:not([data-mode=blocks]) #barrier {flex:none}
+#debug-panel[hidden] ~ .status #caption {color:#2e517a}
 #inactive-hardware {display:none}
 body:not([data-mode=blocks]):has(#debug-panel:not([hidden])) #inactive-hardware {display:block;width:100%}
 
@@ -222,7 +229,7 @@ body[data-mode=blocks] #op-verb,body:not([data-mode=blocks]) :is(#action-label,#
 .operation[data-phase=load] #route-reading {color:#05737a}
 .operation[data-phase=write] #route-reading {color:#a54910}
 #debug-panel .debug-options {flex-wrap:wrap}
-@media(max-width:1120px) {#metrics .trace-key,#example-hint,#route-reading {display:none}}
+@media(max-width:1120px) {#metrics .trace-key,#route-reading {display:none}}
 
 #params-form:not(.segmented) .segments,
 #params-form.segmented label:has(input:is([name=e],[name=ub],[name=tile])) {display:none}
@@ -231,10 +238,18 @@ body[data-mode=blocks] #op-verb,body:not([data-mode=blocks]) :is(#action-label,#
 #flow .dense-bank .gm-number {visibility:visible}
 #flow .dense-bank .gm-cell.done .gm-number {visibility:hidden}
 #flow .dense-bank .gm-raw-body {fill:#f7faff}
-body[data-axis=segmented] #operator {max-width:16em;font-size:clamp(16px,1.29vw,21px)}
 body[data-axis=segmented] #definition {font-size:clamp(12px,.9vw,15px);line-height:1.45}
 body[data-axis=segmented] .loop-step {padding-inline:5px;gap:3px}
 body[data-axis=segmented] .loop-step::after {margin-left:2px}
-body:not([data-axis=segmented]) #operator {width:auto;field-sizing:content}
 body[data-axis=segmented] .step {font-size:clamp(12px,.9vw,16px)}
 body[data-axis=segmented] .step span {display:none}
+
+body[data-mode=examples][data-axis=""] .step span {display:none}
+@media (min-width:741px) {
+  body[data-mode=examples][data-axis=""] #definition {
+    display:block;
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+  }
+}

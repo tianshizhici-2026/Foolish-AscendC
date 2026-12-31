@@ -1,6 +1,6 @@
-import { lowest } from './copy.js'
+import { lowest, meanings, legacyLabels } from './copy.js'
 import { hardware } from './architecture.js'
-import { gridProfile } from './grid.js'
+import { gridProfile, position } from './grid.js'
 import { commandSequence, dispatchFor } from './dispatch.js'
 
 export const clamp = (v, min = 0, max = 1) => Math.max(min, Math.min(v, max))
@@ -60,28 +60,40 @@ export function inspectRecord(doc) {
 
 // A bank describes a finite window on a tensor. Physical offsets and logical
 // labels come from the trace; the renderer never infers them from screen order.
-function makeBank(raw, owner, id) {
+function makeBank(raw, owner, id, labels, simt) {
   const n = raw.values?.length ?? raw.size
-  check(Number.isInteger(n) && n >= 1 && n <= 8, '每组展示 1 到 8 个位置，请先投影大张量')
+  check(Number.isInteger(n) && n >= 1 && n <= 16, '每组展示 1 到 16 个位置，请先投影大张量')
   check(/^[A-Za-z][A-Za-z0-9_]{0,23}$/.test(word(raw.id)), '缓冲区标识无效')
   const space = owner == null ? 'gm' : (raw.space ?? 'ub')
-  check(hardware.has(space) && (owner == null || space !== 'gm'), '未知的存储组件')
-  if (raw.values) list(raw.values, 8)
+  check((hardware.has(space) || simt && space==='reg') && (owner == null || space !== 'gm'), '未知的存储组件')
+  if (raw.values) list(raw.values, 16)
+  const {shape,major='row'}=raw
+  if (shape!==undefined) {
+    check(list(shape,2,2).every(v=>Number.isInteger(v) && v>0) && shape[0]*shape[1]===n,
+      '二维形状必须为正整数行、列，行数乘列数须与元素数一致')
+  }
+  check(major==='row' || major==='col','存储顺序应为 row 或 col')
   if (raw.indices) list(raw.indices, n, n)
   if (raw.offsets) list(raw.offsets, n, n)
   if (raw.coordinates) list(raw.coordinates,n,n)
+  const slotLabels=raw.slotLabels ?? labels
+  if (slotLabels) check(typeof slotLabels==='object','槽位标签需要数组或对象')
   const bank = {
+    shape, major, slotLabels, dtype:raw.dtype && word(raw.dtype,12),
     id, key: raw.id, role:raw.role, caption:raw.caption?word(raw.caption,18):null, name: word(raw.name || raw.id, 18), space, owner,
     detail: raw.detail ? word(raw.detail, 50) : '',
     color: colors.includes(raw.color) ? raw.color : colors[id % colors.length],
     output: !!raw.output, size: n,
   }
   bank.cells = range(n).map(i => {
-    const index = word(String(raw.indices?.[i] ?? i), 16)
+    const coord=shape && position(i,shape[0],shape[1],major)
+    const index = word(String(raw.indices?.[i] ?? (coord?coord.join(','):i)), 16)
     const offset = raw.offsets?.[i] ?? i
     check(Number.isSafeInteger(offset) && offset >= 0, '非法元素偏移')
     const coordinate=raw.coordinates ? word(raw.coordinates[i],28) : index
-    const cell = { i, bank, index, coordinate, offset, uid: id + ':' + i, changes: [] }
+    const key=Array.isArray(slotLabels)?i:index
+    const label=slotLabels && Object.hasOwn(slotLabels,key)?slotLabels[key]:slotLabels?.[i]
+    const cell = { label:label?word(label,12):'', i, bank, index, coordinate, offset, uid: id + ':' + i, changes: [] }
     if (raw.values) cell.changes.push({ at: 0, value: literal(raw.values[i]), cell, parents: [] })
     return cell
   })
@@ -160,34 +172,63 @@ export function compile(record, runIndex = record.default ?? 0, sample = record.
   check(base, '不存在的执行路径')
   check(!record.samples || (Number.isInteger(sample) && record.samples[sample]), '不存在的样例')
   const run = { ...base, ...base.windows?.[sample] }
+  const simt=run.simt
+  if (simt) {
+    check(Number.isInteger(simt.lanes) && simt.lanes>0 && simt.lanes<=8 &&
+      Number.isInteger(simt.threads) && simt.threads>0 && Number.isInteger(simt.warp) &&
+      simt.warp>0 && simt.threads%simt.warp===0,'无效的 SIMT 线程配置')
+  }
   const banks = []
+  const overrides=new Map([...Object.entries(record.meanings??{}),...Object.entries(run.meanings??{})])
+  const dictionary=new Map([...meanings,...overrides])
   const register = (raw, owner) => {
-    const b = makeBank(raw, owner, banks.length)
+    const b = makeBank(raw, owner, banks.length, owner!=null ? legacyLabels.get(record.name)?.[raw.id] : null, simt)
+    const meaning=overrides.get(b.key) ?? dictionary.get(b.name)
+    if (meaning!=null) b.meaning=word(meaning,36)
     check(!banks.some(a => a.key === b.key && (a.owner === owner || a.owner == null)), '缓冲区重名')
     if (Number.isInteger(run.decimals) && run.decimals>=0 && run.decimals<=8) b.decimals=run.decimals
     banks.push(b)
     return b
   }
-  const global = list(run.tensors || record.samples?.[sample]?.tensors || record.tensors, 8).map(b => register(b, null))
+  const global = list(run.tensors || record.samples?.[sample]?.tensors || record.tensors, 12).map(b => register(b, null))
   const output = global.find(b => b.output)
   check(output, '请标明输出张量')
-  const cores = list(run.cores, 3).map((c,id) => ({
-    id, dynamic:!!run.dynamic, primary:run.primary, number:c.number??id, note: word(c.note, 35), banks: list(c.banks, 8).map(b => register(b,id)),
+  const cores = list(run.cores, run.mix==='1:1'?4:3).map((c,id) => ({
+    id, kind:c.kind??'aiv', parallel:!!c.parallel, dynamic:!!run.dynamic, primary:run.primary,
+    number:c.number??id, note:word(c.note,35), banks:list(c.banks,12).map(b=>register(b,id)),
   }))
   for (const core of cores) {
     check(Number.isInteger(core.number) && core.number>=0 && core.number<=999,'显示核号应为 0 至 999 的整数')
-    for (const bank of core.banks) bank.coreNumber=core.number
+    check(simt?core.kind==='aiv-simt':['aic','aiv'].includes(core.kind),'核类型与回放类型不符')
+    if (simt) check(core.banks.every(b=>b.space==='ub' || b.space==='reg' && b.size===simt.lanes),
+      '共享槽须放在 UB，每种私有寄存器须与车道数相符')
+    core.label=(simt?'AIV':core.kind.toUpperCase())+' '+core.number
+    for (const bank of core.banks) {
+      bank.coreNumber=core.number
+      bank.coreLabel=core.label
+    }
   }
-  check(new Set(cores.map(c=>c.number)).size===cores.length,'显示核号重复')
+  check(new Set(cores.map(c=>c.label)).size===cores.length,'显示核号重复')
   let elapsed = 0, total = 0
-  const active = new Set(['host','pcie','ts','aiv','icache','scalar','queue','gm'])
+  const active = new Set(['host','pcie','ts',...cores.map(c=>c.kind),'icache','scalar','queue','gm'])
   const batches = []
-  const steps = list(run.steps, 10).map((s,index) => {
+  const steps = list(run.steps, 24).map((s,index) => {
     check(Number.isInteger(s.ms) && s.ms >= 100 && s.ms <= 60000, '阶段时长无效')
     const begin = elapsed
     elapsed += s.ms
     const step = { index, begin, finish: elapsed, duration: s.ms, name: word(s.name, 14),
       code: word(s.code, 82), description: word(s.note, 110), barrier: s.barrier ? word(s.barrier, 32) : '' }
+    if (simt || s.phase!=null) step.phase=word(s.phase,24)
+    if (s.host===true) step.host=true
+    if (s.substage!=null) step.substage=word(s.substage,24)
+    if (simt) {
+      step.lanes=list(s.lanes,cores.length,0)
+      if (step.lanes.length) {
+        check(step.lanes.length===cores.length,'线程块数量不符')
+        for (const lanes of step.lanes) for (const lane of list(lanes,simt.lanes,simt.lanes))
+          word(lane.text,24)
+      }
+    }
     for (const item of list(s.events || [], 180, 0)) {
       const core = cores[item.core]
       check(Number.isInteger(item.core) && core, '引用了不存在的逻辑核')
@@ -195,13 +236,14 @@ export function compile(record, runIndex = record.default ?? 0, sample = record.
       check(Number.isFinite(a) && Number.isFinite(b) && 0 <= a && a < b && b <= 100, '事件时间应在阶段的 0–100 范围内')
       const via = list(item.via, 12)
       for (const unit of via) {
-        check(hardware.has(unit), `未知组件 ${String(unit)}`)
+        check(hardware.has(unit) || simt && ['lsu','reg'].includes(unit), `未知组件 ${String(unit)}`)
         active.add(unit)
       }
       const rows = list(item.rows, 128)
       total += rows.length
       check(total <= 2048, '请将记录投影到 2048 次以内的读写')
-      batches.push({ id: batches.length, step, core, via, op: word(item.op, 20), rows,
+      batches.push({ id: batches.length, step, core, via, op: word(item.op, 20), rows, tag:item.tag && word(item.tag,24),
+        scalar:item.scalar==null?null:literal(item.scalar),
         begin: begin + s.ms * a / 100, end: begin + s.ms * b / 100,
         note: item.note ? word(item.note,100) : '', code: item.code ? word(item.code,82) : '' })
     }
@@ -224,15 +266,20 @@ export function compile(record, runIndex = record.default ?? 0, sample = record.
   const focus = record.focus ?? 0
   check(Number.isInteger(focus) && targets[focus], '追踪位置越界')
   const route = run.dispatch ? null : list(run.host,3,3).map(pair=>list(pair,2,2).map(s=>word(s,36)))
-  const dispatch=dispatchFor(record,run,route,cores.length,sample)
+  const pairs=run.mix==='1:2'
+  if (pairs) check(cores.length===3 && cores.filter(c=>c.kind==='aic').length===1,'每组应声明一个 AIC 和两个 AIV')
+  const blocks=pairs?1:run.mix==='1:1' ? new Set(cores.map(c=>c.number)).size : cores.length
+  if (run.mix==='1:1') check(blocks*2===cores.length,'每组应声明同号的 AIC 和 AIV')
+  const dispatch=dispatchFor(record,run,route,blocks,sample)
   const commands=commandSequence(dispatch,steps,Math.min(elapsed,...events.map(e=>e.step.begin)))
+  if (commands.length && cores.some(c=>c.kind==='aic')) commands.at(-1).to='aic'
   const sources = list(run.sources || [],16,0).map(s=>word(s,180))
   for (const core of cores) {
     core.events = events.filter(e => e.core === core)
     core.units = new Set(core.events.flatMap(e => e.via))
     core.units.add('scalar')
   }
-  // Keep the physical AIV number even when a trace contains empty lanes.
+  // Keep the physical core number even when a trace contains empty lanes.
   const workers=cores.filter(core=>core.events.length)
   workers.forEach((core,id)=>{
     core.id=id
@@ -244,7 +291,8 @@ export function compile(record, runIndex = record.default ?? 0, sample = record.
     return { time: t, step, fraction: (t-step.begin)/step.duration,
       moving: events.filter(e => e.step === step && e.begin <= t && e.end > t) }
   }
-  return { name: record.name, label: word(run.label,32), meta: word(run.meta, 48), route, sources,
+  return { simt, name: record.name, mathTemplate:run.mathTemplate??record.mathTemplate,
+    math:run.math??record.math, meanings:dictionary, mix:run.mix, label: word(run.label,32), meta: word(run.meta, 48), route, sources,
     hint: word(run.hint, 110), expression: word(run.expression, 78),
     banks, global, cores:workers, targets, steps, duration: elapsed, at, events, active, focus,
     grid:gridProfile(record),dispatch,commands }

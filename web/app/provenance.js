@@ -2,18 +2,25 @@ import { displayed, format, lineage, snapshot } from './execution.js'
 
 export const sourceAddress = cell => `${cell.bank.name}[${cell.coordinate??cell.index}]`
 const localNames=new Map([['acc','累加'],['mask','命中'],['xLocal','X'],['yLocal','Y'],['zLocal','Z']])
-const temporary=new Map([['乘积','加权值'],['α','权重'],['sum','分母'],['max','最大打分'],['ln','对数'],['lse','对数和']])
+export const slotLabel=cell=>cell.label
 export function address(cell) {
   const {name,owner}=cell.bank
   if (owner==null) return sourceAddress(cell)
   const index=cell.coordinate??cell.index
-  if (name==='tmp' && temporary.has(index)) return temporary.get(index)
+  if (slotLabel(cell)) return slotLabel(cell)
   return `${localNames.get(name)??name}[${index}]`
 }
 const neutral = new Map([['max',-Infinity],['min',Infinity],['+',0],['×',1]])
 const infix = new Set(['+', '−', '×', '÷', '='])
 
+export function dotProduct(terms) {
+  const factor=x=>x.startsWith('-')?'('+x+')':x
+  return terms.map((x,i)=>i%2?'':factor(x)+'×'+factor(terms[i+1]??'?')).filter(Boolean).join(' + ')
+}
+
 function join(op, terms) {
+  if (op==='expDiff') return 'exp('+terms.join(' − ')+')'
+  if (op==='mmad') return dotProduct(terms)
   if (op === 'copy') return terms[0]
   if (infix.has(op)) return terms.join(` ${op} `)
   return `${op}(${terms.join(', ')})`

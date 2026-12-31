@@ -18,15 +18,15 @@ function node(tag,cls,label) {
 export function routeChoices({plan,strategies},remembered) {
   const {model,doc}=plan
   const options=new Map()
-  for (const {id} of model.versions) {
-    for (const rule of doc.hostPolicies[id]) {
+  for (const {id,policy} of model.versions) {
+    for (const rule of doc.hostPolicies[policy??id]) {
       if (options.has(rule.id)) continue
       const card=model.strategies[rule.id].card??{}
       let target=strategies.find(x=>x.plan===plan && plan.choice.id===rule.id)
         ??strategies.find(x=>x.plan.choice.id===rule.id)
       // Show the traffic for the input that clicking the tab will restore.
       // A saved custom shape must not enter the same-input comparison.
-      const config=rule.id===plan.choice.id?null:remembered?.(rule.id)
+      const config=plan.matmul || rule.id===plan.choice.id?null:remembered?.(rule.id)
       if (config && (!target || !sameConfig(config,target.config))) {
         options.set(rule.id,{plan:planBlocks(doc,model,config),config,same:false,card,restored:true})
         continue
@@ -70,13 +70,13 @@ function routeHint(name,card) {
   const source=card.label?.startsWith('Process')?card.label:name
   return card.text?source+' · '+card.text:source
 }
-function routeTab({id,split,name,amount,note,current,title}) {
+function routeTab({id,split,name,amount,note,current,title,label=routeLabel(name)}) {
   const button=node('button','route')
   button.type='button'
   button.dataset.route=id
   button.setAttribute('aria-pressed',String(current))
   button.title=title.filter(Boolean).join('\n')
-  button.append(symbol(split),node('span','route-name',routeLabel(name)))
+  button.append(symbol(split),node('span','route-name',label))
   if (amount) button.append(node('span','route-cost',amount))
   if (note) button.append(node('small',note.increase?'route-delta increase':'route-delta',note.text))
   return button
@@ -88,21 +88,25 @@ export function elementRoutes(session,open,selectRun) {
   const {model,mode,doc,run,sample,projection,context}=session
   const cards=byId('routes')
   cards.replaceChildren()
+  if (!model || model.axis==='simt') {
+    if (doc.runs.length>1) doc.runs.forEach((entry,i)=>{
+      const button=routeTab({id:String(i),label:entry.label,current:i===run,title:[entry.label,entry.hint]})
+      button.dataset.run=i
+      button.onclick=()=>{if (i!==run) selectRun(i)}
+      cards.append(button)
+    })
+    return
+  }
   if (mode==='detail') {
-    const {plan,selection}=context
+    const {plan}=context
     const {p,r,choice}=plan
     const card=model.strategies[choice.id].card
     const current=routeTab({id:choice.id,split:r.split,name:choice.name,current:true,
       title:[routeHint(choice.name,card),choice.name,shape(p)+' · '+r.blocks+' 核','返回当前数据块']})
     current.onclick=()=>open('blocks')
     const info=node('div','projection')
-    const {core,round,tile}=selection.point
     info.title=projection.hint
-    const origin=node('strong','',`AIV ${core} · 第 ${round+1} 轮 · T${String(tile+1).padStart(2,'0')}`)
-    const back=node('button','','返回数据块 ↗')
-    back.type='button'
-    back.onclick=current.onclick
-    info.append(origin,node('span','',projection.summary),back)
+    info.append(node('span','',projection.summary))
     cards.append(current,info)
     return
   }
@@ -124,8 +128,8 @@ export function elementRoutes(session,open,selectRun) {
     const name=indexed?rule.name:emit.blocks+' 核'
     const rank=card.showRank?' · '+facts.rank+'D':''
     const subtitle=indexed?card.label+rank:rule.name
-    const size=model.axis==='segmented'?`${facts.n}×${facts.h}×${facts.c}`:indexed?spec.inputs[0][1].split(' FP')[0].replaceAll(' ',''):facts.n+' 项'
-    const note=indexed?emit.blocks+' 核'+(facts.includeSelf?' · 含 self':''):entry.cores.map(c=>c.banks[0].size).join(' + ')+' 项'
+    const size=model.axis==='attention'?card.label:model.axis==='matmul'?entry.meta:model.axis==='segmented'?`${facts.n}×${facts.h}×${facts.c}`:indexed?spec.inputs[0][1].split(' FP')[0].replaceAll(' ',''):facts.n+' 项'
+    const note=model.axis==='attention'?'1 AIC : 2 AIV':indexed?emit.blocks+(model.axis==='matmul'?' 核对':' 核')+(facts.includeSelf?' · 含 self':''):entry.cores.map(c=>c.banks[0].size).join(' + ')+' 项'
     const button=routeTab({id,split,name,amount:size,current:i===run,
       title:[routeHint(rule.name,card),name+' · '+subtitle,note,entry.hint]})
     button.dataset.run=i
@@ -138,6 +142,11 @@ export function elementRoutes(session,open,selectRun) {
 // plan, never a difference between two independent presets.
 function routeNote(route,base,same,restored) {
   const {p,traffic}=route
+  if (route.matmul) {
+    const {r}=route
+    return {note:route.cv?{text:'激活暂存 '+bytes(r.scratchBytes)}:null,
+      hint:`UB ${bytes(r.used)} · ubCalcM ${r.ubCalcM} · 首块 ${route.task(0).loops} 次 · ${r.scratchNote??''}`}
+  }
   if (route.segmented) {
     const score=Object.values(p.ports).find(t=>t.prop==='input')
     const extra=traffic.volumes[score.key]-BigInt(score.count*score.size)
@@ -166,7 +175,7 @@ export function bindComparison(timeline,context,change,remembered) {
     const {name,id}=route.choice
     const {note,hint}=routeNote(route,base,same,restored)
     const rank=route.p.rank?' · '+route.p.rank+'D':''
-    const button=routeTab({id,split:route.r.split,name,current,amount:bytes(route.traffic.total),note,
+    const button=routeTab({id,split:route.r.split,name,label:route.matmul?card.label:routeLabel(name),current,amount:bytes(route.traffic.total),note,
       title:[routeHint(name,card),name+' · '+(card.label??route.choice.method),shape(route.p)+' · '+route.p.type+rank,
         route.r.summary,'逻辑读 '+integer(route.traffic.reads)+' B · 写 '+integer(route.traffic.writes)+' B',hint]})
     button.onclick=()=>{if (!current) change(config,route,same)}

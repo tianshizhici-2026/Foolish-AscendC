@@ -192,3 +192,29 @@
 #flow .wire[data-direction=load] {--tone:var(--trace-read)}
 #flow .wire[data-direction=compute] {--tone:var(--trace-plan)}
 #flow .wire[data-direction=write] {--tone:var(--trace-write)}
+
+/* Cube lanes and the GM handoff use the same physical tiles as Vector. */
+#flow .core.aic .core-body {fill:#f6f3ff;stroke:#ab98de}
+#flow .core.aic.selected .core-body {fill:#f2edff;stroke:#8057cb}
+#flow .aic .core-title,#flow .aic .engine-title {fill:#603ba2}
+#flow .aic .tl-core-marker,#flow .aic .cube-tag {fill:#6943af}
+#flow .cube-name {fill:white;font-size:15px;font-weight:650}
+#flow .cube-store .cell {pointer-events:all}
+#flow .cube-level {fill:#503480;font-weight:650;font-size:15px}
+#flow .cube-bank {fill:var(--tone);font:600 14px var(--mono)}
+#flow .aic .bridge {fill:#e5dbfa}
+#flow .aic .bridge-name {fill:#573796;font:650 14px var(--mono)}
+#flow .aic .current .bridge {fill:#6943af}
+#flow .aic .current .bridge-name {fill:white}
+#flow .b-bank.gm-workspace .b-bank-bg {fill:#f0faf8;stroke:#108277;stroke-width:2;stroke-dasharray:7 4}
+#flow .gm-workspace .tensor-meaning {fill:#126d65;font-weight:650}
+#flow .cv-sync .sync-tag {fill:#086c66}
+#flow .cv-sync .sync-line {stroke:#108277;stroke-width:2.5}
+#flow .element-map .b-gate.current[data-unit=fix] .engine {fill:#fff1df;stroke:#ca681f}
+#flow .cv-sync:not(.sync-active) .sync-line {stroke:#a7bccb;stroke-width:1.5}
+#flow .cv-sync:not(.sync-active) .sync-tag {fill:#e6f3f2}
+#flow .cv-sync:not(.sync-active) .sync-name {fill:#356961}
+#flow .cv-sync.sync-active .sync-tag {stroke:#9ee1cf;stroke-width:3}
+#flow .aic.selected .b-core-hit {fill:#e7dffb}
+
+#flow .matrix-buffer { fill: var(--tone); fill-opacity: .05; stroke: var(--tone); stroke-opacity: .24; }

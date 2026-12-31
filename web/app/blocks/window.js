@@ -7,7 +7,7 @@ export function limit(v,max) {
 // Compute one interval of tile iterations in O(1), not one object per tile.
 export function slice(plan,task,first,last=first+1) {
   if (!task || first>=task.tiles || first>=last) return null
-  if (plan.segmented) return plan.slice(task,first,last)
+  if (plan.slice) return plan.slice(task,first,last)
   const {p,r,map}=plan
   const end=Math.min(last,task.tiles)
   const sub=span(first*r.tile,Math.min(task.iterations,end*r.tile))
@@ -29,7 +29,7 @@ export function slice(plan,task,first,last=first+1) {
 export function locate(plan,address,source) {
   const {p,r,map}=plan
   const out=limit(address,p.output-1)
-  if (plan.segmented) return plan.locate(out,source)
+  if (plan.locate) return plan.locate(out,source)
   const seq=map.contributors(out,whole(p.input))
   const src=source??(seq.count ? seq.first : 0)
   const id=r.split==='partial' ? Math.floor(src/r.chunk) :
@@ -61,10 +61,19 @@ export function inspect(plan,requested={}) {
   })
   const selected=lanes.find(l=>l.id===core)
   const {input,output}=selected.block
-  const source=plan.segmented?null:firstHit(plan.map,input,output)
-  const out=Number.isInteger(requested.out) && requested.out>=output.start && requested.out<output.end ?
+  const source=plan.slice?null:firstHit(plan.map,input,output)
+  const out=Number.isInteger(requested.out) && (plan.contains?plan.contains(selected.block,requested.out):
+    requested.out>=output.start && requested.out<output.end) ?
     requested.out : source==null ? output.start : plan.map.target(source)
   const point={core,round,tile,out}
+  if (plan.simt) {
+    const {p}=plan
+    const offset=(Math.floor(out/p.c)-(p.rank===1?0:out%p.c)%p.n+p.n)%p.n
+    const count=Math.max(0,Math.ceil((p.e-offset)/p.n))
+    return {lanes,selected,point,source,all:{count},local:{count},contributors:Number(!!count)}
+  }
+  if (plan.attention) return {lanes,selected,point,source,all:{count:plan.p.S2},local:{count:input.size},contributors:1}
+  if (plan.linalg) return {lanes,selected,point,source,all:{count:plan.p.order},local:{count:input.size},contributors:plan.r.workers}
   return {lanes,selected,point,source,all:plan.map.contributors(out,whole(plan.p.input)),
     local:plan.map.contributors(out,input),contributors:plan.r.split==='partial' ?
     plan.lanes.filter(l=>l.first && plan.map.contributors(out,l.first.input).count>0).length :

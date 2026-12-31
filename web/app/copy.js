@@ -16,3 +16,9 @@ export const meanings=new Map([
 
 export const emptyGroup='空组没有边，写回 0 和极小值占位（源码 kLowest）'
 export const lowest=-Math.fround(3.402823466e38)
+
+// Defaults for records created before bank.slotLabels. A record can override
+// a whole bank, including an empty list to suppress the legacy captions.
+export const legacyLabels = new Map([
+  ['SegmentSoftmaxAggregate', {tmp:{乘积:'加权',α:'权重',sum:'分母',max:'最高分',ln:'对数',lse:'对数和'}}],
+])

@@ -1,3 +1,7 @@
+import {simtExample} from './simt.js'
+import {attentionProbe} from './attention.js'
+import {linalgProbe} from './linalg.js'
+import {matrixProbe} from './matmul-probe.js'
 import {softmaxProbe} from './softmax.js'
 import {whole} from './regions.js'
 import {integer,outputName} from './format.js'
@@ -247,6 +251,10 @@ function indexedProbe(plan,w) {
   return {record,summary,hint,result,shown}
 }
 export function probe(plan,w) {
+  if (plan.simt) return simtExample(plan,w)
+  if (plan.attention) return attentionProbe(plan,w)
+  if (plan.linalg) return linalgProbe(plan,w)
+  if (plan.matmul) return matrixProbe(plan,w)
   if (plan.model.segment?.projection==='softmax') return softmaxProbe(plan,w)
   return plan.p.rank?indexedProbe(plan,w):linearProbe(plan,w)
 }

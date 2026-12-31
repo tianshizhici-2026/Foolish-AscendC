@@ -1,6 +1,7 @@
 import { inspectRecord } from './execution.js'
 import { byId } from './controls.js'
 import { viewMemory } from './view-memory.js'
+import { operatorMenu } from './operator-menu.js'
 
 const limit = 1024 * 1024
 async function read(path) {
@@ -22,17 +23,11 @@ function showError(error) {
 }
 
 export async function library({enter,pause,exportRecord}) {
-  const menu=byId('operator'), local=byId('local-file')
+  const local=byId('local-file')
   const records=new Map()
-  let active
-  const options=()=>{
-    menu.replaceChildren()
-    for (const [id,entry] of records) menu.add(new Option(entry.name,id))
-    menu.add(new Option('导入本地 JSON…','import:'))
-    if (active) menu.add(new Option('保存元素记录…','save:'))
-    menu.value=active?.id ?? ''
-    menu.disabled=false
-  }
+  let active, repos=[]
+  const menu=operatorMenu({select:load,importFile:()=>local.click(),save})
+  const refresh=()=>menu.update(records,repos,active?.id)
   function open(id,params) {
     const entry=records.get(id)
     const {doc,model}=entry
@@ -51,10 +46,11 @@ export async function library({enter,pause,exportRecord}) {
   // catalog length, not the number of traces downloaded on first load.
   async function load(id,params) {
     if (active) pause()
-    menu.disabled=true
+    menu.busy()
     try {
       const entry=records.get(id)
       entry.doc ??= inspectRecord(await read(entry.file))
+      entry.doc.arch=entry.arch
       let warning
       if (entry.blocks && !entry.model) {
         try { entry.model=await read(entry.blocks) }
@@ -63,54 +59,49 @@ export async function library({enter,pause,exportRecord}) {
       if (open(id,params) && warning)
         showError(warning)
     } catch (error) { showError(error) }
-    finally { options() }
+    finally { refresh() }
   }
-  menu.onchange=()=>{
-    const id=menu.value
-    if (id==='import:' || id==='save:') {
-      menu.value=active?.id ?? ''
-      if (id==='import:') local.click()
-      else {
-        const doc=exportRecord()
-        const json=new Blob([JSON.stringify(doc,null,2)],{type:'application/json'})
-        const data=json.size<=limit ? json : new Blob([JSON.stringify(doc)],{type:'application/json'})
-        const link=document.createElement('a')
-        link.href=URL.createObjectURL(data)
-        link.download=`${active.doc.name}.json`
-        link.click()
-        setTimeout(()=>URL.revokeObjectURL(link.href),1000)
-      }
-      return
-    }
-    load(id)
+  function save() {
+    const doc=exportRecord()
+    const json=new Blob([JSON.stringify(doc,null,2)],{type:'application/json'})
+    const data=json.size<=limit ? json : new Blob([JSON.stringify(doc)],{type:'application/json'})
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(data)
+    link.download=`${active.doc.name}.json`
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000)
   }
   local.onchange=async()=>{
     const file=local.files[0]
     local.value=''
     if (!file) return
     if (active) pause()
+    menu.busy()
     try {
       if (file.size>limit) throw Error('请将数据记录控制在 1 MiB 以内')
       const doc=inspectRecord(JSON.parse(await file.text()))
       const id='local:'+records.size
-      records.set(id,{doc,name:doc.name+' · 本地'})
+      const arch=doc.arch==='A5'?'A5':'A2'
+      records.set(id,{doc,name:doc.name,repo:'本地导入',arch})
       if (!open(id)) records.delete(id)
-      options()
     } catch (error) { showError(error) }
+    finally { refresh() }
   }
   try {
     const catalog=await read('catalog.json')
-    for (const {name,file,blocks} of catalog.records) {
+    repos=catalog.repos??[]
+    for (const {name,file,blocks,repo,arch} of catalog.records) {
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*\.json$/.test(file)) continue
       const descriptor=/^[a-zA-Z0-9][a-zA-Z0-9_-]*\.blocks\.json$/.test(blocks) ? blocks : null
-      records.set(file.slice(0,-5),{name,file,blocks:descriptor})
+      records.set(file.slice(0,-5),{name,file,blocks:descriptor,repo,arch})
     }
     if (!records.size) throw Error('目录里没有可用的记录')
     const params=new URLSearchParams(location.search)
-    const id=records.has(params.get('op')) ? params.get('op') : records.keys().next().value
+    const fallback=records.has(catalog.default)?catalog.default:records.keys().next().value
+    const id=records.has(params.get('op')) ? params.get('op') : fallback
     await load(id,params)
   } catch (error) {
     showError(error)
-    options()
+    refresh()
   }
 }

@@ -36,6 +36,20 @@ function budget(root,plan,host) {
   const fixed=r.sizing.fixed
   return (now,c)=>{
     const before=now<=host.sections.budget.begin
+    if (plan.matmul) {
+      const used=before?0:r.used
+      const scratch=before?0:r.scratchBytes
+      extent(node('fixed'),x,width(used-scratch))
+      extent(node('variable'),x+width(used-scratch),width(scratch))
+      show(node('key'),false)
+      fit(node('budget'),before?'等待选路':bytes(used)+' / '+bytes(p.usable),224)
+      fit(node('usage'),'激活 '+bytes(r.scratchBytes),164)
+      fit(node('demand'),'ubCalcM = '+r.ubCalcM,150)
+      fit(node('proposed'),'L1 '+bytes(r.cube.l1)+' · L0C '+bytes(r.cube.l0c),326)
+      fit(node('fit'),plan.cv?'GM Ping/Pong · '+bytes(r.workspace):'直接回写',326)
+      fit(node('result'),r.scratchNote??plan.loop.origin,326)
+      return
+    }
     const probe=r.sizing.probes[c?.probe]
     const need=before?0:probe?probe.need:r.used
     const over=need>p.usable
@@ -68,7 +82,7 @@ function ruler(root,plan,timeline,outer) {
   const jump=g.querySelector('.tl-jump'),jumpText=g.querySelector('.tl-jump-text')
   let lastKey='',parts,axis,pieces,knife,whole,rest
   function configure(next) {
-    const key=[next.name,next.begin,next.end,next.count].join('/')
+    const key=[next.name,next.begin,next.end,next.count,next.task?.index].join('/')
     if (lastKey===key) return
     if (lastKey) strip.innerHTML=rulerArt(model,plan,timeline,next,outer)
     lastKey=key
@@ -204,7 +218,7 @@ function prepareMemory(canvas,scene,plan,timeline) {
   const device=canvas.querySelector('.b-device')
   const banks=scene.banks.map(t=>{
     const bank=canvas.querySelector(`[data-bank="${t.key}"]`)
-    const phase=t.prop!=='output'?'tiles':plan.program.commit.section==='leave'?'cut':
+    const phase=t.prop!=='output'?'tiles':plan.matmul?'cut':plan.program.commit.section==='leave'?'cut':
       host.sections.finalTiles?'finalTiles':'tiles'
     const {grid}=t
     const groups=list(bank,'.gm-parent')
@@ -337,7 +351,7 @@ export function bindTiling(canvas,scene,plan,timeline,handlers) {
       const primaryReady=now>sections.cut.begin
       const k=issuing?issuing.first:task.index
       const {blocks}=plan.r
-      const owner=`AIV ${k%blocks}`
+      const owner=`${plan.label??'AIV'} ${k%blocks}`
       const outerNote=!primaryReady?primary.description:
         issuing && issuing.first+1<issuing.end?partitionId(issuing.first,issuing.end)+' · 按核号轮转分配':
         `${partitionId(k)}  →  ${owner}`
@@ -350,7 +364,8 @@ export function bindTiling(canvas,scene,plan,timeline,handlers) {
       const j=finalTask?lane.final??0:lane.tile
       const before=now<=sections.tiles.begin
       relation.update(!before && !finalTask,k)
-      const note=before?'等待核内切分':finalTask?'合并后按输出块收尾':
+      const note=before?'等待核内切分':plan.matmul?
+        (lane.block.vector?'UB 行':'K')+interval(lane.block.sub):finalTask?'合并后按输出块收尾':
         relation.nested?`只在 ${partitionId(task.index)} 内切块`:'每个分区都要遍历这些块'
       inner.update({started:!before,cut:['tiles','finalTiles'].includes(phase)?c:null,
         current:c?-1:j,note,issued:Infinity})

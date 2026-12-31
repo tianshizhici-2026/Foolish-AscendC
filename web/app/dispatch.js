@@ -98,6 +98,7 @@ export function dispatchFor(doc,run,route,count,sample) {
       return other?.policy===policy && other.selected===id
     })
     return {id,name:text(entry.name,26),method:text(entry.method,46),
+      summary:entry.summary?text(entry.summary,32):'',
       source:entry.source ? text(entry.source,200) : '',checks,example,
       state:!visited?'skip':eligible?'hit':'miss'}
   })
@@ -108,6 +109,7 @@ export function dispatchFor(doc,run,route,count,sample) {
   if (emit.key!=null) requireValue(Number.isSafeInteger(emit.key) && emit.key>=0,'无效的 Tiling Key')
   return {capacity,selected,choices,facts,inputs:fields(spec.inputs,3,facts),resources:fields(spec.resources,3,facts),
     resourceNote:spec.resourceNote ? text(spec.resourceNote,130) : '',
+    source:spec.source?text(spec.source,130):'',
     blocks:emit.blocks,key:emit.key,fields:fields(emit.fields,2,facts),note:text(spec.note,130)}
 }
 

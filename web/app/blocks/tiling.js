@@ -10,7 +10,7 @@ function domain(name,unit,count,begin,end,at,nominal,description) {
 }
 export function partitions(plan) {
   const {r,p,byRow,byInput}=plan
-  const end=byInput?p.input:byRow?p.n:p.output
+  const end=plan.matmul?r.tasks:byInput?p.input:byRow?p.n:p.output
   const at=k=>{
     const s=plan.taskSpan(k)
     return byRow?span(s.start/p.c,s.end/p.c):s
@@ -19,7 +19,10 @@ export function partitions(plan) {
     r.tasks<=r.blocks?'按核号分配连续的输出区间':'各核轮流领取分区，分区内独占输出'
   const count=byInput?plan.activeCores:r.tasks
   const axis=domain(r.owner+'分区',r.unit,count,0,end,at,r.chunk,text)
-  axis.tensors=byInput?plan.loop.inputNames:plan.loop.output.name
+  if (plan.matmul) {
+    axis.tensors=r.rows+' × '+r.cols
+    axis.tail=Number(!!(p.m%p.baseM || p.n%p.baseN))
+  } else axis.tensors=byInput?plan.loop.inputNames:plan.loop.output.name
   // Keep the first dispatch to the three visible lanes readable whenever
   // one partition has room for its number on the strip.
   axis.head=count<=32?Math.min(3,r.blocks):0
@@ -28,6 +31,13 @@ export function partitions(plan) {
 
 export function tileDomain(plan,task,final=false) {
   const {r,byRow,byInput}=plan
+  if (plan.matmul) {
+    const axis=domain('核内','块',task.tiles,0,task.tiles,k=>span(k,k+1),1,plan.loop.why)
+    axis.task=task
+    axis.tensors='K × '+r.depth+(task.loops?' → UB × '+task.loops:'')
+    axis.tail=Number(!!(plan.p.k%plan.p.baseK || task.m.size%r.ubCalcM))
+    return axis
+  }
   const scan=r.split==='scan'
   const source=final?task.owned:scan?task.output:task.input
   const begin=byRow?0:source.start
@@ -159,6 +169,16 @@ function explain(plan) {
 
 export function tilingModel(plan) {
   const primary=partitions(plan)
+  if (plan.matmul) {
+    const {loop,p,r}=plan
+    const packed=loop.setting
+    const sizing={title:'矩阵分块',budget:bytes(r.used)+' / '+bytes(p.usable),raw:loop.origin,
+      formula:r.rows+' × '+r.cols+' = '+r.tasks+' 个 P',result:'ubCalcM = '+r.ubCalcM,fit:loop.setting,
+      reasoning:'沿 M、N 取整切块，尾块只搬有效行列。按 UB 队列和临时块估算可容纳的行数。'}
+    const packet={packed,hint:packed,source:plan.model.matmul.source,workspace:bytes(r.workspace),
+      workNote:plan.cv?'每对核独占 '+r.buffers+' 个中转槽，轮流使用，复用前等 V→C。':'直接写回 GM。'}
+    return {primary,parts:segments(primary),sizing,packet,assignment:'从 0 开始，行优先编号取模 '+r.blocks+' 得到核号。'}
+  }
   const sizing=explain(plan)
   const packet=payload(plan)
   const parts=segments(primary)
@@ -171,6 +191,10 @@ export function tilingModel(plan) {
 export function partTitle(model,plan,k) {
   const {primary}=model
   const id=k%plan.r.blocks,round=Math.floor(k/plan.r.blocks)
+  if (plan.matmul) {
+    const t=plan.task(id,round)
+    return `P${k+1} · ${plan.label} ${id} · 第 ${round+1} 轮\nM${interval(t.m)} × N${interval(t.n)}`
+  }
   const r=primary.at(k)
   return `分区 ${k+1} · AIV ${id} · 第 ${round+1} 轮\n${interval(r)}  共 ${n(r.size)} ${primary.unit}`
 }

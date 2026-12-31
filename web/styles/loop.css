@@ -34,10 +34,6 @@
 #flow .math-note {font-size:15px;fill:#586d88;font-weight:520}
 #flow .math-badge {fill:var(--pale);stroke:var(--strong)}
 #flow .math-text {font:620 17px var(--mono);white-space:pre;fill:var(--tone,#223e62)}
-#flow [data-values] {cursor:pointer;outline:none}
-#flow .values-bg {fill:#edf4ff}
-#flow .values-label {font-size:16px;fill:#1854bb;font-weight:620}
-#flow [data-values]:is(:hover,:focus-visible) .values-bg {fill:#deebff;stroke:#548ded;stroke-width:1.5}
 #flow .b-engine.b-active .b-action,#flow .b-engine.b-sync .b-action {fill:#fff}
 #flow .b-core .b-engine:focus-visible .body {stroke:var(--accent)}
 #flow .b-core .b-ownership {font-family:inherit;font-size:16.5px;font-weight:555}

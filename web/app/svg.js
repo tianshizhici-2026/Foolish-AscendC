@@ -11,8 +11,7 @@ export function fitted(x,y,value,cls,width,pitch,anchor='start') {
   const size=[...String(value)].reduce((n,ch)=>n+(ch.codePointAt(0)>255?1.7:1),0)*pitch
   return size<=width ? result : result.replace('<text ',`<text textLength="${width}" lengthAdjust="spacingAndGlyphs" `)
 }
-export function tensorTag(x,y,name) {
-  const meaning=meanings.get(name)
+export function tensorTag(x,y,name,meaning=meanings.get(name)) {
   if (!meaning) return fitted(x,y,name,'tensor-tag',102,11)
   return `<text x="${x}" y="${y}" class="tensor-tag">${escape(name)}<tspan dx="8" class="tensor-meaning">${escape(meaning)}</tspan></text>`
 }

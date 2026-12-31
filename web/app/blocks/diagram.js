@@ -1,3 +1,7 @@
+import {zoomButton,zoomHint} from '../zoom-bridge.js'
+import {simtDiagram} from './simt-view.js'
+import {attentionDiagram} from './attention-view.js'
+import {linalgDiagram} from './linalg-view.js'
 import {rect,label,path,unit,centerText} from '../svg.js'
 import {hostDiagram} from '../host.js'
 import {sharedMemory,tensors} from './memory.js'
@@ -9,25 +13,25 @@ import {device,gate,alu,l2,ub,engine,processorRow,cacheShell} from '../chip.js'
 export const railWidth=232
 const gmOffset=gm.y-222
 
-function processor(compact,i) {
+function processor(compact,i,plan) {
   const {x,w}=alu
   if (compact) return unit('compute',rect(1400,49,241,72,'body alu',9)+
     centerText(1520,74,'','mini-processor')+rect(1407,83,227,30,'b-chip',6)+
     centerText(1520,104,'','b-action'),'b-engine')
   let art=rect(x,49,w,284,'body alu',10)
-  art+=processorRow('scalar',alu.scalar,54)+processorRow('vector',alu.vector,54)
+  art+=processorRow(plan.matmul?'cube':'scalar',alu.scalar,54)
+  if (!plan.matmul || plan.cv) art+=processorRow('vector',alu.vector,54)
   art+=path('M1405 195H1629','hairline')+'<g class="math-lines"></g>'
   return unit('compute',art,'b-engine')+
-    `<g data-values="${i}" tabindex="0" role="button" aria-label="看具体数值，查看当前输出偏移的元素运算">`+
-    rect(1493,301,139,27,'values-bg',6)+centerText(1563,320,'看具体数值 ↗','values-label')+'</g>'
+    zoomButton(1411,295,214,35,i)
 }
 
-function tileRail(m) {
+function tileRail(m,plan) {
   if (!m.summary.cycles) return ''
   const n=m.summary.cycles
   let ticks=''
   for (let i=1;i<Math.min(48,n);i++) ticks+='M'+(i*railWidth/Math.min(n,48))+' 4v9'
-  const tip='AIV '+m.id+' · 全程 '+n+' 块，点击进度定位'
+  const tip=(plan.label??'AIV')+' '+m.id+' · 全程 '+n+' 块，点击进度定位'
   return `<g transform="translate(1403 16)" role="button" data-rail="${m.id}" aria-label="${tip}" tabindex="0"><title>${tip}</title>`+
     rect(0,0,railWidth,18,'b-touch',0)+rect(0,4,railWidth,9,'b-rail-track',3)+
     rect(0,4,0,9,'b-rail-done',3)+rect(0,4,0,9,'b-rail-current',3)+path(ticks,'b-grid')+
@@ -37,17 +41,18 @@ function tileRail(m) {
 function core(plan,m,i,geo,layout) {
   const {compact,read,write,h}=geo
   const {scan}=layout
-  const attr=m.summary.cycles?`data-core="${m.id}" tabindex="0" role="button" aria-pressed="${!compact}" aria-label="切换到 AIV ${m.id}"`:''
+  const attr=m.summary.cycles?`data-core="${m.id}" tabindex="0" role="button" aria-pressed="${!compact}" aria-label="切换到 ${plan.label??'AIV'} ${m.id}"`:''
   const head=`<g class="b-core-label unit-${i}" ${attr}><title></title>`+
     rect(815,8,102,32,'b-core-hit',8)+rect(815,13,5,22,'tl-core-marker',2)+
-    centerText(867,31,'AIV '+m.id,'core-title')+label(932,30,'','b-ownership')+
+    centerText(867,31,(plan.label??'AIV')+' '+m.id,'core-title')+label(932,30,'','b-ownership')+
     label(1384,30,'','b-iterations','end')+'</g>'
   const inlet=scan?engine('dcache',read,compact):
     engine('mte2',read,compact)
-  return `<g class="core b-core ${compact?'compact':'selected'}" data-lane="${m.id}">`+
-    rect(device.core,0,device.right-device.core,h,'core-body',15)+head+tileRail(m)+inlet+
+  return `<g class="core b-core ${compact?'compact':'selected'}" data-lane="${m.id}" ${compact?'':'data-zoom-core=""'}>`+
+    (compact?'':'<title>'+zoomHint+'</title>')+
+    rect(device.core,0,device.right-device.core,h,'core-body',15)+head+tileRail(m,plan)+inlet+
     engine('mte3',write,compact)+
-    bufferArt(plan,layout,compact)+processor(compact,i)+'</g>'
+    bufferArt(plan,layout,compact)+processor(compact,i,plan)+'</g>'
 }
 
 function cache(i,geo) {
@@ -82,7 +87,7 @@ function routeLoad(b,read,scan,compact) {
 
 function computeRoutes(state) {
   const {unit,reads,writes}=state
-  const cpu=alu[unit],x=alu.x+8
+  const cpu=unit==='cube'?alu.scalar:alu[unit],x=alu.x+8
   let art=''
   const order=(a,b)=>a.y-b.y || a.x-b.x
   const inputs=reads.slice().sort(order)
@@ -114,6 +119,7 @@ export function routes(scene,i,op,state) {
   const source=!compact && kind==='write'?transfer:null
   const dest=kind==='load'?transfer:null
   const from=source?center(source):write
+  const exit=op?.engine==='FixPipe' && source?.x>1100?`h-9V${source.y+source.h+9}H955V${write}`:'H955V'+write
   const extra=kind==='write'?op.targets.slice(1).map(key=>{
     const target=scene.banks.find(b=>b.key===key)
     return channel('write',l2.x,write,gm.x+gm.w,target.port+gmOffset-geo.y,'','global-link',key)
@@ -121,11 +127,14 @@ export function routes(scene,i,op,state) {
   return extra+channel('load',gm.x+gm.w,kind==='load'?port:read,l2.x,read,'','global-link')+
     channel('write',l2.x,write,gm.x+gm.w,kind==='write'?port:write,'','global-link')+
     channel('load',l2.end,read,gate.x)+routeLoad(dest,read,scan,compact)+
-    channel('write',gate.x,write,l2.end)+channel('write',source?.x??ub.x,from,gate.end,write,'H955V'+write,'',source?.key)+
+    channel('write',gate.x,write,l2.end)+channel('write',source?.x??ub.x,from,gate.end,write,exit,'',source?.key)+
     (!compact && kind==='compute'?computeRoutes(state):'')
 }
 
 export function diagram(plan,timeline) {
+  if (plan.simt) return simtDiagram(plan,timeline)
+  if (plan.attention) return attentionDiagram(plan,timeline)
+  if (plan.linalg) return linalgDiagram(plan,timeline)
   const {visible,chosen}=timeline
   const planning=planningLayout(timeline.host.model)
   const {header}=planning

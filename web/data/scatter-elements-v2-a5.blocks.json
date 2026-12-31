@@ -1,0 +1,173 @@
+{
+  "schema": "ascendc-blocks/1",
+  "axis": "simt",
+  "definition": "首轴取大 · amax",
+  "ports": [
+    [
+      "index",
+      "index",
+      "indices",
+      "violet"
+    ],
+    [
+      "src",
+      "src",
+      "input",
+      "cyan"
+    ],
+    [
+      "out",
+      "out",
+      "output",
+      "gold"
+    ]
+  ],
+  "types": {
+    "FP32": 4,
+    "FP16": 2,
+    "BF16": 2
+  },
+  "versions": [
+    {
+      "id": "amax",
+      "name": "amax",
+      "allowSelf": true
+    }
+  ],
+  "defaults": {
+    "n": 256,
+    "e": 1024,
+    "c": 128,
+    "rank": 2,
+    "self": true,
+    "cores": 8,
+    "type": "FP32",
+    "version": "amax"
+  },
+  "simt": {
+    "threads": 256,
+    "warp": 64,
+    "tileRows": 512,
+    "narrowRows": 64,
+    "tileCols": 8,
+    "buffers": [
+      "best",
+      "firstZero",
+      "firstNan"
+    ],
+    "slotBytes": 4,
+    "indexBytes": 8
+  },
+  "strategies": {
+    "direct": {
+      "key": 4000000,
+      "split": "columns",
+      "example": 0,
+      "source": "op_kernel/arch35/scatter_elements_v2_amax_simt.h",
+      "stages": [
+        [
+          "反向播种",
+          "seed",
+          "data[dst] = src",
+          "从最后一条边向前覆盖，每个命中格留下最早一条来源。"
+        ],
+        [
+          "独占列",
+          "load",
+          "c = blockIdx.x × 256 + threadIdx.x",
+          "同列始终归同一线程，按边序读 index 与 src。"
+        ],
+        [
+          "逐边比较",
+          "compute",
+          "OrderedMax(data, src)",
+          "用私有寄存器比较当前 GM 值与新值。"
+        ],
+        [
+          "原地直写",
+          "write",
+          "data[dst] = max",
+          "每条有效边都直接写 GM。读、比、写按边循环，无原子操作。"
+        ]
+      ]
+    },
+    "tile": {
+      "key": 4000001,
+      "split": "tile",
+      "example": 1,
+      "source": "op_kernel/arch35/scatter_elements_v2_amax_simt.h",
+      "stages": [
+        [
+          "清槽",
+          "init",
+          "best = 0",
+          "线程分摊槽位，firstZero 和 firstNan 置为 UINT32_MAX。"
+        ],
+        [
+          "栅栏 1",
+          "sync",
+          "asc_syncthreads()",
+          "全块清完槽才开始扫描。"
+        ],
+        [
+          "并发扫边",
+          "load",
+          "i += blockDim.x",
+          "每个行块都读 index，行号在本块内才读 src。"
+        ],
+        [
+          "原子取大",
+          "atomic",
+          "asc_atomic_max",
+          "同槽按整数键取大，零和 NaN 另记最早边号。"
+        ],
+        [
+          "栅栏 2",
+          "sync",
+          "asc_syncthreads()",
+          "所有候选到齐才解码。"
+        ],
+        [
+          "解码写回",
+          "write",
+          "if (key != 0)",
+          "非空槽解码，按 includeSelf 决定是否与原值比较。"
+        ],
+        [
+          "栅栏 3",
+          "sync",
+          "asc_syncthreads()",
+          "全部读写结束才复用 UB。"
+        ]
+      ]
+    }
+  },
+  "presets": [
+    {
+      "name": "中等图 · 共享 UB",
+      "route": "tile"
+    },
+    {
+      "name": "宽列少边 · 独占列",
+      "route": "direct",
+      "n": 128,
+      "e": 96,
+      "c": 2048
+    },
+    {
+      "name": "窄列 · 64 行块",
+      "route": "tile",
+      "n": 225,
+      "e": 512,
+      "c": 8,
+      "rank": 1
+    },
+    {
+      "name": "超过 512 行 · 直写",
+      "route": "direct",
+      "n": 1024,
+      "e": 1024,
+      "c": 768
+    }
+  ]
+}

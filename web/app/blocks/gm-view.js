@@ -1,3 +1,4 @@
+import {zoomHint} from '../zoom-bridge.js'
 import {setText} from '../controls.js'
 import {bytes,integer,interval} from './format.js'
 import {states} from './gm-grid.js'
@@ -27,6 +28,10 @@ function blockLabel(grid,s) {
 }
 function cellInfo(t,slot,cell) {
   const {grid}=t
+  if (grid.axis.describe) {
+    const range=grid.axis.describe(slot.first)+(slot.n>1?' … '+grid.axis.describe(slot.end-1):'')
+    return {title:[t.name,range,names[cell.kind],grid.output?'Shift + 点击定位写回':'点击定位读取'].join(' · ')}
+  }
   const counts=grid.output?states.filter(([key])=>cell[key]).map(([key,v])=>v+' '+integer(cell[key])).join(' · '):
     cell.touched?'本块命中':`已读 ${integer(cell.done)} / ${integer(slot.n)} ${grid.axis.unit}`
   const cores=cell.cores.length?`AIV ${cell.cores.slice(0,5).join('、')}${cell.cores.length>5?' 等 '+cell.cores.length+' 核':''}`:''
@@ -82,7 +87,7 @@ function bindBank(canvas,t,plan) {
     t.snapshot=state
     const {cells}=state
     const position=plan.segmented?Math.floor(selected.point.out/plan.r.chunk)*t.unit:selected.point.out
-    const pointer=t.prop==='output'?grid.address(position).i:-1
+    const pointer=plan.matmul?grid.at(grid.axis.at(selected.task,selected.tile)).i:t.prop==='output'?grid.address(position).i:-1
     for (const b of bindings) {
       const {s,el}=b
       const cell=cells[s.i]
@@ -90,8 +95,8 @@ function bindBank(canvas,t,plan) {
       const id=[cell.kind,pin,cell.done,cell.compute,cell.writing,cell.held,cell.touched,cell.resident,
         cell.progress?.done,cell.progress?.total,...cell.cores].join('/')
       const {op,item}=frame.event
-      const moving=op?.targets?.includes(t.key) && !item.skip && (op.kind==='load' || op.kind==='write')
-      const lit=moving && (plan.segmented && grid.output?s.first<=frame.event.task.index && frame.event.task.index<s.end:op.count==='hits'?plan.map.hits(s.range,frame.event.block.output)>0:
+      const moving=(plan.matmul?op?.key===t.key:op?.targets?.includes(t.key)) && !item.skip && (op.kind==='load' || op.kind==='write')
+      const lit=moving && (plan.matmul?grid.at(grid.axis.at(frame.event.task,frame.event.tile))===s:plan.segmented && grid.output?s.first<=frame.event.task.index && frame.event.task.index<s.end:op.count==='hits'?plan.map.hits(s.range,frame.event.block.output)>0:
         s.range.start<item.range.end && item.range.start<s.range.end)
       if (lit) el.dataset.transfer=op.kind
       else delete el.dataset.transfer
@@ -117,10 +122,12 @@ function bindBank(canvas,t,plan) {
         start+=size
       }
       b.info=cellInfo(t,s,cell)
-      setText(b.title,b.info.title)
+      const zoomable=pin && grid.output
+      el.toggleAttribute('data-zoom-tile',zoomable)
+      setText(b.title,b.info.title+(zoomable?' · '+zoomHint:''))
       el.setAttribute('aria-label',b.info.title)
     }
-    const active=frame.memory.lanes.filter(l=>l.item && !l.item.skip && l.op.targets.includes(t.key) &&
+    const active=frame.memory.lanes.filter(l=>l.item && !l.item.skip && (plan.matmul?l.op.key===t.key:l.op.targets.includes(t.key)) &&
       ['load','write'].includes(l.op.kind))
     const current=active.find(l=>l.id===selected.id)??active[0]
     toggle(node,'b-active',current?.id===frame.event.id && !!current)
@@ -158,6 +165,10 @@ function bindBank(canvas,t,plan) {
       region=current?`AIV ${current.id} · ${current.op.kind==='load'?'读入':'写回'}${live && !live.group?' '+live.tag:''}`:''
     } else {
       if (t.compact) {
+        if (plan.matmul && t.prop==='workspace') {
+          caption=(plan.r.buffers===2?'Ping/Pong':'中转')+' · '+(current?(current.op.kind==='load'?'读 ':'写 ')+current.task.buffer:bytes(plan.r.workspace))
+          return line()
+        }
         caption=current?(current.op.gate==='scalar'?'逐点读':'搬入')+' · '+bytes(current.item.volume):
           plan.segmented && t.prop==='indices'?'每格 '+grid.per+' 项':
           (grid.per===1?'每格 1':'每格 ≤ '+grid.per)+' 小块(T) · '+bytes(plan.traffic.volumes?.[t.key]??t.count*t.size)
@@ -181,7 +192,7 @@ export function bindGlobalMemory(canvas,scene,plan,timeline) {
     const state=outputState(plan,output.grid,timeline,frame,frame.memory)
     for (const {t,draw} of bindings)
       draw(frame,selected,t.grid.output?(t===output?state:{...state,items:frame.written*(t.unit??plan.r.chunk)}):
-        plan.segmented?segmentInput(plan,t,frame):inputState(plan,t,frame,frame.memory))
+        plan.matmul?matrixInput(t,frame):plan.segmented?segmentInput(plan,t,frame):inputState(plan,t,frame,frame.memory))
     return state
   }
 }
@@ -247,4 +258,23 @@ function segmentInput(plan,t,frame) {
     return cell
   })
   return {cells,done}
+}
+
+// Shared operands can be reread by another core. Only mark live accesses.
+// Workspace stays owned from FixPipe completion through the return signal.
+function matrixInput(t,frame) {
+  const {grid}=t
+  const cells=grid.cells.map(()=>({kind:'pending',done:0,cores:[]}))
+  for (const l of frame.memory.lanes) {
+    const {op}=l
+    if (!op) continue
+    const current=op.key===t.key
+    const held=t.prop==='workspace' && (op.sync==='C→V' || op.section==='ubLoop' ||
+      op.sync==='V→C' && frame.time<l.end)
+    if (!current && !held) continue
+    const cell=cells[grid.at(grid.axis.at(l.task,l.tile)).i]
+    cell.kind=current && frame.time<l.end?op.kind==='write'?'writing':'reading':held || op.kind==='write'?'held':'read'
+    cell.cores.push(l.id)
+  }
+  return {cells}
 }

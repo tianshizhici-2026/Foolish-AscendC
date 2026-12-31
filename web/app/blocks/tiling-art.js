@@ -1,3 +1,4 @@
+import {zoomHint} from '../zoom-bridge.js'
 import {centerText,escape,fitted,label,path,rect,glyph,icon,unit} from '../svg.js'
 import {integer as n,interval} from './format.js'
 import {axisDescription,partTitle,primaryDescription,segments,tileDomain} from './tiling.js'
@@ -91,17 +92,20 @@ export function rulerArt(model,plan,timeline,axis,outer) {
     const x=track.x+part.left*track.w
     const single=first+1===end
     const code=outer?partitionId(first,end):tileId(first,end)
-    const hint=outer && single?code+' · '+partTitle(model,plan,first):
+    const block=plan.matmul && !outer && single?plan.slice(axis.task,first):null
+    const hint=block?code+' · '+(block.vector?'UB 行':'K')+interval(block.sub):outer && single?code+' · '+partTitle(model,plan,first):
       `${axis.name} ${code} · ${interval(range)}  共 ${n(range.size)} ${axis.unit}`
     const tone=outer?single?colorFor(timeline,first%plan.r.blocks):'remote':'inner-color'
-    const tail=i===parts.length-1 && axis.tail
+    const t=plan.matmul && outer && single?plan.task(first%plan.r.blocks,Math.floor(first/plan.r.blocks)):null
+    const tail=t?t.m.size<plan.p.baseM || t.n.size<plan.p.baseN:
+      block?block.sub.size<(block.vector?plan.r.ubCalcM:plan.p.baseK):i===parts.length-1 && axis.tail
     const text=w>=code.length*6.5+8?fitted(x+w/2,y+23,code,'tl-piece-no',w-8,9.6,'middle'):''
     const edge=outer && single && w>11?rect(x+3,y+6,3.5,track.h-12,'tl-part-owner',1.75):''
     const marker=tail?path(`M${x+w-8} ${y}h8v8Z`,'tl-tail'):''
-    art+=button(`data-${outer?'part':'slice'}="${i}" data-first="${first}" data-end="${end}"`,hint+'\n点击定位到对应区间',
+    art+=button(`data-${outer?'part':'slice'}="${i}" data-first="${first}" data-end="${end}"`,hint+'\n点击定位到对应区间 · 选中后'+zoomHint,
       rect(x,y,w,track.h,'tl-piece-bg',Math.min(w/3,outer?4:track.h/2))+edge+text+marker+
       (i?path(`M${x} ${y-1}v${track.h+2}`,'tl-break'):''),
-      `tl-piece ${tone}${tail?' tail':''}`)
+      `tl-piece ${block?.vector?'matrix-vector ':''}${tone}${tail?' tail':''}`)
   }
   art+=rect(track.x,y,0,track.h,'tl-rest',0)+
     centerText(track.x+track.w/2,y+23,axis.name+' · 等待切分','tl-whole')+
@@ -148,7 +152,7 @@ export function binsArt(plan,timeline,m,round=0) {
   const {model}=timeline.host
   return binPlan(m,round).map((k,i)=>{
     const id=m.id+k*plan.r.blocks
-    const hint=partitionId(id)+' · '+partTitle(model,plan,id)+'\n点击定位到这一轮'
+    const hint=partitionId(id)+' · '+partTitle(model,plan,id)+'\n点击定位到这一轮 · 选中后'+zoomHint
     return button(`data-task="${id}"`,hint,rect(binX(i),7,52,29,'tl-bin-face',5)+
       fitted(binX(i)+26,27,partitionId(id),'tl-bin-label',44,9.4,'middle'),'tl-bin')
   }).join('')
@@ -164,11 +168,11 @@ function coreBins(plan,timeline) {
       continue
     }
     const rounds=m.summary.cycles?m.rounds:0
-    const desc=`AIV ${m.id} · ${n(rounds)} 轮 · ${n(m.summary.cycles)} 个 Tile`+
+    const desc=`${plan.label??'AIV'} ${m.id} · ${n(rounds)} 轮 · ${n(m.summary.cycles)} 个 Tile`+
       (m.rounds>4?'。仅展示首尾和中间两个分区。':'')
     art+=`<g class="tl-rack unit-${i}" transform="translate(0 ${y})" data-rack="${m.id}">${title(desc)}${backing}`+
       rect(rack.x+3,10,3.5,23,'tl-core-marker',1.75)+
-      fitted(1254,27,'AIV '+m.id,'tl-core',73,10)+
+      fitted(1254,27,(plan.label??'AIV')+' '+m.id,'tl-core',73,10)+
       `<g class="tl-bins">${binsArt(plan,timeline,m)}</g>`+
       fitted(1626,27,rounds?(rounds>4?'… ':'')+n(rounds)+' 区':'无分区','tl-amount',55,8.8,'end')+'</g>'
   }

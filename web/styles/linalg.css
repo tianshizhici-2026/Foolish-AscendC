@@ -1,0 +1,33 @@
+#params-form [data-param][hidden],
+#params-form.linalg label:has(:is([name=e],[name=ub],[name=tile],[name=type])),
+#la-guide,body[data-axis=linalg] #legend-body > :not(#la-guide),
+body[data-axis=linalg] .step span {display:none}
+body[data-axis=linalg] #la-guide {display:block;padding:8px 17px;white-space:pre-line}
+#la-guide p {line-height:1.65;color:#425c7c;font-size:14px}
+#la-guide h3 {margin:18px 0 5px;font-size:15px}
+body[data-axis=linalg] .loop-step {gap:3px;padding-inline:5px}
+body[data-axis=linalg] .loop-step::after {margin-left:0}
+body[data-axis=linalg] #definition {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#flow .la-map [role=button] {cursor:pointer}
+#flow .la-map [role=button]:is(:hover,:focus-visible) rect {stroke:#255ab6;stroke-width:2.5}
+#flow .la-panel,#flow .la-selected {fill:#fff;stroke:#bccfe2;stroke-width:1.5}
+#flow .la-selected {stroke:#3872cf;stroke-width:2.5;fill:#f8fbff}
+#flow .la-cache,#flow .la-engine {fill:#f1f6fc;stroke:#bfcede}
+#flow .la-cta {fill:#e6efff;stroke:#b1c8f2}
+#flow .la-link,#flow .la-address,#flow .la-step {fill:#245aba;font-size:19px;font-weight:650}
+#flow .la-note,#flow .la-used,#flow .la-owner,#flow .la-status {font-size:17px;fill:#516888}
+#flow .la-bold,#flow .la-gate,#flow .la-task,#flow .la-code {font-size:18px;font-weight:620}
+#flow .la-map .la-box {fill:var(--pale,#f5f9fe);stroke:var(--tone,#bacce0);stroke-opacity:.52}
+#flow .la-shared .la-box {stroke-dasharray:7 4;stroke-width:2}
+#flow .la-cell {fill:var(--tone);fill-opacity:.18;stroke:var(--tone);stroke-opacity:.55}
+#flow .current .la-cell {fill-opacity:1}
+#flow .la-map .live .la-box {stroke-width:3;stroke-opacity:1}
+#flow .la-track {fill:#e2ebf7}
+#flow .la-progress {fill:#3472ce}
+#flow .la-bus {stroke:#b7cade;stroke-width:3;stroke-dasharray:5 4}
+#flow .la-core[data-kind=load] {--bus:#008c94}
+#flow .la-core[data-kind=write] {--bus:#cc7100}
+#flow .la-core:is([data-kind=load],[data-kind=write]) .la-bus {stroke:var(--bus);stroke-dasharray:none}
+#flow .la-gate,#flow .la-packet {fill:var(--bus)}
+#flow .la-core:is([data-kind=sync],[data-kind=compute]) .la-engine {fill:#e2edff;stroke:#3472ce;stroke-width:2}
+#flow .la-status.live {fill:#255ab6;font-weight:700}

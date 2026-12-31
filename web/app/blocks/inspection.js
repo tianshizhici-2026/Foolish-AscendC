@@ -1,3 +1,4 @@
+import {matrixRange} from './matmul.js'
 import {instruction} from '../operation-ui.js'
 import {bytes,integer as n,interval,percent,shape} from './format.js'
 import {tileRule,loopAction} from './loop.js'
@@ -216,6 +217,11 @@ function traffic(context,timeline,frame) {
     rows.push([track.title+' · 同量下写回',n(track.n)+' / '+n(p.output)+' 项 · '+track.ratio],
       [track.title+' · 全程',exact(track.total)])
   }
+  if (plan.matmul) for (const {plan:item} of context.strategies) {
+    const {r}=item
+    rows.push([item.choice.name+' · 激活临时块',bytes(r.scratchBytes)+' · '+(r.scratch??[]).join(' + ')],
+      ['UB 总分配 · 首块',bytes(r.used)+' · '+r.ubCalcM+' 行 × '+item.task(0).loops+' 次（含尾块）'])
+  }
   if (alternative) rows.push([alternative.p.versionInfo.name+' · 同输入对照',
     `读 ${exact(alternative.traffic.reads)}，写 ${exact(alternative.traffic.writes)}`])
   else if (reason) rows.push(['对照',reason])
@@ -223,17 +229,66 @@ function traffic(context,timeline,frame) {
   else for (const [name,amount] of [['源数据',t.data],['索引',t.indices],['初值',t.base],['附加读回',t.extraRead],
     ['附加写',t.extraWrite],['其中原子写',t.atomic]]) if (amount) rows.push([name,exact(amount)])
   for (const [i,v] of t.work.entries()) {
-    rows.push(['AIV '+i+' · '+t.workLabel,n(v)+' '+t.workUnit+' · '+n(plan.lanes[i].rounds)+' 轮'])
+    rows.push([(plan.label??'AIV')+' '+i+' · '+t.workLabel,n(v)+' '+t.workUnit+' · '+n(plan.lanes[i].rounds)+' 轮'])
   }
   const note=frame.comparison?'按相同的 GM 读写字节数比较最终输出写回比例。代表样例不跨输入比较。':'统计全程逻辑访问量。'
   return card('数据搬运量对比',note+'不计缓存、总线补齐或同步开销，不能据此推算耗时。',rows)
 }
 
 export function inspectComponent(context,timeline,scene,frame,subject={}) {
+  if (context.plan.attention) {
+    const {p,r,traffic,choice}=context.plan
+    const {event:e}=frame
+    const metrics={
+      host:[['S2',p.S2],['QK / PV 预算',bytes(r.mm1)+' / '+bytes(r.mm2)],['对齐后分数项',r.score],['命中',choice.name]],
+      split:[['分配',r.tasks+' 份 / '+r.blocks+' 组'],['S1.i × S2.i',r.height+' × '+r.width],['核内循环',r.depth]],
+      gm:[['Bmm1Out',bytes(r.slots.score)],['P',bytes(r.slots.weight)],['Bmm2Out',bytes(r.slots.partial)],['各组单轮合计',bytes(r.workspace)]],
+      ub:[['单片 FP32',bytes(r.used)],['每片行数上限',r.vectorRows],['UB 预留估算',r.ubTotal?bytes(r.ubTotal):'仅计单片']],
+      traffic:[['GM 逻辑读',bytes(traffic.reads)],['GM 逻辑写',bytes(traffic.writes)],['总计',bytes(traffic.total)]]
+    }
+    const kind=({packet:'split',l2:'traffic',budget:'ub'})[subject.kind]??subject.kind
+    return card(topics[subject.kind]??choice.name,kind==='gm'?'按单组列出三次交接，未计对齐、复用和多缓冲。':r.summary,
+      metrics[kind]??[['当前阶段',frame.step.name],['核组',e.id],['Q 行',interval(e.task.q)],['Keys',interval(e.block.input)],['操作',e.note]],r.source)
+  }
+  if (context.plan.linalg) return linalgDetails(context.plan,frame,subject.kind)
   const {plan}=context
   const {host}=timeline
   const {model}=host
   const lane=frame.lanes.find(l=>l.id===subject.core)??frame.lanes[timeline.chosen]
+  if (plan.matmul) {
+    const {r,p,loop}=plan
+    const {task,block,op,item}=lane
+    const {kind}=subject
+    if (kind==='traffic') return traffic(context,timeline,frame)
+    if (kind==='host') return decisions(plan,subject.choice,subject.surface)
+    const spec=plan.model.matmul
+    if (kind==='budget' || kind==='ub') return card('片上缓存 · 每对核',
+      'UB 按声明的队列、临时缓冲和 32 B 对齐估算。激活暂存复用已分配的缓冲，未重复计入总量。',[
+        ...Object.entries(r.cube).map(([k,v])=>[k.toUpperCase(),bytes(v)+' / '+spec[k]+' KiB']),
+        ['UB 总分配',bytes(r.used)+' / '+bytes(p.usable)],['ubCalcM',r.ubCalcM],
+        ['激活暂存',bytes(r.scratchBytes)+' · '+(r.scratch??[]).join(' + ')],
+        ...r.parts.map(b=>[b.name,exact(b.bytes)])],spec.source,r.source)
+    if (kind==='gm') {
+      const bank=scene.banks.find(b=>b.key===subject.bank)
+      const cell=bank?.grid.cells[subject.slot]
+      return card('GM · 张量与中转槽','按有效元素统计，尾块补齐不计入 GM。',[
+        cell && [bank.name,bank.grid.axis.describe(cell.first)],
+        ...scene.banks.map(b=>[b.name,b.shape+' · '+b.size+' B/项 · '+bytes(b.count*b.size)]),
+        ['当前中转槽',task.buffer],['全程读写',exact(plan.traffic.total)]],spec.source)
+    }
+    const rows=[['输出矩阵',p.m+' × '+p.n+' · '+p.type],['基块',loop.origin],
+      ['P 分区',r.rows+' × '+r.cols+' = '+r.tasks],['当前 P'+(task.index+1),matrixRange(task)],
+      [plan.label+' '+task.core,'第 '+(task.round+1)+' 轮 · '+task.buffer],
+      ['K 切块',r.depth],['ubCalcM',r.ubCalcM+' 行 · 当前 P 分 '+task.loops+' 次'],
+      ['Workspace',bytes(r.workspace)+' · '+r.buffers+' 槽 / 核']]
+    if (kind==='packet' || kind==='split' || kind==='core')
+      return card(topics[kind],loop.why,rows,spec.source)
+    if (frame.command || frame.overview) return card(plan.choice.name,frame.command?.note??r.summary,rows,r.source)
+    if (!op) return card('本核完成',loop.why,rows)
+    return card(op.unit+' '+lane.id+' · '+item.label,item.note,[
+      ['执行单元',op.engine],['当前块',matrixRange(block)],['当前 K',interval(block.input)],
+      ['本次搬运',exact(item.volume)],['同步',op.sync],...rows],spec.source,r.source)
+  }
   switch (subject.kind) {
     case 'api': {
       const actions=host.commands.filter(c=>c.phase==='api')
@@ -258,4 +313,25 @@ export function inspectComponent(context,timeline,scene,frame,subject={}) {
     case 'traffic': return traffic(context,timeline,frame)
     default: return step(plan,timeline,frame,frame.event)
   }
+}
+
+function linalgDetails(plan,frame,kind) {
+  const {p,r,traffic}=plan
+  const {event:e}=frame
+  const {task:t,block:b}=e
+  const entries={
+    host:[['输入',shape(p)],['策略',plan.choice.name],['调用核数',r.blocks],['每轮并行',r.parallel]],
+    budget:[['单核上限','192 KiB'],['pitch',r.pitch],['峰值',r.used+' B'],['工作区',r.workspace+' B']],
+    split:[['轮次',e.round+1],['批下标',t.b],['组号',t.group],['起始列',t.first],['持有列数',t.count]],
+    packet:Object.entries(plan.dispatch.facts),
+    gm:Object.values(p.ports).map(port=>[port.name,port.shape+' · '+bytes(port.count*4)]),
+    l2:[['读入','GM → L2 → MTE2 → UB'],['写出','UB → MTE3 → L2 → GM']],
+    ub:t.parts.map(part=>[part.name,part.bytes+' B']),
+    traffic:[['读取',bytes(traffic.reads)],['写出',bytes(traffic.writes)],['总计',bytes(traffic.total)]],
+    core:[['AIV',e.id],['任务下标',t.index],['列下标',b.step],['输出起点',t.output.start],
+      ...(p.rhs?[['右端偏移',t.rhsOffset],['主元偏移',t.pivotOffset],['因子列偏移',b.input.start]]:[])],
+    compute:[['指令',e.op?.code??'Host'],['参与槽位',e.op?.slots?.join(' · ')??'—']]
+  }
+  const rows=entries[kind]??[...entries.compute,...entries.core]
+  return {title:plan.choice.name,note:frame.step.description,rows:rows.map(([k,v])=>[k,String(v)]),sources:[r.source]}
 }

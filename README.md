@@ -1,8 +1,42 @@
-# Ascend 910B 算子数据流
+# Ascend 910B / 950 算子数据流
 
 [打开桌面页面](https://butiandetang.cloud/foolish-ascendc/) · [元素示例](https://butiandetang.cloud/foolish-ascendc/?op=scatter-reduce&run=0&sample=2) · [查看 Add](https://butiandetang.cloud/foolish-ascendc/?op=add)
 
 一张白底硬件图串起 Host、Tiling、调度、GM、L2、各核的局部存储和计算单元。默认打开数据块模式。ScatterReduce 展示优化版的 Owner、Row Owner、AtomicMax 三条路径，Add 展示均分和有余数两条路径。[SegmentSoftmaxAggregate](https://butiandetang.cloud/foolish-ascendc/?op=segment-softmax-aggregate) 展示多头合批的短段驻留、长段分块和逐头通用三种工况。输入形状、版本约束、分派条件、缓冲声明和可复算样例位于 [web/data](web/data)。两种观察粒度共用 Host 图、播放控件和硬件布局。当前输出投影沿用数据块的调度结果，内置样例使用独立记录。
+
+## ScatterElementsV2 · A5
+
+在[共享 UB 示例](https://butiandetang.cloud/foolish-ascendc/?op=scatter-elements-v2-a5&run=1)点选 `out[0,0]`，点击公式中的原子取大。T0 和 T2 分别带来 1 和 3.5，后者胜出。切换到「按列独占直写」，观察同一格由 T0 依次更新。再选 `out[65,0]`，两种路径都会保留初值 5。切换「排除」可观察直写路径的反向播种。
+
+两条路径的输出形状都是 128×2。直写样例有 4 条边，共享 UB 样例有 256 条边。展开「分核与切分」查看 Host 判据，点「换样例」切换路径。元素图显示第 0、1、64、65 行。共享 UB 路径每块负责 64 行，图中显示第 0、1、128、129 条边，其他边都指向窗口外的第 2 行。用 `python3 ops/scatter_elements_v2_a5.py` 重新生成记录。
+
+## FlashAttentionScore · A2 / A3
+
+打开[分块演示](https://butiandetang.cloud/foolish-ascendc/?op=flash-attention-score&run=1)，点 `attention_out[1,0]`，再点公式里的修正系数。两个 AIV 各算一行，AIC 先算 QKᵀ，再算 PV。绿色虚线框表示经过 GM 的交接，跨核条表示依赖已满足。按设计文档 §6.1，普通模板由两个 AIV 各自发起 Matmul。图中将矩阵乘法合并画到同一个 AIC，按数据依赖逐步播放，省略预取交叠。
+
+- 第 0 行四个分数都是 0。每个 V 占四分之一，输出为 [2, 2]。
+- 第 1 行遇到更高的分数 1，原分子和分母都乘 `exp(−1)`。第一列为 `(2 × exp(−1) + 6) / (2 × exp(−1) + 2) ≈ 2.462`。
+- 切到[整行演示](https://butiandetang.cloud/foolish-ascendc/?op=flash-attention-score&run=0)核对同一个格子。两条路径共用缩小的 2 × 4 样例，保留各自原始选路。执行 `python3 ops/flash_attention_score.py` 可重新生成记录并严格比较双精度结果。画面保留三位小数，未模拟 FP16 / BF16 逐指令舍入。两个统计量各行只显示一个值。
+
+[长序列](https://butiandetang.cloud/foolish-ascendc/?op=flash-attention-score&case=1)、[整行](https://butiandetang.cloud/foolish-ascendc/?op=flash-attention-score&case=2)、[GQA 四块](https://butiandetang.cloud/foolish-ascendc/?op=flash-attention-score&case=3)、[按批分核](https://butiandetang.cloud/foolish-ascendc/?op=flash-attention-score&case=4)可在「自定义参数」里切换。展开「分核与切分」核对条件，选择 KV 条带，再点「看具体数值」。投影使用合成数值，四块压缩成首块与一次刷新，B 模板展开一个头的整行计算。
+
+## 看一对核计算 FusedQuantMatmul
+
+打开 [矩阵数据块](https://butiandetang.cloud/foolish-ascendc/?op=fused-quant-matmul) 查看 3 对核轮转领取 8 个输出块。点左侧 x1、x2 或 out 的格子定位，展开「分核与切分」查看 K 块和 UB 行块。默认每块扫完 4 个 K 块后，FixPipe 才写一次 GM 中转槽。选择 [非对齐尾块](https://butiandetang.cloud/foolish-ascendc/?op=fused-quant-matmul&case=4) 可以观察实际行列数。点「看具体数值」追踪当前块中一个合成小窗口。
+
+两条路径默认均估算每批 36 行。TANH 激活用 36 KiB 临时空间，ERF 复用行广播块后共用 72 KiB。两者整核 UB 分配和 GM 读写量相同，点搬运进度查看逐端口统计。估算条件见[矩阵块描述](BLOCKS.md#矩阵乘与-cv-融合)。
+
+打开 [GELU_TANH](https://butiandetang.cloud/foolish-ascendc/?op=fused-quant-matmul&run=0) 或 [GELU_ERF](https://butiandetang.cloud/foolish-ascendc/?op=fused-quant-matmul&run=1)，点击输出格，再点右侧公式中的一项。切换这两条路径会继续追踪同一个输出位置。切换算子时沿用元素或数据块模式，没有数据块模型时自动进入元素模式。
+
+以 `out[1,2]` 为例，AIC 取左矩阵第 1 行和右矩阵第 2 列，得到 `(−1)×1 + 2×(−1) + 1×1 = −2`。FixPipe 将整数写到 GM 的 `mmOut`，再发 C→V 通知。AIV 读入结果，依次乘列系数 0.5、行系数 1，得到 `z = −1`。两种激活的 FP16 结果分别是 −0.1588134765625 和 −0.15869140625。格内均简写为 −0.159，草稿纸最后一行可查看区别。
+
+本例选择 Atlas A2 / A3 的 220 分支，单个逻辑块匹配一对 AIC / AIV，无转置、无偏置。用 `python3 ops/fused_quant_matmul.py` 从本机头文件读取系数并重新生成记录。内置元素样例将点积展开为 Matmul 库的教学路径，省略硬件对齐和 ping/pong 轮换，系数集中搬入，用同一张临时矩阵展示列缩放与激活的中间值。计算按 FP32 分步舍入，Exp 用主机数学库模拟，最终按 FP16 舍入。V→C 通知遵循 `BasicMMCVFusionCompute`，放在整个后处理返回之后。
+
+## 从两次换行到解方程
+
+在 [LU 分解](https://butiandetang.cloud/foolish-ascendc/?op=linalg-lu-factor&run=0) 中，点右侧的「步 0」和「步 1」，看第 0、1 行互换后，第 1、2 行又互换。格内标的是行、列，连续内存沿一列向下。主元记录从 1 数，结果是 `[2, 3, 3]`，最后一步无需换行。切到[分列协作](https://butiandetang.cloud/foolish-ascendc/?op=linalg-lu-factor&run=1) 可观察主元条在两核间传递。
+
+[常规求解](https://butiandetang.cloud/foolish-ascendc/?op=linalg-lu-solve&run=0) 先把右端换成 `[8, 10, 5]`，前代得 `[8, 6, −2]`，回代得 `[1, 2, 1]`。[转置求解](https://butiandetang.cloud/foolish-ascendc/?op=linalg-lu-solve&run=1) 保持 LU 的画面方向，改为沿行取数。最后逆序撤销两次交换，得到 `[1, 2, 3]`。
 
 ## 看一次融合的分段 Softmax
 
@@ -123,10 +157,17 @@ UB 中的色块标出缓冲用途和分配的字节数，锁形表示数据跨 T
 ## 接入新算子
 
 1. 依据 [ascendc-replay 技能](skills/ascendc-replay/SKILL.md) 阅读给定版本的 Host、Kernel 及相关头文件。选定可复算的输入和输出，遵循 [ascendc-flow/1 协议](skills/ascendc-replay/references/contract.md) 生成纯 JSON。可从 [双路径乘法记录](skills/ascendc-replay/references/example.json) 开始。
-2. 在算子下拉框选「导入本地 JSON…」。文件在浏览器内解析，限 1 MiB，不上传。选「保存元素记录…」可导出当前输出投影，或保存内置样例的整份记录。页面不执行用户代码，尚未接入服务器端源码分析。
-3. 要把记录内置到站点，将文件置入 `web/data/`，在 [catalog.json](web/data/catalog.json) 的 `records` 增加名称和文件名。首条是默认记录，按需加载。无需为算子增加路由、图形模板或脚本。分享链接使用 `?op=文件名去掉扩展名&run=路径序号&sample=样例序号`，序号从 0 开始。
+2. 点顶栏算子名，按仓库浏览或输入名称、仓库和关键词搜索。用 ↑ / ↓ 移动，Enter 选择，Esc 关闭。选「导入本地 JSON…」后，记录出现在「本地导入」组。文件在浏览器内解析，限 1 MiB，不上传。选「保存元素记录…」可导出当前输出投影，或保存内置样例的整份记录。
+3. 要把记录内置到站点，将文件置入 `web/data/`，在 [catalog.json](web/data/catalog.json) 的 `records` 增加名称 `name`、文件名 `file`、仓库 `repo`、架构 `arch`（A2 对应 910B，A5 对应 950）和可选数据块文件名 `blocks`。`repos` 按顺序列出仓库名 `name` 和可选短名 `badge`。本地记录缺省按 A2 分组。顶层 `default` 指定默认算子文件名（去掉扩展名），省略时使用首条。记录按需加载，分享链接使用 `?op=文件名去掉扩展名&run=路径序号&sample=样例序号`，序号从 0 开始。
 
-当前版本以 910B 的 AIV 计算为展示范围。一幅图最多 3 个逻辑核，每个缓冲最多 8 个观察位置，保留真实坐标和元素偏移。其他设备、Cube 主路径和更复杂的存储拓扑仍需补充通用硬件布局支持。
+### `ascendc-flow/1` 可选字段
+
+- `definition` 是顶栏题意。文档和路径均可提供 `meanings`，按张量标识覆盖默认词典。路径声明优先。每个 bank 可用 `slotLabels` 数组按位置命名，也可用对象按 `indices` 命名。
+- 核的 `kind` 默认是 `aiv`。声明 `aic` 后，每个 bank 按其 `space` 排列，支持 `l1 / l0a / l0b / bt / l0c`。一幅图通常最多 3 核，`mix: "1:1"` 可按同号 AIC、AIV 相邻成对声明至多两组。`mix: "1:2"` 用一个 AIC 和两个 AIV 表示一组。事件的 `core` 始终是数组下标。每个 bank 最多 16 格。
+- 二维 bank 用 `shape: [行数, 列数]`，两者相乘等于格数。`major: "row"`（默认）沿行存放，`major: "col"` 沿列存放。视觉上均以行、列为坐标。地址和指令引用始终遵循存储顺序。
+- 搬运沿 `via` 描述的组件流动。用 `mte1` 从 L1 装载，用 `fix` 从 L0C 写入 `role: "workspace"` 的 GM 张量，再由 AIV 读取同一地址。需要同步时填 `step.barrier`，最后一批写入结束到阶段结束之间是同步条高亮时段。
+- `mmad` 的 `read` 按乘积成对交错排列，`row.value` 提供精确结果。自定义运算也可直接填值。`core.parallel` 为真时一条指令的每个结果使用独立的计算列，宽矩阵按当前行切换，适合广播和复用操作数。事件可填 `tag` 标识公式步骤、`scalar` 标明指令常数。
+- 文档或路径用 `mathTemplate` 指定 `elementwise`、`scatter-reduce`、`segment-softmax-aggregate`、`quant-matmul-fused`、`lu-factor`、`lu-solve` 或 `trace`。省略时按注册的算子族选择，未匹配时展示通用追踪。新模板用 `registerMathTemplate` 注册，复用 `math-primitives.js` 中的排版和读写绑定。量化融合例见 [生成脚本](ops/fused_quant_matmul.py) 和 [公式模板](web/app/math-quant.js)。
 
 ## 数据与实现
 

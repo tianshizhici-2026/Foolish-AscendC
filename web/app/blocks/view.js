@@ -1,3 +1,6 @@
+import {simtView} from './simt-view.js'
+import {attentionView} from './attention-view.js'
+import {linalgView} from './linalg-view.js'
 import {byId,setText,bindPlan} from '../controls.js'
 import {bindHost} from '../host.js'
 import {showCue} from './reading.js'
@@ -33,6 +36,9 @@ export function createBlockView(timeline,context,handlers,switching=false) {
   const {plan,selection}=context
   const {chooseStep,replayOne,focus,visit}=handlers
   const scene=diagram(plan,timeline)
+  if (plan.simt) return simtView(timeline,context,handlers,scene)
+  if (plan.attention) return attentionView(timeline,context,handlers,scene)
+  if (plan.linalg) return linalgView(timeline,context,handlers,scene)
   const canvas=byId('flow'),root=byId('scene')
   root.className='block-map'
   canvas.classList.remove('op-highlight','computing')
@@ -48,7 +54,7 @@ export function createBlockView(timeline,context,handlers,switching=false) {
   }
   summarize(selection.selected.task.tiles)
   setText(byId('flow-description'),[plan.doc.name,plan.choice.name,r.summary,plan.loop.why,
-    '点击分核与切分查看 Host 选路、UB 预算和任务分配。点击副核展开 UB 和计算通道，点击看具体数值追踪当前输出。',
+    '点击分核与切分查看 Host 选路、UB 预算和任务分配。点击副核展开 UB 和计算通道，双击主核放大看内部数值。',
     '点击 GM 格子或核内进度定位。Shift 加点击输出格查看写回。上下键换核，左右键慢放。'].join('。'))
   const play=blockControls(timeline,chooseStep,plan.loop)
   const compare=bindComparison(timeline,context,handlers.compare,handlers.remembered)
@@ -84,7 +90,7 @@ export function createBlockView(timeline,context,handlers,switching=false) {
     if (event.target.closest('[data-values]')) {
       event.preventDefault()
       event.stopPropagation()
-      return handlers.open('detail',true)
+      return handlers.drill()
     }
     const compact=event.target.closest('.b-core.compact')
     if (compact && !event.target.closest('[data-rail]') && compact.querySelector('[data-core]')) {
@@ -106,7 +112,7 @@ export function createBlockView(timeline,context,handlers,switching=false) {
       const lane=current.lanes[i]
       if (!lane.block) return
       const target={core:lane.id,round:lane.task.round,tile:lane.tile}
-      if (plan.segmented) return focus(target,'compute')
+      if (plan.segmented || plan.matmul) return focus(target,'compute')
       const calc=timeline.program.ops[lane.section]?.sequence.find(op=>op.kind==='compute')
       if (calc) {
         const at=lane.start+calc.stop
@@ -128,6 +134,12 @@ export function createBlockView(timeline,context,handlers,switching=false) {
     const cell=t.grid.cells[+node.dataset.slot]
     const k=cell.first+Math.min(cell.n-1,Math.floor(fraction*cell.n))
     const offset=t.grid.axis.address(k)
+    if (plan.matmul) {
+      const target=t.grid.axis.point(k,current.lanes[chosen].task)
+      if (!target) return
+      const w=inspect(plan,target)
+      return focus(w.point,t.prop==='output'?event.shiftKey?'write':undefined:t.key)
+    }
     if (plan.segmented) {
       const output=t.prop==='output',pointer=t.prop==='indices'
       const group=!output && !pointer?t.grid.axis.group(k):null
@@ -160,9 +172,9 @@ export function createBlockView(timeline,context,handlers,switching=false) {
   // Live focus is derived from the selected worker's own program counter.
   // Retain a manually selected address in its tile and use the current
   // matched row during a sparse transfer. Rewinding restores the same focus.
-  function follow(lane,playing) {
+  function follow(lane,playing,pinned) {
     const round=lane.task.round,tile=lane.tile
-    const key=[round,tile,lane.ordinal,lane.final].join('/')
+    const key=[round,tile,lane.ordinal,lane.final,!!pinned].join('/')
     if (locationKey!==key) {
       locationKey=key
       let out=anchor.round===round && (plan.segmented || anchor.tile===tile)?anchor.out:undefined
@@ -171,8 +183,8 @@ export function createBlockView(timeline,context,handlers,switching=false) {
         const {start,end}=lane.item.ranges.final
         if (!(out>=start && out<end)) out=start
       }
-      live=inspect(plan,{core:lane.id,round,tile,out})
-      setText(byId('flow-title'),`${plan.doc.name} · AIV ${lane.id} · ${outputName(plan.p,live.point.out)}`)
+      live=pinned??inspect(plan,{core:lane.id,round,tile,out})
+      setText(byId('flow-title'),`${plan.doc.name} · ${plan.label??'AIV'} ${lane.id} · ${outputName(plan.p,live.point.out)}`)
       visit(live,playing)
     } else if (previous?.playing && !playing) visit(live,false)
   }
@@ -194,7 +206,7 @@ export function createBlockView(timeline,context,handlers,switching=false) {
     planning.draw(frame,changed)
     if (changed) {
       const tracked=frame.lanes[chosen]
-      follow(tracked,playing)
+      follow(tracked,playing,handlers.pinned(time,playing))
       host(frame)
       links=command?scene.controls.filter(link=>link.stage===command.link):[]
       signals.forEach((node,i)=>node.classList.toggle('off',!links[i]))

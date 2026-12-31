@@ -1,6 +1,19 @@
 // Configurations contain the same scalar fields as their model's defaults.
 export const sameConfig=(a,b)=>Object.keys(a).every(key=>a[key]===b[key])
 
+// One preference for all element routes in this tab, independent of the
+// per-strategy block inspector. Storage may be disabled for local records.
+const mathKey='foolish-ascendc.graph-open'
+let mathOpen=true
+try { mathOpen=sessionStorage.getItem(mathKey)!=='false' } catch {}
+export const mathPreference={
+  get open(){ return mathOpen },
+  set open(value){
+    mathOpen=value
+    try { sessionStorage.setItem(mathKey,String(value)) } catch {}
+  }
+}
+
 // A catalog entry owns one memory. Keep only values here, never a view,
 // a compiled trace, event callbacks or a DOM subtree. Times may be BigInt.
 export function viewMemory() {

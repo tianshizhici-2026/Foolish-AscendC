@@ -1,3 +1,4 @@
+import {bufferName} from './matmul.js'
 import {escape,rect,label,path,unit,centerText,fitted,tensorTag} from '../svg.js'
 import {memoryShell} from '../chip.js'
 import {integer} from './format.js'
@@ -17,13 +18,13 @@ export function tensors(plan) {
   const ops=Object.values(program.ops).flatMap(b=>b.sequence)
   const ports=Object.values(p.ports)
   const outputs=program.commit.targets
-  const compact=ports.length>4 || outputs.length>1 || ports.length===1
+  const compact=plan.matmul || ports.length>4 || outputs.length>1 || ports.length===1
   const inputs=ports.length-1
   const rank=port=>outputs.includes(port.key)?0:port.prop==='output'?1:port.prop==='indices'?2:3
   let j=0
   return ports.sort((a,b)=>rank(a)-rank(b)).map((port,i)=>{
     const {key,prop}=port
-    const [shape,count,size]=plan.segmented?[port.shape,port.count,port.size]:axes[prop]
+    const [shape,count,size]=plan.segmented || plan.matmul?[port.shape,port.count,port.size]:axes[prop]
     const output=outputs.includes(key)
     const height=compact?523/ports.length-7:output?207:306/inputs-7
     const y=compact?273+523/ports.length*i:output?273:488+306/inputs*j++
@@ -32,10 +33,22 @@ export function tensors(plan) {
     const top=compact?y+30:output?y+82:y+31
     const room=compact?height-38:output?91:height-57
     t.grid=gridFor(plan,t,top,room,compact?1:output?4:inputs===2?3:2)
-    if (t.grid.axis.unit==='块') t.role=gridRole(plan,port)
+    if (!plan.matmul && t.grid.axis.unit==='块') t.role=gridRole(plan,port)
     for (const cell of t.grid.cells) cell.ref=gridRef(plan,t,cell.first,cell.end)
     if (compact) {
-      if (plan.segmented) {
+      if (plan.matmul) {
+        const ws=prop==='workspace'
+        t.role={symbol:output?'P':ws?'槽':'T',why:plan.loop.why}
+        for (const cell of t.grid.cells) {
+          const i=cell.first
+          if (cell.n>1) cell.caption=(i+1)+'–'+cell.end
+          else if (ws) cell.caption=Math.floor(i/plan.r.buffers)+'·'+bufferName(i,plan.r.buffers)
+          else if (!output) cell.caption=port.axes.map((d,j)=>{
+            const width=port.axes.length===1?1:port.axes[1]==='k'?plan.r.depth:plan.r.cols
+            return d.toUpperCase()+((j?i%width:Math.floor(i/width))+1)
+          }).join('·')
+        }
+      } else if (plan.segmented) {
         t.role=output?{symbol:'P',action:'段末写回',why:plan.loop.why}:
           prop==='indices'?{symbol:'指针',action:'CSR 边界',why:plan.map.description}:
           {symbol:'T',action:'段内边块',why:plan.loop.origin}
@@ -100,7 +113,7 @@ function bank(t) {
   const summary=`${role?.action??(integer(axis.n)+' '+axis.unit)} · ${scale}`
   const desc=[`${name} · ${shape} · ${integer(full)} B`,`${integer(axis.n)} ${mark} · ${scale}`,
     role?.why,'格子按地址从左到右、从上到下排列。点格子可跳到对应位置。'].filter(Boolean).join('\n')
-  if (t.compact) return `<g class="b-bank gm-bank dense-bank ${tone}${output?' gm-result':''}" data-bank="${key}"><title>${escape(desc)}</title>`+
+  if (t.compact) return `<g class="b-bank gm-bank dense-bank ${t.prop==='workspace'?'matrix-ws ':''}${tone}${output?' gm-result':''}" data-bank="${key}"><title>${escape(desc)}</title>`+
     rect(30,y,526,height,'b-bank-bg',10)+tensorTag(44,y+23,name)+
     fitted(238,y+22,shape,'bytes',104,9)+end(542,y+22,'','gm-scale')+
     `<g class="gm-matrix show-parts" data-grid="${key}">`+grid.slots.map(s=>gridCell(t,s)).join('')+'</g>'+
@@ -128,7 +141,7 @@ function bank(t) {
 
 export function sharedMemory(plan,banks) {
   const atomic=plan.loop.merge
-  const footer=plan.segmented?'相邻 ptr 定每组边界 · 权重不落 GM · 算完写回':atomic?'各核合并最大值，等所有核完成再写回':
+  const footer=plan.matmul?(plan.cv?'扫完 K → GM 中转 → 分行写回':'扫完 K → 写回 GM'):plan.segmented?'相邻 ptr 定每组边界 · 权重不落 GM · 算完写回':atomic?'各核合并最大值，等所有核完成再写回':
     plan.byRow?'只搬命中行  ·  整组写回':
     plan.program.gate==='dcache'?'逐点读取  ·  仅命中时取源值':
     plan.loop.whole?'每个分区扫完全部输入再写回':'按地址连续读写  ·  每块独立写回'

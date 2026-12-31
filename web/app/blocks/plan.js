@@ -1,7 +1,11 @@
+import {simtPlan} from './simt.js'
+import {attentionPlan} from './attention.js'
 import {dispatchFor, matchingChoice} from '../dispatch.js'
 import {align,balanced,div,gcd,mapping,part,patterns,whole} from './regions.js'
 import {traffic} from './traffic.js'
 import {compileProgram} from './program.js'
+import {linalgPlan} from './linalg.js'
+import {matmulPlan} from './matmul.js'
 import {segmentedPlan} from './segmented.js'
 import {loopPolicy} from './loop.js'
 
@@ -12,14 +16,15 @@ function ensure(ok,reason) { if (!ok) throw Error(reason) }
 
 function portsFor(model) {
   const declared=model.ports
-  ensure(Array.isArray(declared) && declared.length>=1 && declared.length<=8,'请声明 1 至 8 个 GM 端口')
+  ensure(Array.isArray(declared) && declared.length>=1 && declared.length<=(model.axis==='attention'?12:8),'请声明有效的 GM 端口数量')
   const result=Object.create(null)
-  for (const [key,name,prop,tone,axes] of declared) {
+  for (const [key,name,prop,tone,axes,bytes] of declared) {
     ensure(/^[A-Za-z][A-Za-z0-9_]{0,23}$/.test(key) && !result[key],'张量端口无效或重复')
     ensure(typeof name==='string' && name.length>0 && name.length<=18,'端口名称应为 1 到 18 个字符')
-    ensure(['input','output','indices'].includes(prop),'张量缺少区间映射')
+    ensure(['input','output','indices'].includes(prop) || ['matmul','linalg','attention'].includes(model.axis) && prop==='workspace','张量缺少区间映射')
     ensure(['slate','violet','gold','cyan','mint','rose'].includes(tone),'请使用预设张量颜色')
     result[key]={key,name,prop,tone,axes}
+    if (model.axis==='matmul') result[key].bytes=bytes
   }
   ensure(Object.values(result).some(t=>t.prop==='output'),'缺少输出端口')
   return result
@@ -178,6 +183,10 @@ function host(doc,model,p,selection) {
 }
 
 export function planBlocks(doc,model,raw) {
+  if (model.axis==='simt') return simtPlan(doc,model,raw,portsFor(model))
+  if (model.axis==='attention') return attentionPlan(doc,model,raw,portsFor(model))
+  if (model.axis==='linalg') return linalgPlan(doc,model,raw,portsFor(model))
+  if (model.axis==='matmul') return matmulPlan(doc,model,raw,portsFor(model))
   if (model.axis==='segmented') return segmentedPlan(doc,model,raw,portsFor(model))
   const p=parameters(model,raw)
   const selection=resolveRules(doc,model,p)

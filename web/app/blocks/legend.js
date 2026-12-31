@@ -64,13 +64,13 @@ export function bindLegend(canvas,scene,context,timeline) {
   setText(byId('legend-units'),integer(grid.axis.n)+' '+plan.loop.progressUnit)
   setText(byId('legend-write'),plan.loop.action)
   const rule=byId('legend-rule')
-  setText(rule,plan.loop.whole?'结果留在缓存，分批读输入':plan.loop.merge?'输入分核，合并后分块写回':'分区再切小块，逐块写回')
+  setText(rule,plan.matmul?plan.loop.why:plan.loop.whole?'结果留在缓存，分批读输入':plan.loop.merge?'输入分核，合并后分块写回':'分区再切小块，逐块写回')
   rule.title=plan.loop.why+'\n'+plan.loop.origin
   status.title=grid.per===1?'按输出块统计 · 空位不计入总数':
     `每格合并至多 ${integer(grid.per)} 块，以下数量按实际块数统计。同一格可包含多种状态。`
   const cores=timeline.visible.map(({id},i)=>{
     const node=entry(axes,'legend-core unit-'+i,'core-'+id)
-    node.textContent='AIV '+id
+    node.textContent=(plan.label??'AIV')+' '+id
     node.title='关联该核领取的分区。点击可锁定，切换观察核请使用进阶定位中的核心选择器。'
     refs.set(node,coreRef(id))
     return {id,node}
@@ -91,7 +91,11 @@ export function bindLegend(canvas,scene,context,timeline) {
     const part=el===primary
     if (part && ref && !ref.group) symbol.dataset.lane=colorFor(timeline,ref.task.core)
     else delete symbol.dataset.lane
-    const text=ref?interval(ref.range)+' '+ref.unit:message
+    let text=ref?interval(ref.range)+' '+ref.unit:message
+    if (plan.matmul && ref && !ref.group) {
+      const b=plan.slice(ref.task,part?0:ref.first)
+      text=part?'M'+interval(b.m)+' N'+interval(b.n):(b.vector?'UB 行':'K')+interval(b.sub)
+    }
     setText(symbol,ref?.tag??(part?'P':'T'))
     setText(name,ref?.title??placeholder)
     setText(range,text)
@@ -117,10 +121,10 @@ export function bindLegend(canvas,scene,context,timeline) {
       turn.disabled=!round
       setText(turnNo,round?.tag??(multiple?'分组显示':'待分配'))
       refs.set(turn,round)
-      turn.title=current?`AIV ${current.core} · 第 ${current.round+1} / ${plan.lanes[current.core].rounds} 轮`:''
+      turn.title=current?`${plan.label??'AIV'} ${current.core} · 第 ${current.round+1} / ${plan.lanes[current.core].rounds} 轮`:''
       const activeCore=graph?.kind==='core'?graph.core:current?.core
       const remote=activeCore!=null && !cores.some(c=>c.id===activeCore)
-      setText(others,remote?'AIV '+activeCore+' · 省略':omitted?'另 '+omitted+' 核':'')
+      setText(others,remote?(plan.label??'AIV')+' '+activeCore+' · 省略':omitted?'另 '+omitted+' 核':'')
       for (const {id,node} of cores) {
         const chosen=activeCore===id
         node.classList.toggle('current',chosen)

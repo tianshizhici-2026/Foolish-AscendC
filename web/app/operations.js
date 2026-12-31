@@ -1,15 +1,20 @@
 import { hardware } from './architecture.js'
 import { displayed } from './execution.js'
-import { address } from './provenance.js'
+import { address, dotProduct } from './provenance.js'
 import { operandAt, resultAt } from './motion.js'
 
 // Describe one recorded write (or read-only decision). Both the diagram and
 // the formula strip use the same revision, including pre-overwrite operands.
+const symbols=new Map([['mmad','Σ×'],['dequant','×'],['cast','转型'],['gelu','GELU'],['erf','erf'],
+  ['expDiff','eᵃ⁻ᵇ'],['exp','eˣ'],['scale','×'],['inc','+1'],['poly','P'],['clamp','限幅']])
 const verbs = new Map([
-  ['exp','求指数'], ['ln','自然对数'], ['+', '相加'], ['−', '相减'], ['×', '相乘'], ['÷', '相除'], ['=', '判等'],
+  ['mmad','矩阵乘加'],['dequant','反量化'],['cast','转精度'],['gelu','激活'],['erf','误差函数'],
+  ['scale','乘系数'],['inc','加一'],['poly','多项式'],['clamp','限幅'],
+  ['expDiff','差取指数'],['exp','求指数'], ['ln','自然对数'], ['+', '相加'], ['−', '相减'], ['×', '相乘'], ['÷', '相除'], ['=', '判等'],
   ['max', '取最大值'], ['min', '取最小值'], ['mask', '筛选'], ['fill', '填充'],
 ])
 const infix = new Set(['+', '−', '×', '÷', '='])
+const operator=op=>op==='dequant' || op==='scale'?'×':op==='inc'?'+':op
 const unitName = id => hardware.get(id)?.label ?? id
 const space = cell => unitName(cell.bank.space)
 const same = (a,b) => Object.is(a?.value,b?.value)
@@ -18,7 +23,7 @@ export function symbolFor(u) {
   if (!u.dest) return '?'
   if (u.event.op==='copy') return '←'
   if (u.event.op==='fill' || u.event.op==='mask') return verbs.get(u.event.op)
-  return u.event.op
+  return symbols.get(u.event.op)??u.event.op
 }
 
 function action(u) {
@@ -54,8 +59,16 @@ function compact(u) {
     if (previous) return `${displayed(previous)} → ${result}`
     return `${values[0]} → ${space(dest)}`
   }
+  if (op==='expDiff') return 'exp('+values.join('−')+')='+result
   if (op==='mask') return `${values.join(',')} → ${result}`
-  const eq = infix.has(op) ? values.join(op) : `${op}(${values.join(',')})`
+  if (op==='Muls' && args.length===2 && u.event.scalar===1/args[1].value) return values[0]+' ÷ '+values[1]+' = '+result
+  if (op==='Axpy' && args.length>=3) {
+    const scale=values.length===4?'('+values[2]+' + '+values[3]+')':values[2]
+    return values[0]+' − '+values[1]+' × '+scale+' = '+result
+  }
+  const sign=operator(op)
+  if (u.event.scalar!=null) values.push(String(u.event.scalar))
+  const eq = op==='mmad'?dotProduct(values):infix.has(sign) ? values.join(sign) : `${op}(${values.join(',')})`
   return `${eq}${op==='='?'→':'='}${result}`
 }
 
@@ -73,13 +86,36 @@ function terms(u) {
   if (selector || controls.length) mark('→','arrow')
   if (op==='fill' && !args.length && dest) {
     mark(displayed(u),'literal')
+  } else if (op==='expDiff' && args.length===2) {
+    mark('exp(')
+    value(args[0])
+    mark('−')
+    value(args[1])
+    mark(')')
+  } else if (op==='Axpy' && args.length>=3) {
+    value(args[0])
+    mark('−')
+    value(args[1])
+    mark('×')
+    if (args[3]) mark('(')
+    value(args[2])
+    if (args[3]) { mark('+');value(args[3]);mark(')') }
+  } else if (op==='Muls' && args.length===2 && u.event.scalar===1/args[1].value) {
+    value(args[0])
+    mark('÷')
+    value(args[1])
   } else if (args.length) {
-    const call = !infix.has(op) && op!=='copy' && op!=='mask' && dest
+    const sign=operator(op)
+    const call = op!=='mmad' && !infix.has(sign) && op!=='copy' && op!=='mask' && dest
     if (call) mark(op+'(')
     args.forEach((rev,i)=>{
-      if (i) mark(infix.has(op) ? op : ',')
+      if (i) mark(op==='mmad'?(i%2?'×':'+'):infix.has(sign) ? sign : ',')
       value(rev)
     })
+    if (u.event.scalar!=null) {
+      mark(call?',':sign)
+      mark(String(u.event.scalar),'literal')
+    }
     if (call) mark(')')
   }
   if (!dest) {
@@ -102,7 +138,7 @@ export function operation(u) {
     !u.previous ? '' : same(u.previous,u) ? `保留 ${displayed(u)}` :
     `${displayed(u.previous)} → ${displayed(u)}`
   const detail = tokens.map(t=>t.rev ? `${t.name} ${t.text}` : t.text).join(' ')
-  const title=`AIV ${core.number} · ${via.map(unitName).join(' → ')} · ${label}  ${detail}`
+  const title=`${core.label} · ${via.map(unitName).join(' → ')} · ${label}  ${detail}`
   return {u,core:core.id,unit:processor(u),symbol:symbolFor(u),label,short,tokens,effect,title}
 }
 
@@ -151,7 +187,9 @@ export function operationState(scene,frame,trace,pin) {
     if (core.idle || command) return null
     let rows
     if (overview) {
-      const main = core.calc?.edges.map(e=>e.u).reverse() ?? []
+      const main = (core.calc?.parallel && core.calc.output.shape
+        ? core.panels.filter(p=>p.edges[0].u.event.batch===core.calc.edges[0].u.event.batch).flatMap(p=>p.edges)
+        : core.calc?.edges??[]).map(e=>e.u).reverse()
       const visible = main.filter(u=>trace.revisions.has(u))
       // A pass-through output may have no corresponding compute edge.
       rows = visible.length ? visible :

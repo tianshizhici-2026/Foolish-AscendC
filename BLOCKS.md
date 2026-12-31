@@ -1,6 +1,12 @@
 # 从调度参数到数据块回放
 
-适用于当前的 Ascend 910B 桌面示意图。数据块用于观察工作分配与搬运规模。元素投影用于解释某个输出值的来源。时间轴使用讲解时长，跨核并行只是对实际依赖的一种可行排列。所有计算均在浏览器中完成。
+适用于 Ascend 910B 与 Ascend 950 的数据流示意图。数据块用于观察工作分配与搬运规模。元素投影用于解释某个输出值的来源。时间轴使用讲解时长，跨核并行只是对实际依赖的一种可行排列。所有计算均在浏览器中完成。
+
+## Ascend 950 线程块
+
+`axis: "simt"` 使用 [simt.js](web/app/blocks/simt.js) 解析 Host 条件和资源、[simt-clock.js](web/app/blocks/simt-clock.js) 定位轮次、[simt-view.js](web/app/blocks/simt-view.js) 绘制输出块与代表核。策略声明 `key`、`split`、`example` 和 `stages`。每个阶段依次给出名称、类型、指令和解说。现有切分支持 `columns` 与 `tile`，按线程累计 GM 访问。首轴取大模型假设索引有效且循环分布、来源为非零有限数。一维索引物理上只有 E 项，仍按每列每边一次逻辑索引读取估算。共享路径的每个行块都会重新扫描索引。
+
+元素记录按 `kind: "aiv-simt"` 声明核。`simt.lanes` 决定展示线程数，`reg` 每种寄存器每线程一格，`ub` 由全块共享。各步骤的 `lanes[核][线程]` 描述状态文本、掩码和目标槽。同步步骤使用 `barrier`。同一轮同槽的并发原子请求合并为一次带多个来源的提交，避免虚构硬件的先后次序。点「看具体数值」打开同路径、同 self 设置的数值样例，坐标在显示窗口内时沿用所选位置。
 
 ## 处理顺序
 
@@ -180,3 +186,44 @@ Host 写入 edges、segments、heads、channels、tasks 五个字段，启动核
 | `equivalent` | 可选的等价表示条件和切换参数 |
 
 若新算子的切分、访存和运算可以由现有规则表达，配置数据即可复用当前图。遇到新调度、拓扑或非周期输入，应先扩展对应的规划、计数或投影模块，并提供可人工复算的小例子。不要把 Kernel 代码、可执行字符串或某条硬编码的动画路径放进网页数据。当前未集成自动解析任意源码的服务。
+
+## 矩阵乘与 CV 融合
+
+以 [FusedQuantMatmul 的块描述](web/data/fused-quant-matmul.blocks.json) 为例。已有对应的 `ascendc-flow/1` 元素记录时，在目录项挂上新的 `.blocks.json` 即可接入 `axis: "matmul"`。引擎按端口维度和指令解释数据，算子名不参与选路。
+
+- `ports` 每项为 `[key, name, prop, tone, axes, bytes]`。左、右矩阵分别用 `["m","k"]`、`["k","n"]`，逐行、逐列、逐元素输入可用 `["m"]`、`["n"]`、`["m","n"]`。输出用 `["m","n"]`，GM 中转用 `["ws"]`。字节数取正整数或用 `"value"` 查 `types`。端口名应与元素记录中的 GM 张量 ID 一致。
+- `versions[].policy` 引用元素记录的 Host 策略组，省略时使用版本 ID。将版本的 `facts` 与形状、精度和调度参数合并，按顺序选首个满足条件的策略。策略 ID 关联 `strategies`、`presets[].route` 和元素路径的 `dispatch.selected`。同组可有多个版本。预设只覆盖 `defaults` 中声明的字段。
+- `matmul` 的 L1、L0A/B/C、UB 容量使用 KiB，`accBytes` 是累加元素字节数。默认基块和 UB 可由参数覆盖。按行优先编号，P 的核号为编号对启动核数取余，轮次取整商。每个核的 Workspace 元素起点为 `(core × workspaceBuffers + round % workspaceBuffers) × baseM × baseN`，槽内按当前块的实际列数排布。
+- `mix: "1:1"` 表示一个 AIC 与一个 AIV 配对。声明最多四个 `slots`，由 `unit` 区分 AIC 和 AIV。程序依次执行 `enter`、重复 `kLoop`、`handoff`、重复 `ubLoop`、`leave`。每条指令用 `stage` 关联步骤，`load`、`write` 指定端口，`slot` 指定片上槽，`compute` 指定目标槽，`use` 声明读取的槽。两次 `sync` 分别表示可以读取和可以复用。每轮 UB 的最后一条写回标记 `commit: true`。纯 Cube 用 `mix: "1:0"`、零个中转槽、空的 UB 和离开段，在交接段用 FixPipe 直接提交输出。
+- `buffers` 每项为 `[名称, 范围, 每项字节数, 份数]`。范围可取 `mn`、`m`、`n`、`fixed`，最后一种直接给出字节数。各块按 32 B 对齐，行系数按 8 项、列按 16 项对齐。策略可覆盖整份 `program` 或 `buffers`。用 `scratch` 列出激活期间复用的缓冲，显示其占用但只分配一次。
+- `projection.banks` 把元素记录的本地槽关联至对应 GM 坐标，矩阵缓冲复用同一组行列坐标。选择同路径的 3×3×3 小样例并映射实际偏移。M、N、K 各自裁剪到有效长度，K 不足三项时重新计算点积与全部后处理。投影只解释合成小窗口。新的数值运算需有相应的元素事件与公式模板，块描述无法从公式字符串推导任意内核的运算语义。
+
+本机 `op_host` 未提供选块实现。FusedQuantMatmul 采用无偏置、无转置、按行和按列缩放的教学配置，假设 `ubCalcN = baseN`，为 `needUbBuffer` 估留 8 KiB。按 `InitLocalBuffers` 的队列与两个 FP32 临时块求可容纳的最大行数。两条路径的行广播都需 `broadcastFp32Tmp_`。ERF 在广播后复用此块暂存平方，因此激活阶段多用一块临时空间，整核分配不变。各核按依赖顺序播放，省略相邻 P 的流水重叠。GM 搬运量按有效元素累计，计入每次中转写、读和系数重读，不推断带宽、缓存命中或硬件耗时。
+
+## 批处理线性代数
+
+[LinalgLuFactor 块描述](web/data/linalg-lu-factor.blocks.json) 使用 `axis: "linalg"`。矩阵按批、列、行连续排布。按 `python3 ops/linalg_lu_factor.py` 可重新生成两条元素回放和双面板投影。3×3 示例中的分列是协作过程的缩影，真实 Host 会让 3×3 整阵驻留。
+
+- `defaults` 声明 `batch`、`order`、`cores`、`version` 和 `type`。按列分解可加 `forDet`。Host 通过 `n > 192 || (n > 32 && batch < 4)` 决定是否尝试分列，Kernel 通过 `columns < n` 决定是否同步。两者可能因可用核数过少而不同。工作区仅统计用户部分。最后一轮没有矩阵的协作组仍参加每一步的两道屏障。
+- 声明正整数 `rhs` 后按右端列调度。任务编号为 `batchIndex × rhs + column`，各核按启动核数跨步。可用 `sharedLu`、`sharedRhs` 指定复用第 0 批的因子及主元、右端输入，用 `transpose` 控制置换与代入顺序。转置时因子列的实际排布由输入决定。
+- `ports` 记录 `[key, name, role, tone, axes]`。按列分解用 `matrix` 输入和输出、`vector` 主元、`status` 状态、`strip` 工作区。逐任务求解用 `matrix`、`vector`、`rhs` 输入及 `result` 输出。每项占 4 B。
+- `linalg.slots` 记录 `[名称, 范围, 颜色, 可选条件]`。分解依次分配列面板、仅在 `accumulate` 时启用的更新面板、两个 `pitch + 8` 的槽和 128 项临时空间。求解分配四个 `vector` 槽，每槽 `pitch = Align8(order)` 项。
+- `enter` 和 `leave` 每轮各一次，`forward` 按列递增，求解另有 `reverse` 按列递减。各指令指定 `kind`、`code`、`name`、`note` 及涉及的 `ports` 和 `slots`。用 `when` 过滤 `split`、`accumulate`、`normal` 或 `transpose`，用 `who` 限定 `owner` 或 `peers`。求解的两遍循环分别声明逐列 `load` 和 `compute`。最终输出在 `leave` 末尾一并写回。
+- Host 策略 ID 对应 `presets[].route` 和 `strategies` 的键。用 `run` 选择元素记录，或用 `projection` 引用专用小样例。投影使用局部行号和合成数值。阶数至少为 3 时，分解和求解将矩阵格关联到父张量的偏移。选择主元或状态格只切换局部追踪，不改变块图保存的输出偏移。
+
+## Attention 轴
+
+`axis: "attention"` 的入口是 `attention.js`、`attention-clock.js` 和 `attention-view.js`。参考 [FlashAttentionScore 声明](web/data/flash-attention-score.blocks.json)。`ports` 为五元组，末项按用途声明 `query / key / value / score / weight / partial / out / stats`，其中中间三项使用 `workspace`。模板按 `sweep / rows / heads` 的顺序匹配，`example` 指向投影使用的元素记录。核组声明 `mix: "1:2"`。当前实现覆盖稠密 BNSD、等头维、FP16 / BF16，关闭 mask、PSE 和 dropout。TND 和优先命中的 SameAB 不在三模板内。
+
+| 模板 | 核间任务 | 核内循环 |
+| --- | --- | --- |
+| S1S2 | B × N2 × G × ceil(S1 / S1.i) | S2 > 1024，按 1024 迭代。先试 64 行，任务多于可用 AIV 时取 128 行 |
+| S1 | 同上，按可用并行度和 131072 项预算调整行块 | 128 < S2 ≤ 1024，或短序列未通过下述容量判断。整行只做一次 |
+| B | B 批，按批分核 | S2 ≤ 128，同批的 N2 × G 个头一起交接。当前 arch22 的 SetCoreParams 固定 B.i = 1 |
+
+令 a、b、d 为 S1、S2、D 向上对齐到 16 的长度，n = N2 × G。按 `flash_attention_score_tiling_general.cpp` 的 `IsTemplateMatched`，B 路径还要求 `2n((a+b)d+b)` 与 `2n(a+d)b` 均小于 L1（模型采用 §5.1 的 512 KiB），且 `nab ≤ 65536`。用组号和轮次索引任务，S2 始终留在组内。图中的两半 Q 行表示两条 Vector 流的合并视角。
+
+- 每组一次交接的逻辑 Workspace 为 `4rc + 2rc + 4rD` 字节，r 为合并后的行数，c 为本块 Key 数。显示值按最大块及启动组数汇总，不含物理槽复用、预取、多缓冲、平台预留和对齐。真实申请量由 aclnn 工作区查询返回。
+- 单片打分按 FP32、32 KiB 上限计算。S1 与 S1S2 的 UB 预留估算对应各自内核的 `InitBuffer`。B 路径仅列打分切片。
+- GM 统计按每个 CV 块读取 Q、K、V，三次交接各一写一读，末块写出结果及两组 [B,N1,S1,8] FP32 统计量。GQA 每个 Q 头分别计入 KV 访问，尾块只计有效值。无缓存命中假设。时钟用完整任务前缀和当前阶段定位，无需展开全序列。
+- 本机依据为 `data/flash_attention_score/docs/FA_design.md` §1、§3、§5.1、§6.1，`aclnnFlashAttentionScore.md` 及对应 arch22 Host 和 Kernel。若扩展到推理、KV 缓存或稀疏布局，需为新算子补充专属条件和流量规则。

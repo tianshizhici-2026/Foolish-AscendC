@@ -66,15 +66,19 @@ export function outputState(plan,grid,timeline,frame,memory) {
     const {id,op,section}=lane
     const start=axis.start(id),k=completed.perCore[id]
     addPrefix(grid,cells,start,axis.stride,k)
-    if (!op || op.commit && lane.end===time || phase==='finish' && section!=='finish') continue
+    if (plan.matmul && k>lane.task.round) continue
+    if (!op || !plan.matmul && op.commit && lane.end===time || phase==='finish' && section!=='finish') continue
     if (section==='before' || section==='after') continue
     const code=start+k*axis.stride
     if (code>=axis.n) continue
     const current=cells[grid.at(code).i]
-    const kind=op.commit?'writing':op.kind==='compute' && (plan.segmented || op.port.at===program.commit.at)?'compute':'held'
+    const kind=op.commit?'writing':op.kind==='compute' && (plan.matmul || plan.segmented || op.port.at===program.commit.at)?'compute':'held'
     current[kind]++
     current.cores.push(id)
-    if (phase==='leave' && grid.per===1 && !op.commit) {
+    if (plan.matmul && grid.per===1) {
+      current.progress={done:lane.block.m.start-lane.task.m.start+
+        (op.commit && lane.end===time?lane.block.m.size:0),total:lane.task.m.size,label:'写回行'}
+    } else if (phase==='leave' && grid.per===1 && !op.commit) {
       current.progress=progress(plan,lane,time)
       current.resident=section!=='enter' || time===lane.end
     }

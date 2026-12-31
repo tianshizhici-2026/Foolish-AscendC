@@ -1,7 +1,76 @@
 {
+  "default": "scatter-reduce",
+  "repos": [
+    {
+      "name": "教学基础示例",
+      "badge": "基础示例"
+    },
+    {
+      "name": "Ascend/pyg-ascend"
+    },
+    {
+      "name": "cann/ops-nn"
+    },
+    {
+      "name": "cann/ops-transformer"
+    }
+  ],
   "records": [
-    {"name":"ScatterReduce","file":"scatter-reduce.json","blocks":"scatter-reduce.blocks.json"},
-    {"name":"Add","file":"add.json","blocks":"add.blocks.json"},
-    {"name":"SegmentSoftmaxAggregate","file":"segment-softmax-aggregate.json","blocks":"segment-softmax-aggregate.blocks.json"}
+    {
+      "name": "Add",
+      "file": "add.json",
+      "blocks": "add.blocks.json",
+      "repo": "教学基础示例",
+      "arch": "A2"
+    },
+    {
+      "name": "ScatterReduce",
+      "file": "scatter-reduce.json",
+      "blocks": "scatter-reduce.blocks.json",
+      "repo": "教学基础示例",
+      "arch": "A2"
+    },
+    {
+      "name": "SegmentSoftmaxAggregate",
+      "file": "segment-softmax-aggregate.json",
+      "blocks": "segment-softmax-aggregate.blocks.json",
+      "repo": "Ascend/pyg-ascend",
+      "arch": "A2"
+    },
+    {
+      "name": "LinalgLuFactor",
+      "file": "linalg-lu-factor.json",
+      "blocks": "linalg-lu-factor.blocks.json",
+      "repo": "Ascend/pyg-ascend",
+      "arch": "A2"
+    },
+    {
+      "name": "LinalgLuSolve",
+      "file": "linalg-lu-solve.json",
+      "blocks": "linalg-lu-solve.blocks.json",
+      "repo": "Ascend/pyg-ascend",
+      "arch": "A2"
+    },
+    {
+      "name": "FusedQuantMatmul",
+      "file": "fused-quant-matmul.json",
+      "blocks": "fused-quant-matmul.blocks.json",
+      "repo": "cann/ops-nn",
+      "arch": "A2"
+    },
+    {
+      "name": "ScatterElementsV2",
+      "file": "scatter-elements-v2-a5.json",
+      "blocks": "scatter-elements-v2-a5.blocks.json",
+      "repo": "cann/ops-nn",
+      "arch": "A5"
+    },
+    {
+      "name": "FlashAttentionScore",
+      "file": "flash-attention-score.json",
+      "blocks": "flash-attention-score.blocks.json",
+      "repo": "cann/ops-transformer",
+      "arch": "A2"
+    }
   ]
 }

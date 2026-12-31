@@ -7,7 +7,7 @@ const numeric=/^\d+$/
 // A public case number can outlive the position of a preset in the list.
 const caseNumber=(entry,i)=>entry.case??i+1
 const positionKey=k=>k==='tile'?'block':k
-const reserved=new Set(['op','mode','run','sample','case','h','degrees','e','n','c','type','rank','cores','ub',
+const reserved=new Set(['B','N2','G','S1','S2','D','batch','order','rhs','forDet','sharedLu','sharedRhs','transpose','m','k','baseM','baseN','baseK','op','mode','run','sample','case','h','degrees','e','n','c','type','rank','cores','ub',
   'pattern','self','broadcast','tile','version','core','round','block','out'])
 
 export function readLink(model,params) {
@@ -44,7 +44,8 @@ export function matchPreset(model,config) {
   })
 }
 export function writeLink(href,session) {
-  const {mode,config,model,id,doc,run,sample,context}=session
+  const {config,model,id,doc,run,sample,context}=session
+  const mode=session.origin==='block'?'detail':session.mode
   const url=new URL(href)
   const q=url.searchParams
   for (const key of reserved) q.delete(key)

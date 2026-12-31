@@ -75,7 +75,7 @@ button svg, .code-icon {
 .topbar, footer { padding-inline: var(--gutter); background: white; }
 .topbar { border-bottom: 1px solid var(--line); }
 .identity { gap: clamp(11px, 1.05vw, 20px); }
-.identity h1, #operator {
+.identity h1 {
   font-size: clamp(19px, 1.55vw, 26px);
   font-weight: 650;
   line-height: 1;
@@ -83,8 +83,6 @@ button svg, .code-icon {
   margin: 0;
 }
 .slash { font-size: 23px; color: #b9c3d1; font-weight: 300; }
-#operator { letter-spacing: -.025em; border-color: transparent; padding-left: 3px; max-width: 12em; }
-#operator:hover { color: var(--accent); }
 .metadata, .core-picker, .trace-hint { font-size: clamp(13px, 1vw, 16px); color: var(--muted); }
 .core-picker { margin-left: clamp(15px, 1.55vw, 40px); gap: 10px; }
 .core-picker select { max-width: 16em; }

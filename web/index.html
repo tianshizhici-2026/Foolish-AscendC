@@ -16,15 +16,74 @@
   <link rel="stylesheet" href="./styles/loop.css">
   <link rel="stylesheet" href="./styles/reading.css">
   <link rel="stylesheet" href="./styles/workbench.css">
+  <link rel="stylesheet" href="./styles/math-panel.css">
+  <link rel="stylesheet" href="./styles/matmul.css">
+  <link rel="stylesheet" href="./styles/linalg.css">
+  <link rel="stylesheet" href="./styles/attention.css">
+  <link rel="stylesheet" href="./styles/operator-menu.css">
+  <link rel="stylesheet" href="./styles/simt.css">
+  <link rel="stylesheet" href="./styles/zoom-bridge.css">
+  <link rel="modulepreload" href="./app/zoom-bridge.js">
+  <link rel="modulepreload" href="./app/math-panel.js">
   <script type="module" src="./app/main.js"></script>
 </head>
 <body>
+  <svg width="0" height="0" aria-hidden="true" class="zoom-symbols">
+    <symbol id="zoom-lens" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+        <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6m-3-3v6"/>
+      </g>
+    </symbol>
+  </svg>
   <header class="topbar">
     <div class="identity">
       <img src="./mark.svg" width="32" height="32" alt="">
-      <h1>Ascend 910B</h1>
+      <h1 id="chip-title">Ascend 910B</h1>
       <span class="slash">/</span>
-      <select id="operator" aria-label="切换算子或导入数据" title="切换算子或导入 JSON 记录" disabled></select>
+      <div class="operator-picker">
+        <button id="operator" type="button" aria-haspopup="dialog" aria-expanded="false"
+                aria-controls="operator-menu" title="切换算子或导入 JSON 记录" disabled>
+          <span id="operator-repo"></span>
+          <span id="operator-name">选择算子</span>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+        </button>
+        <section id="operator-menu" role="dialog" aria-label="切换算子" hidden>
+          <label class="operator-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/></svg>
+            <input id="operator-filter" type="search" role="combobox" autocomplete="off" spellcheck="false"
+                   aria-label="搜索仓库、A2 / A5 或算子" placeholder="搜索仓库、A2 / A5 或算子"
+                   aria-autocomplete="list" aria-expanded="true" aria-controls="operator-list">
+          </label>
+          <div id="operator-list" role="listbox" aria-label="按仓库分组的算子"></div>
+          <p id="operator-empty" role="status" hidden>没有匹配的算子，试试其他关键词</p>
+          <div class="operator-actions">
+            <button id="operator-import" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>
+              导入本地 JSON…
+            </button>
+            <button id="operator-save" type="button" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+              保存元素记录…
+            </button>
+          </div>
+        </section>
+        <template id="operator-group">
+          <div role="group">
+            <strong class="repo-heading"></strong>
+          </div>
+        </template>
+        <template id="operator-arch">
+          <div role="group">
+            <div class="arch-heading"><span></span></div>
+          </div>
+        </template>
+        <template id="operator-option">
+          <button type="button" role="option" tabindex="-1">
+            <strong></strong>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8 3.5 3.5L13 5"/></svg>
+          </button>
+        </template>
+      </div>
       <input type="file" id="local-file" accept=".json,application/json" hidden>
       <span id="definition"></span>
     </div>
@@ -33,9 +92,9 @@
       <button id="mode-element" type="button" title="切换到内置小样例，观察具体数值">元素<small id="example-hint"></small></button>
     </div>
     <div class="block-options" id="block-options" hidden>
-      <button type="button" id="params-open" aria-haspopup="dialog">
+      <button type="button" id="params-open" aria-haspopup="dialog" aria-label="自定义参数" title="自定义参数">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>
-        自定义参数
+        <span>自定义参数</span>
       </button>
     </div>
     <button id="fullscreen" class="icon expand" type="button" aria-label="全屏" title="全屏">
@@ -60,10 +119,6 @@
     </div>
     <div id="element-tools">
       <span class="metadata" id="metadata"></span>
-      <div class="mode-switch" id="element-source" role="group" aria-label="元素回放来源" hidden>
-        <button type="button" data-source="examples">内置样例</button>
-        <button type="button" data-source="detail" title="追踪当前数据块的输出">当前投影</button>
-      </div>
       <div class="core-picker" id="paths"></div>
       <div class="core-picker" id="samples" hidden></div>
       <div class="element-key" role="group" aria-label="数值格图例">
@@ -85,13 +140,26 @@
       <div id="notice" role="alert" hidden></div>
       <div class="stage" id="flow">
         <div id="scene">
+          <nav id="zoom-bridge" aria-label="数值来源与返回位置" hidden>
+            <button type="button" id="zoom-back" aria-keyshortcuts="Alt+ArrowLeft">← 返回数据块</button>
+            <span id="zoom-origin"></span>
+            <span class="zoom-chevron" aria-hidden="true">›</span>
+            <strong class="zoom-level">
+              <svg aria-hidden="true"><use href="#zoom-lens"/></svg><span id="zoom-level"></span>
+            </strong>
+            <span id="zoom-target" aria-live="polite"></span>
+            <div class="mode-switch" id="element-source" role="group" aria-label="元素回放来源" hidden>
+              <button type="button" data-source="detail" title="追踪当前数据块的输出">当前块数值</button>
+              <button type="button" data-source="examples">教学小样例</button>
+            </div>
+          </nav>
           <div class="plan-bar">
             <button id="plan-toggle" type="button" aria-expanded="false" aria-controls="plan-panel">
               <strong>① 分核与切分</strong><span id="plan-summary"></span><span id="plan-action"></span>
             </button>
             <button type="button" id="legend-toggle" aria-controls="block-legend" aria-expanded="false" hidden>
               <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M12 3v14m3-10h1m-1 3h1m-1 3h1"/></svg>
-              图例与详情
+              <span id="legend-label">图例与详情</span>
             </button>
           </div>
           <div id="plan-panel" inert><div>
@@ -110,6 +178,8 @@
     </main>
     <aside id="block-legend" aria-label="图例与组件详情" hidden>
       <div class="legend-heading">
+        <h2 id="math-heading" hidden>数学公式</h2>
+        <span id="math-help">点击公式项跳回放</span>
         <div class="reading-switch" role="group" aria-label="侧栏内容">
           <button id="legend-tab" type="button" aria-pressed="true">图例</button>
           <button id="detail-tab" type="button" aria-pressed="false">详情</button>
@@ -118,7 +188,11 @@
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 5 5 5-5 5m9-12v14"/></svg>
         </button>
       </div>
+      <section id="math-panel" aria-labelledby="math-heading" hidden></section>
       <div id="legend-body">
+        <div id="simt-guide"></div>
+        <div id="attention-guide"></div>
+        <div id="la-guide"></div>
         <div class="legend-hint">
           <span id="legend-mode">悬停联动 · 点击锁定</span>
           <button id="legend-unlock" type="button" title="解除锁定 · Esc" hidden>解锁</button>
@@ -155,17 +229,22 @@
         <div id="inspect-content"></div>
       </section>
     </aside>
+    <svg id="math-tether" aria-hidden="true"></svg>
   </div>
 
   <footer>
     <div class="operation" id="operation" role="group" aria-label="图中当前操作">
       <span id="op-context"></span>
       <button type="button" id="op-verb" disabled></button>
+      <span id="math-badge"></span>
       <span id="action-label"></span>
       <div id="op-expression"></div>
       <span id="op-effect"></span>
       <span id="op-phase"></span>
       <span id="route-reading"></span>
+      <button type="button" id="zoom-action" hidden>
+        <svg aria-hidden="true"><use href="#zoom-lens"/></svg><span id="zoom-label"></span>
+      </button>
     </div>
     <div id="debug-panel" hidden>
       <nav id="block-tools" aria-label="定位数据块及输出" hidden>
@@ -275,25 +354,40 @@
       <div class="params-body">
         <div class="params-section">
           <label class="preset-field">从样例填入 <select id="preset" aria-label="从内置样例填入参数"></select></label>
-          <h3>张量与索引</h3>
+          <h3 id="shape-title">张量与索引</h3>
           <div class="fields">
+            <label data-param="B" hidden>批数 B<input type="number" name="B" min="1" required></label>
+            <label data-param="N2" hidden>KV 头数 N2<input type="number" name="N2" min="1" required></label>
+            <label data-param="G" hidden>每组 Q 头数 G<input type="number" name="G" min="1" required></label>
+            <label data-param="S1" hidden>查询长度 S1<input type="number" name="S1" min="1" required></label>
+            <label data-param="S2" hidden>KV 长度 S2<input type="number" name="S2" min="1" required></label>
+            <label data-param="D" hidden>头维 D<input type="number" name="D" min="1" required></label>
+            <label data-param="batch" hidden>批数 batch<input type="number" name="batch" min="1" required></label>
+            <label data-param="order" hidden>阶数 n<input type="number" name="order" min="1" max="512" required></label>
+            <label data-param="rhs" hidden>右端列数 k<input type="number" name="rhs" min="1"></label>
+            <label class="matrix-only">矩阵 M<input type="number" name="m" min="1" required></label>
             <label><span id="e-label">输入行数 E</span><input type="number" name="e" required></label>
             <label class="indexed dimensions"><span id="n-label">输出行数 N</span><input type="number" name="n" required></label>
+            <label class="matrix-only">内积维 K<input type="number" name="k" min="1" required></label>
             <label class="segments">注意力头 H<input type="number" name="h" min="1" required></label>
             <label class="indexed dimensions"><span id="c-label">列数 C</span><input type="number" name="c" required></label>
             <label class="segments degree-field">每组边数（填一个数，或用逗号分隔各组）<input type="text" name="degrees" placeholder="2,2,0"></label>
-            <label>数据类型<select name="type"></select></label>
+            <label><span id="type-label">数据类型</span><select name="type"></select></label>
             <label class="indexed">索引形状<select name="rank">
               <option value="2">二维 · 分列偏移</option><option value="repeat">二维 · 同行同值</option><option value="1">一维 · 每行一个</option>
             </select></label>
             <label class="indexed">索引分布<select name="pattern"></select></label>
           </div>
+          <label class="check" data-param="forDet" hidden><input type="checkbox" name="forDet"> 行列式高精度模式 (forDet)</label>
+          <label class="check" data-param="transpose" hidden><input type="checkbox" name="transpose"> 转置求解</label>
+          <label class="check" data-param="sharedLu" hidden><input type="checkbox" name="sharedLu"> 各批共享 LU</label>
+          <label class="check" data-param="sharedRhs" hidden><input type="checkbox" name="sharedRhs"> 各批共享右端</label>
           <label class="indexed check"><input type="checkbox" name="self"> 让原始底值 self 一起比较大小（include_self）</label>
           <p id="pattern-help"></p>
           <h3>调度条件</h3>
           <div class="fields">
-            <label>算法版本<select name="version"></select></label>
-            <label>可用 AIV 数<input type="number" name="cores" required></label>
+            <label><span id="version-label">算法版本</span><select name="version"></select></label>
+            <label><span id="cores-label">可用 AIV 数</span><input type="number" name="cores" required></label>
             <label>每核 UB（KiB）<input type="number" name="ub" required></label>
             <label>实验 Tile<input type="number" name="tile" placeholder="自动"></label>
           </div>
@@ -302,7 +396,7 @@
         <div id="estimate" class="params-section" aria-live="polite">
           <h3>分核方式预览</h3>
           <div id="estimate-body"></div>
-          <p>按有效载荷累计 GM 逻辑读写，假设输入和输出不共用地址。未推断 L2 命中、带宽或运行时间。</p>
+          <p id="estimate-note">按有效载荷累计 GM 逻辑读写，假设输入和输出不共用地址。未推断 L2 命中、带宽或运行时间。</p>
         </div>
       </div>
       <div class="params-actions">

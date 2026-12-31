@@ -1,3 +1,4 @@
+import {matrixAxis} from './matmul.js'
 import {div,span} from './regions.js'
 import {gm} from '../chip.js'
 export {gm}
@@ -84,6 +85,7 @@ function segmentAxis(plan,t) {
 }
 
 function axisFor(plan,t) {
+  if (plan.matmul) return matrixAxis(plan,t)
   if (plan.segmented) return segmentAxis(plan,t)
   const {r,p,program,byRow,byInput}=plan
   if (t.prop==='output') {

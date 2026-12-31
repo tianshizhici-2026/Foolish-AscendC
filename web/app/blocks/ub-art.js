@@ -13,15 +13,15 @@ export function lockIcon(x,y) {
 export function bufferLayout(plan,final=false) {
   const {loop,program,byRow}=plan
   const scan=program.gate==='dcache'
-  const boxes=bufferGroups(plan,final)
+  const boxes=plan.matmul?plan.model.matmul.slots.map(s=>({...s,keys:[s.key],port:s})):bufferGroups(plan,final)
   const slots=new Map()
-  const large=boxes.length===3 && !loop.whole && !loop.merge
+  const large=!plan.matmul && boxes.length===3 && !loop.whole && !loop.merge
   const h=large?102:69
   const positions=[[982,95,166,h],[1160,95,166,h],[982,182,344,56]]
   const bottom=large?[982,218,344,103]:[982,250,344,71]
   for (const [i,box] of boxes.entries()) {
     const {port,result,range,auxiliary}=box
-    const [x,y,w,height]=result?bottom:positions[i]
+    const [x,y,w,height]=result || i===3?bottom:positions[i]
     let name=port.name,short=name
     if (box.name) { name=box.name;short=box.short??name }
     else if (result) {
@@ -70,7 +70,7 @@ export function bufferArt(plan,layout,compact) {
       rect(x+51,63,147,10,'mini-track',4)+rect(x+51,63,0,10,'mini-used',4)+
       label(x+397,75,'','b-num','end')
   } else {
-    art+=rect(x,top,end-x,bottom-top,'body buffer',10)+bufferTitle(top)+label(end-12,75,'','b-num','end')
+    art+=rect(x,top,end-x,bottom-top,'body buffer',10)+(plan.matmul?'':bufferTitle(top))+label(end-12,75,'','b-num','end')
     if (layout.scan) art+=rect(982,95,344,143,'bypass-box',8)+
       centerText(1154,135,'输入直接送入标量单元','bypass-title')+
       centerText(1154,171,'GM → L2 → DCache → Scalar','bypass-route')+

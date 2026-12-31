@@ -1,0 +1,4835 @@
+{
+  "schema": "ascendc-flow/1",
+  "name": "FlashAttentionScore",
+  "mathTemplate": "flash-attention",
+  "definition": "每个 Query 给所有 Key 打分，按分数给 Value 分配权重。分块时只保留行统计量和累加结果。",
+  "meanings": {
+    "Q": "查询",
+    "K": "键",
+    "V": "值",
+    "attention_out": "加权结果",
+    "softmax_max": "行最高分",
+    "softmax_sum": "指数分母和",
+    "S_ws": "原始点积",
+    "P_ws": "未归一化分子",
+    "O_ws": "本块加权和"
+  },
+  "tensors": [
+    {
+      "id": "Q",
+      "size": 4,
+      "shape": [
+        2,
+        2
+      ],
+      "color": "cyan",
+      "space": "gm",
+      "values": [
+        1,
+        -1,
+        0,
+        2
+      ]
+    },
+    {
+      "id": "K",
+      "size": 8,
+      "shape": [
+        4,
+        2
+      ],
+      "color": "violet",
+      "space": "gm",
+      "values": [
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "id": "V",
+      "size": 8,
+      "shape": [
+        4,
+        2
+      ],
+      "color": "rose",
+      "space": "gm",
+      "values": [
+        0,
+        4,
+        2,
+        2,
+        4,
+        0,
+        2,
+        2
+      ]
+    },
+    {
+      "id": "S_ws",
+      "size": 8,
+      "shape": [
+        2,
+        4
+      ],
+      "color": "mint",
+      "space": "gm",
+      "role": "workspace"
+    },
+    {
+      "id": "P_ws",
+      "size": 8,
+      "shape": [
+        2,
+        4
+      ],
+      "color": "mint",
+      "space": "gm",
+      "role": "workspace"
+    },
+    {
+      "id": "O_ws",
+      "size": 4,
+      "shape": [
+        2,
+        2
+      ],
+      "color": "mint",
+      "space": "gm",
+      "role": "workspace"
+    },
+    {
+      "id": "attention_out",
+      "size": 4,
+      "shape": [
+        2,
+        2
+      ],
+      "color": "gold",
+      "space": "gm",
+      "output": true
+    },
+    {
+      "id": "softmax_max",
+      "size": 2,
+      "shape": [
+        1,
+        2
+      ],
+      "color": "gold",
+      "space": "gm",
+      "indices": [
+        0,
+        1
+      ],
+      "output": true
+    },
+    {
+      "id": "softmax_sum",
+      "size": 2,
+      "shape": [
+        1,
+        2
+      ],
+      "color": "gold",
+      "space": "gm",
+      "indices": [
+        0,
+        1
+      ],
+      "output": true
+    }
+  ],
+  "hostPolicies": {
+    "dense": [
+      {
+        "id": "S1S2",
+        "name": "S1S2 模板",
+        "method": "沿 S2 逐块刷新",
+        "checks": [
+          {
+            "label": "S2",
+            "left": "$length",
+            "op": ">",
+            "right": 1024
+          }
+        ]
+      },
+      {
+        "id": "S1",
+        "name": "S1 模板",
+        "method": "整行计算，末尾除分母",
+        "checks": [
+          {
+            "label": "不能切 B",
+            "left": "$fits",
+            "op": "==",
+            "right": false
+          }
+        ]
+      },
+      {
+        "id": "B",
+        "name": "B 模板",
+        "method": "按批分核，同批多头合并"
+      }
+    ]
+  },
+  "runs": [
+    {
+      "label": "S1 模板 · 整行 Softmax（不切 S2）",
+      "mix": "1:2",
+      "dynamic": true,
+      "decimals": 3,
+      "primary": "ub_out",
+      "math": {
+        "width": 4,
+        "scale": 0.5
+      },
+      "meta": "S1=2 · S2=4 · D=2 · scale=0.5",
+      "expression": "attention_out = Softmax(0.5 × Q Kᵀ) V",
+      "hint": "点选第 0 行，四个 V 各占四分之一。切到分块路径，比较两行。",
+      "dispatch": {
+        "policy": "dense",
+        "selected": "S1",
+        "facts": {
+          "length": 1024,
+          "fits": false
+        },
+        "inputs": [
+          [
+            "示例原长",
+            1024
+          ],
+          [
+            "缩到",
+            "2 × 4"
+          ],
+          [
+            "头维",
+            2
+          ]
+        ],
+        "resources": [
+          [
+            "架构",
+            "arch22"
+          ],
+          [
+            "AIC",
+            1
+          ],
+          [
+            "AIV",
+            2
+          ]
+        ],
+        "resourceNote": "A2 / A3 · 1 AIC 配 2 AIV，按 Query 行分工。",
+        "emit": {
+          "blocks": 1,
+          "fields": [
+            [
+              "模板",
+              "S1"
+            ],
+            [
+              "演示块宽",
+              4
+            ]
+          ]
+        },
+        "note": "1 AIC : 2 AIV · 缩小到 2 × 4 · S1 · 数值用双精度演算，不模拟低精度舍入"
+      },
+      "cores": [
+        {
+          "kind": "aic",
+          "number": 0,
+          "note": "Cube 核 · QKᵀ 与 PV 复用 L0",
+          "banks": [
+            {
+              "id": "A1",
+              "size": 8,
+              "shape": [
+                2,
+                4
+              ],
+              "color": "cyan",
+              "space": "l1",
+              "caption": "Q → P"
+            },
+            {
+              "id": "B1",
+              "size": 8,
+              "shape": [
+                4,
+                2
+              ],
+              "color": "violet",
+              "space": "l1",
+              "caption": "K → V"
+            },
+            {
+              "id": "A2",
+              "size": 8,
+              "shape": [
+                2,
+                4
+              ],
+              "color": "cyan",
+              "space": "l0a",
+              "caption": "Q → P"
+            },
+            {
+              "id": "B2",
+              "size": 8,
+              "shape": [
+                4,
+                2
+              ],
+              "color": "violet",
+              "space": "l0b",
+              "caption": "K → V"
+            },
+            {
+              "id": "C1",
+              "size": 8,
+              "shape": [
+                2,
+                4
+              ],
+              "color": "mint",
+              "space": "l0c",
+              "caption": "QKᵀ → PV"
+            }
+          ]
+        },
+        {
+          "kind": "aiv",
+          "number": 0,
+          "parallel": true,
+          "note": "负责 Q 第 0 行 · q0",
+          "banks": [
+            {
+              "id": "S",
+              "size": 4,
+              "shape": [
+                1,
+                4
+              ],
+              "color": "cyan",
+              "space": "ub"
+            },
+            {
+              "id": "P",
+              "size": 4,
+              "shape": [
+                1,
+                4
+              ],
+              "color": "violet",
+              "space": "ub"
+            },
+            {
+              "id": "peak",
+              "size": 1,
+              "shape": [
+                1,
+                1
+              ],
+              "color": "slate",
+              "space": "ub"
+            },
+            {
+              "id": "m",
+              "size": 1,
+              "shape": [
+                1,
+                1
+              ],
+              "color": "mint",
+              "space": "ub"
+            },
+            {
+              "id": "l",
+              "size": 1,
+              "shape": [
+                1,
+                1
+              ],
+              "color": "mint",
+              "space": "ub"
+            },
+            {
+              "id": "ub_out",
+              "size": 2,
+              "shape": [
+                1,
+                2
+              ],
+              "color": "gold",
+              "space": "ub"
+            }
+          ]
+        },
+        {
+          "kind": "aiv",
+          "number": 1,
+          "parallel": true,
+          "note": "负责 Q 第 1 行 · q1",
+          "banks": [
+            {
+              "id": "S",
+              "size": 4,
+              "shape": [
+                1,
+                4
+              ],
+              "color": "cyan",
+              "space": "ub"
+            },
+            {
+              "id": "P",
+              "size": 4,
+              "shape": [
+                1,
+                4
+              ],
+              "color": "violet",
+              "space": "ub"
+            },
+            {
+              "id": "peak",
+              "size": 1,
+              "shape": [
+                1,
+                1
+              ],
+              "color": "slate",
+              "space": "ub"
+            },
+            {
+              "id": "m",
+              "size": 1,
+              "shape": [
+                1,
+                1
+              ],
+              "color": "mint",
+              "space": "ub"
+            },
+            {
+              "id": "l",
+              "size": 1,
+              "shape": [
+                1,
+                1
+              ],
+              "color": "mint",
+              "space": "ub"
+            },
+            {
+              "id": "ub_out",
+              "size": 2,
+              "shape": [
+                1,
+                2
+              ],
+              "color": "gold",
+              "space": "ub"
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "name": "Host 选路",
+          "code": "arch22 · S1",
+          "note": "缩小回放。两个 AIV 各发起本行的 Matmul，合并展示在同一 AIC 上。同步条表示数据就绪，省略预取交叠。",
+          "ms": 3200,
+          "events": []
+        },
+        {
+          "name": "① Cube1",
+          "code": "IterateBmm1 · Q Kᵀ",
+          "note": "Keys 0–3。每个 Q 与每个 K 做点积，原始分数经 FixPipe 交给两个 AIV。",
+          "ms": 5600,
+          "events": [
+            {
+              "core": 0,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "l1"
+              ],
+              "tag": "qkIn",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "Q:0"
+                  ],
+                  "to": "A1:0"
+                },
+                {
+                  "read": [
+                    "Q:1"
+                  ],
+                  "to": "A1:1"
+                },
+                {
+                  "read": [
+                    "Q:2"
+                  ],
+                  "to": "A1:4"
+                },
+                {
+                  "read": [
+                    "Q:3"
+                  ],
+                  "to": "A1:5"
+                }
+              ],
+              "time": [
+                0,
+                14
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l1",
+                "mte1",
+                "l0a"
+              ],
+              "tag": "qkLoad",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "A1:0"
+                  ],
+                  "to": "A2:0"
+                },
+                {
+                  "read": [
+                    "A1:1"
+                  ],
+                  "to": "A2:1"
+                },
+                {
+                  "read": [
+                    "A1:4"
+                  ],
+                  "to": "A2:4"
+                },
+                {
+                  "read": [
+                    "A1:5"
+                  ],
+                  "to": "A2:5"
+                }
+              ],
+              "time": [
+                28,
+                38
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "l1"
+              ],
+              "tag": "qkIn",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "K:0"
+                  ],
+                  "to": "B1:0"
+                },
+                {
+                  "read": [
+                    "K:1"
+                  ],
+                  "to": "B1:1"
+                },
+                {
+                  "read": [
+                    "K:2"
+                  ],
+                  "to": "B1:2"
+                },
+                {
+                  "read": [
+                    "K:3"
+                  ],
+                  "to": "B1:3"
+                },
+                {
+                  "read": [
+                    "K:4"
+                  ],
+                  "to": "B1:4"
+                },
+                {
+                  "read": [
+                    "K:5"
+                  ],
+                  "to": "B1:5"
+                },
+                {
+                  "read": [
+                    "K:6"
+                  ],
+                  "to": "B1:6"
+                },
+                {
+                  "read": [
+                    "K:7"
+                  ],
+                  "to": "B1:7"
+                }
+              ],
+              "time": [
+                14,
+                28
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l1",
+                "mte1",
+                "l0b"
+              ],
+              "tag": "qkLoad",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "B1:0"
+                  ],
+                  "to": "B2:0"
+                },
+                {
+                  "read": [
+                    "B1:1"
+                  ],
+                  "to": "B2:1"
+                },
+                {
+                  "read": [
+                    "B1:2"
+                  ],
+                  "to": "B2:2"
+                },
+                {
+                  "read": [
+                    "B1:3"
+                  ],
+                  "to": "B2:3"
+                },
+                {
+                  "read": [
+                    "B1:4"
+                  ],
+                  "to": "B2:4"
+                },
+                {
+                  "read": [
+                    "B1:5"
+                  ],
+                  "to": "B2:5"
+                },
+                {
+                  "read": [
+                    "B1:6"
+                  ],
+                  "to": "B2:6"
+                },
+                {
+                  "read": [
+                    "B1:7"
+                  ],
+                  "to": "B2:7"
+                }
+              ],
+              "time": [
+                38,
+                48
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l0a",
+                "l0b",
+                "cube",
+                "l0c"
+              ],
+              "tag": "qk",
+              "op": "mmad",
+              "rows": [
+                {
+                  "read": [
+                    "A2:0",
+                    "B2:0",
+                    "A2:1",
+                    "B2:1"
+                  ],
+                  "to": "C1:0",
+                  "value": 0
+                },
+                {
+                  "read": [
+                    "A2:0",
+                    "B2:2",
+                    "A2:1",
+                    "B2:3"
+                  ],
+                  "to": "C1:1",
+                  "value": 0
+                },
+                {
+                  "read": [
+                    "A2:0",
+                    "B2:4",
+                    "A2:1",
+                    "B2:5"
+                  ],
+                  "to": "C1:2",
+                  "value": 0
+                },
+                {
+                  "read": [
+                    "A2:0",
+                    "B2:6",
+                    "A2:1",
+                    "B2:7"
+                  ],
+                  "to": "C1:3",
+                  "value": 0
+                },
+                {
+                  "read": [
+                    "A2:4",
+                    "B2:0",
+                    "A2:5",
+                    "B2:1"
+                  ],
+                  "to": "C1:4",
+                  "value": 0
+                },
+                {
+                  "read": [
+                    "A2:4",
+                    "B2:2",
+                    "A2:5",
+                    "B2:3"
+                  ],
+                  "to": "C1:5",
+                  "value": 0
+                },
+                {
+                  "read": [
+                    "A2:4",
+                    "B2:4",
+                    "A2:5",
+                    "B2:5"
+                  ],
+                  "to": "C1:6",
+                  "value": 2
+                },
+                {
+                  "read": [
+                    "A2:4",
+                    "B2:6",
+                    "A2:5",
+                    "B2:7"
+                  ],
+                  "to": "C1:7",
+                  "value": 2
+                }
+              ],
+              "time": [
+                48,
+                74
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l0c",
+                "fix",
+                "l2",
+                "gm"
+              ],
+              "tag": "qkWs",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "C1:0"
+                  ],
+                  "to": "S_ws:0"
+                },
+                {
+                  "read": [
+                    "C1:1"
+                  ],
+                  "to": "S_ws:1"
+                },
+                {
+                  "read": [
+                    "C1:2"
+                  ],
+                  "to": "S_ws:2"
+                },
+                {
+                  "read": [
+                    "C1:3"
+                  ],
+                  "to": "S_ws:3"
+                },
+                {
+                  "read": [
+                    "C1:4"
+                  ],
+                  "to": "S_ws:4"
+                },
+                {
+                  "read": [
+                    "C1:5"
+                  ],
+                  "to": "S_ws:5"
+                },
+                {
+                  "read": [
+                    "C1:6"
+                  ],
+                  "to": "S_ws:6"
+                },
+                {
+                  "read": [
+                    "C1:7"
+                  ],
+                  "to": "S_ws:7"
+                }
+              ],
+              "time": [
+                74,
+                94
+              ]
+            }
+          ],
+          "barrier": "CrossCoreSync (C→V)"
+        },
+        {
+          "name": "② Vector1",
+          "code": "ProcessVec1 · scale → FlashSoftmax",
+          "note": "分数乘 0.5，减去本行最大值后取指数。P 先不除分母，写入 P_ws 供 Cube2 使用。",
+          "ms": 7000,
+          "events": [
+            {
+              "core": 1,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "tag": "readS",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "S_ws:0"
+                  ],
+                  "to": "S:0"
+                },
+                {
+                  "read": [
+                    "S_ws:1"
+                  ],
+                  "to": "S:1"
+                },
+                {
+                  "read": [
+                    "S_ws:2"
+                  ],
+                  "to": "S:2"
+                },
+                {
+                  "read": [
+                    "S_ws:3"
+                  ],
+                  "to": "S:3"
+                }
+              ],
+              "time": [
+                0,
+                11
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "scale",
+              "op": "scale",
+              "rows": [
+                {
+                  "read": [
+                    "S:0"
+                  ],
+                  "to": "S:0",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "S:1"
+                  ],
+                  "to": "S:1",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "S:2"
+                  ],
+                  "to": "S:2",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "S:3"
+                  ],
+                  "to": "S:3",
+                  "value": 0.0
+                }
+              ],
+              "time": [
+                11,
+                22
+              ],
+              "scalar": 0.5
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "peak",
+              "op": "max",
+              "rows": [
+                {
+                  "read": [
+                    "S:0",
+                    "S:1",
+                    "S:2",
+                    "S:3"
+                  ],
+                  "to": "peak:0",
+                  "value": 0.0
+                }
+              ],
+              "time": [
+                22,
+                32
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "max",
+              "op": "max",
+              "rows": [
+                {
+                  "read": [
+                    "peak:0"
+                  ],
+                  "to": "m:0",
+                  "value": 0.0
+                }
+              ],
+              "time": [
+                32,
+                40
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "p",
+              "op": "expDiff",
+              "rows": [
+                {
+                  "read": [
+                    "S:0",
+                    "m:0"
+                  ],
+                  "to": "P:0",
+                  "value": 1.0
+                },
+                {
+                  "read": [
+                    "S:1",
+                    "m:0"
+                  ],
+                  "to": "P:1",
+                  "value": 1.0
+                },
+                {
+                  "read": [
+                    "S:2",
+                    "m:0"
+                  ],
+                  "to": "P:2",
+                  "value": 1.0
+                },
+                {
+                  "read": [
+                    "S:3",
+                    "m:0"
+                  ],
+                  "to": "P:3",
+                  "value": 1.0
+                }
+              ],
+              "time": [
+                50,
+                72
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "sum",
+              "op": "+",
+              "rows": [
+                {
+                  "read": [
+                    "P:0",
+                    "P:1",
+                    "P:2",
+                    "P:3"
+                  ],
+                  "to": "l:0",
+                  "value": 4.0
+                }
+              ],
+              "time": [
+                72,
+                83
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "tag": "writeP",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "P:0"
+                  ],
+                  "to": "P_ws:0"
+                },
+                {
+                  "read": [
+                    "P:1"
+                  ],
+                  "to": "P_ws:1"
+                },
+                {
+                  "read": [
+                    "P:2"
+                  ],
+                  "to": "P_ws:2"
+                },
+                {
+                  "read": [
+                    "P:3"
+                  ],
+                  "to": "P_ws:3"
+                }
+              ],
+              "time": [
+                83,
+                95
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "tag": "readS",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "S_ws:4"
+                  ],
+                  "to": "S:0"
+                },
+                {
+                  "read": [
+                    "S_ws:5"
+                  ],
+                  "to": "S:1"
+                },
+                {
+                  "read": [
+                    "S_ws:6"
+                  ],
+                  "to": "S:2"
+                },
+                {
+                  "read": [
+                    "S_ws:7"
+                  ],
+                  "to": "S:3"
+                }
+              ],
+              "time": [
+                0,
+                11
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "scale",
+              "op": "scale",
+              "rows": [
+                {
+                  "read": [
+                    "S:0"
+                  ],
+                  "to": "S:0",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "S:1"
+                  ],
+                  "to": "S:1",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "S:2"
+                  ],
+                  "to": "S:2",
+                  "value": 1.0
+                },
+                {
+                  "read": [
+                    "S:3"
+                  ],
+                  "to": "S:3",
+                  "value": 1.0
+                }
+              ],
+              "time": [
+                11,
+                22
+              ],
+              "scalar": 0.5
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "peak",
+              "op": "max",
+              "rows": [
+                {
+                  "read": [
+                    "S:0",
+                    "S:1",
+                    "S:2",
+                    "S:3"
+                  ],
+                  "to": "peak:0",
+                  "value": 1.0
+                }
+              ],
+              "time": [
+                22,
+                32
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "max",
+              "op": "max",
+              "rows": [
+                {
+                  "read": [
+                    "peak:0"
+                  ],
+                  "to": "m:0",
+                  "value": 1.0
+                }
+              ],
+              "time": [
+                32,
+                40
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "p",
+              "op": "expDiff",
+              "rows": [
+                {
+                  "read": [
+                    "S:0",
+                    "m:0"
+                  ],
+                  "to": "P:0",
+                  "value": 0.36787944117144233
+                },
+                {
+                  "read": [
+                    "S:1",
+                    "m:0"
+                  ],
+                  "to": "P:1",
+                  "value": 0.36787944117144233
+                },
+                {
+                  "read": [
+                    "S:2",
+                    "m:0"
+                  ],
+                  "to": "P:2",
+                  "value": 1.0
+                },
+                {
+                  "read": [
+                    "S:3",
+                    "m:0"
+                  ],
+                  "to": "P:3",
+                  "value": 1.0
+                }
+              ],
+              "time": [
+                50,
+                72
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "sum",
+              "op": "+",
+              "rows": [
+                {
+                  "read": [
+                    "P:0",
+                    "P:1",
+                    "P:2",
+                    "P:3"
+                  ],
+                  "to": "l:0",
+                  "value": 2.7357588823428847
+                }
+              ],
+              "time": [
+                72,
+                83
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "tag": "writeP",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "P:0"
+                  ],
+                  "to": "P_ws:4"
+                },
+                {
+                  "read": [
+                    "P:1"
+                  ],
+                  "to": "P_ws:5"
+                },
+                {
+                  "read": [
+                    "P:2"
+                  ],
+                  "to": "P_ws:6"
+                },
+                {
+                  "read": [
+                    "P:3"
+                  ],
+                  "to": "P_ws:7"
+                }
+              ],
+              "time": [
+                83,
+                95
+              ]
+            }
+          ],
+          "barrier": "CrossCoreSync (V→C)"
+        },
+        {
+          "name": "③ Cube2",
+          "code": "IterateBmm2 · P V",
+          "note": "Keys 0–3。复用同一个 Cube。用还没除分母的 P 加权求和，按行交回两个 AIV。",
+          "ms": 5600,
+          "events": [
+            {
+              "core": 0,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "l1"
+              ],
+              "tag": "pvIn",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "P_ws:0"
+                  ],
+                  "to": "A1:0"
+                },
+                {
+                  "read": [
+                    "P_ws:1"
+                  ],
+                  "to": "A1:1"
+                },
+                {
+                  "read": [
+                    "P_ws:2"
+                  ],
+                  "to": "A1:2"
+                },
+                {
+                  "read": [
+                    "P_ws:3"
+                  ],
+                  "to": "A1:3"
+                },
+                {
+                  "read": [
+                    "P_ws:4"
+                  ],
+                  "to": "A1:4"
+                },
+                {
+                  "read": [
+                    "P_ws:5"
+                  ],
+                  "to": "A1:5"
+                },
+                {
+                  "read": [
+                    "P_ws:6"
+                  ],
+                  "to": "A1:6"
+                },
+                {
+                  "read": [
+                    "P_ws:7"
+                  ],
+                  "to": "A1:7"
+                }
+              ],
+              "time": [
+                0,
+                14
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l1",
+                "mte1",
+                "l0a"
+              ],
+              "tag": "pvLoad",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "A1:0"
+                  ],
+                  "to": "A2:0"
+                },
+                {
+                  "read": [
+                    "A1:1"
+                  ],
+                  "to": "A2:1"
+                },
+                {
+                  "read": [
+                    "A1:2"
+                  ],
+                  "to": "A2:2"
+                },
+                {
+                  "read": [
+                    "A1:3"
+                  ],
+                  "to": "A2:3"
+                },
+                {
+                  "read": [
+                    "A1:4"
+                  ],
+                  "to": "A2:4"
+                },
+                {
+                  "read": [
+                    "A1:5"
+                  ],
+                  "to": "A2:5"
+                },
+                {
+                  "read": [
+                    "A1:6"
+                  ],
+                  "to": "A2:6"
+                },
+                {
+                  "read": [
+                    "A1:7"
+                  ],
+                  "to": "A2:7"
+                }
+              ],
+              "time": [
+                28,
+                38
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "l1"
+              ],
+              "tag": "pvIn",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "V:0"
+                  ],
+                  "to": "B1:0"
+                },
+                {
+                  "read": [
+                    "V:1"
+                  ],
+                  "to": "B1:1"
+                },
+                {
+                  "read": [
+                    "V:2"
+                  ],
+                  "to": "B1:2"
+                },
+                {
+                  "read": [
+                    "V:3"
+                  ],
+                  "to": "B1:3"
+                },
+                {
+                  "read": [
+                    "V:4"
+                  ],
+                  "to": "B1:4"
+                },
+                {
+                  "read": [
+                    "V:5"
+                  ],
+                  "to": "B1:5"
+                },
+                {
+                  "read": [
+                    "V:6"
+                  ],
+                  "to": "B1:6"
+                },
+                {
+                  "read": [
+                    "V:7"
+                  ],
+                  "to": "B1:7"
+                }
+              ],
+              "time": [
+                14,
+                28
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l1",
+                "mte1",
+                "l0b"
+              ],
+              "tag": "pvLoad",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "B1:0"
+                  ],
+                  "to": "B2:0"
+                },
+                {
+                  "read": [
+                    "B1:1"
+                  ],
+                  "to": "B2:1"
+                },
+                {
+                  "read": [
+                    "B1:2"
+                  ],
+                  "to": "B2:2"
+                },
+                {
+                  "read": [
+                    "B1:3"
+                  ],
+                  "to": "B2:3"
+                },
+                {
+                  "read": [
+                    "B1:4"
+                  ],
+                  "to": "B2:4"
+                },
+                {
+                  "read": [
+                    "B1:5"
+                  ],
+                  "to": "B2:5"
+                },
+                {
+                  "read": [
+                    "B1:6"
+                  ],
+                  "to": "B2:6"
+                },
+                {
+                  "read": [
+                    "B1:7"
+                  ],
+                  "to": "B2:7"
+                }
+              ],
+              "time": [
+                38,
+                48
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l0a",
+                "l0b",
+                "cube",
+                "l0c"
+              ],
+              "tag": "pv",
+              "op": "mmad",
+              "rows": [
+                {
+                  "read": [
+                    "A2:0",
+                    "B2:0",
+                    "A2:1",
+                    "B2:2",
+                    "A2:2",
+                    "B2:4",
+                    "A2:3",
+                    "B2:6"
+                  ],
+                  "to": "C1:0",
+                  "value": 8.0
+                },
+                {
+                  "read": [
+                    "A2:0",
+                    "B2:1",
+                    "A2:1",
+                    "B2:3",
+                    "A2:2",
+                    "B2:5",
+                    "A2:3",
+                    "B2:7"
+                  ],
+                  "to": "C1:1",
+                  "value": 8.0
+                },
+                {
+                  "read": [
+                    "A2:4",
+                    "B2:0",
+                    "A2:5",
+                    "B2:2",
+                    "A2:6",
+                    "B2:4",
+                    "A2:7",
+                    "B2:6"
+                  ],
+                  "to": "C1:4",
+                  "value": 6.735758882342885
+                },
+                {
+                  "read": [
+                    "A2:4",
+                    "B2:1",
+                    "A2:5",
+                    "B2:3",
+                    "A2:6",
+                    "B2:5",
+                    "A2:7",
+                    "B2:7"
+                  ],
+                  "to": "C1:5",
+                  "value": 4.207276647028654
+                }
+              ],
+              "time": [
+                48,
+                74
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l0c",
+                "fix",
+                "l2",
+                "gm"
+              ],
+              "tag": "pvWs",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "C1:0"
+                  ],
+                  "to": "O_ws:0"
+                },
+                {
+                  "read": [
+                    "C1:1"
+                  ],
+                  "to": "O_ws:1"
+                },
+                {
+                  "read": [
+                    "C1:4"
+                  ],
+                  "to": "O_ws:2"
+                },
+                {
+                  "read": [
+                    "C1:5"
+                  ],
+                  "to": "O_ws:3"
+                }
+              ],
+              "time": [
+                74,
+                94
+              ]
+            }
+          ],
+          "barrier": "CrossCoreSync (C→V)"
+        },
+        {
+          "name": "④ Vector2",
+          "code": "ProcessVec2 · Div",
+          "note": "所有 Key 已处理，按行除以 l。每行的 max 和 sum 各展示一个值，集中展示三个输出。",
+          "ms": 3800,
+          "events": [
+            {
+              "core": 1,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "tag": "part",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "O_ws:0"
+                  ],
+                  "to": "ub_out:0"
+                },
+                {
+                  "read": [
+                    "O_ws:1"
+                  ],
+                  "to": "ub_out:1"
+                }
+              ],
+              "time": [
+                0,
+                16
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "div",
+              "op": "÷",
+              "rows": [
+                {
+                  "read": [
+                    "ub_out:0",
+                    "l:0"
+                  ],
+                  "to": "ub_out:0",
+                  "value": 2.0
+                },
+                {
+                  "read": [
+                    "ub_out:1",
+                    "l:0"
+                  ],
+                  "to": "ub_out:1",
+                  "value": 2.0
+                }
+              ],
+              "time": [
+                16,
+                65
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "tag": "out",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "ub_out:0"
+                  ],
+                  "to": "attention_out:0"
+                },
+                {
+                  "read": [
+                    "ub_out:1"
+                  ],
+                  "to": "attention_out:1"
+                }
+              ],
+              "time": [
+                65,
+                80
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "tag": "softmax_max",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "m:0"
+                  ],
+                  "to": "softmax_max:0"
+                }
+              ],
+              "time": [
+                80,
+                90
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "tag": "softmax_sum",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "l:0"
+                  ],
+                  "to": "softmax_sum:0"
+                }
+              ],
+              "time": [
+                90,
+                100
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "tag": "part",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "O_ws:2"
+                  ],
+                  "to": "ub_out:0"
+                },
+                {
+                  "read": [
+                    "O_ws:3"
+                  ],
+                  "to": "ub_out:1"
+                }
+              ],
+              "time": [
+                0,
+                16
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "div",
+              "op": "÷",
+              "rows": [
+                {
+                  "read": [
+                    "ub_out:0",
+                    "l:0"
+                  ],
+                  "to": "ub_out:0",
+                  "value": 2.4621171572600096
+                },
+                {
+                  "read": [
+                    "ub_out:1",
+                    "l:0"
+                  ],
+                  "to": "ub_out:1",
+                  "value": 1.5378828427399902
+                }
+              ],
+              "time": [
+                16,
+                65
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "tag": "out",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "ub_out:0"
+                  ],
+                  "to": "attention_out:2"
+                },
+                {
+                  "read": [
+                    "ub_out:1"
+                  ],
+                  "to": "attention_out:3"
+                }
+              ],
+              "time": [
+                65,
+                80
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "tag": "softmax_max",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "m:0"
+                  ],
+                  "to": "softmax_max:1"
+                }
+              ],
+              "time": [
+                80,
+                90
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "tag": "softmax_sum",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "l:0"
+                  ],
+                  "to": "softmax_sum:1"
+                }
+              ],
+              "time": [
+                90,
+                100
+              ]
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "FA_design.md §1、§3、§5.1、§6.1",
+        "arch22/flash_attention_score_s1_bn2gs1.h",
+        "arch22/flash_attention_score_tiling_general.cpp"
+      ]
+    },
+    {
+      "label": "S1S2 模板 · 分块 Online Softmax",
+      "mix": "1:2",
+      "dynamic": true,
+      "decimals": 3,
+      "primary": "ub_out",
+      "math": {
+        "width": 2,
+        "scale": 0.5
+      },
+      "meta": "S1=2 · S2=4 · D=2 · scale=0.5",
+      "expression": "attention_out = Softmax(0.5 × Q Kᵀ) V",
+      "hint": "点选第 1 行，看最高分从 0 变到 1 时，分子和分母怎样一起缩小。",
+      "dispatch": {
+        "policy": "dense",
+        "selected": "S1S2",
+        "facts": {
+          "length": 2048,
+          "fits": false
+        },
+        "inputs": [
+          [
+            "示例原长",
+            2048
+          ],
+          [
+            "缩到",
+            "2 × 4"
+          ],
+          [
+            "头维",
+            2
+          ]
+        ],
+        "resources": [
+          [
+            "架构",
+            "arch22"
+          ],
+          [
+            "AIC",
+            1
+          ],
+          [
+            "AIV",
+            2
+          ]
+        ],
+        "resourceNote": "A2 / A3 · 1 AIC 配 2 AIV，按 Query 行分工。",
+        "emit": {
+          "blocks": 1,
+          "fields": [
+            [
+              "模板",
+              "S1S2"
+            ],
+            [
+              "演示块宽",
+              2
+            ]
+          ]
+        },
+        "note": "1 AIC : 2 AIV · 缩小到 2 × 4 · S1S2 · 数值用双精度演算，不模拟低精度舍入"
+      },
+      "cores": [
+        {
+          "kind": "aic",
+          "number": 0,
+          "note": "Cube 核 · QKᵀ 与 PV 复用 L0",
+          "banks": [
+            {
+              "id": "A1",
+              "size": 4,
+              "shape": [
+                2,
+                2
+              ],
+              "color": "cyan",
+              "space": "l1",
+              "caption": "Q → P"
+            },
+            {
+              "id": "B1",
+              "size": 4,
+              "shape": [
+                2,
+                2
+              ],
+              "color": "violet",
+              "space": "l1",
+              "caption": "K → V"
+            },
+            {
+              "id": "A2",
+              "size": 4,
+              "shape": [
+                2,
+                2
+              ],
+              "color": "cyan",
+              "space": "l0a",
+              "caption": "Q → P"
+            },
+            {
+              "id": "B2",
+              "size": 4,
+              "shape": [
+                2,
+                2
+              ],
+              "color": "violet",
+              "space": "l0b",
+              "caption": "K → V"
+            },
+            {
+              "id": "C1",
+              "size": 4,
+              "shape": [
+                2,
+                2
+              ],
+              "color": "mint",
+              "space": "l0c",
+              "caption": "QKᵀ → PV"
+            }
+          ]
+        },
+        {
+          "kind": "aiv",
+          "number": 0,
+          "parallel": true,
+          "note": "负责 Q 第 0 行 · q0",
+          "banks": [
+            {
+              "id": "S",
+              "size": 2,
+              "shape": [
+                1,
+                2
+              ],
+              "color": "cyan",
+              "space": "ub"
+            },
+            {
+              "id": "P",
+              "size": 2,
+              "shape": [
+                1,
+                2
+              ],
+              "color": "violet",
+              "space": "ub"
+            },
+            {
+              "id": "peak",
+              "size": 1,
+              "shape": [
+                1,
+                1
+              ],
+              "color": "slate",
+              "space": "ub"
+            },
+            {
+              "id": "m",
+              "size": 1,
+              "shape": [
+                1,
+                1
+              ],
+              "color": "mint",
+              "space": "ub"
+            },
+            {
+              "id": "l",
+              "size": 1,
+              "shape": [
+                1,
+                1
+              ],
+              "color": "mint",
+              "space": "ub"
+            },
+            {
+              "id": "ub_out",
+              "size": 2,
+              "shape": [
+                1,
+                2
+              ],
+              "color": "gold",
+              "space": "ub"
+            },
+            {
+              "id": "old",
+              "size": 1,
+              "shape": [
+                1,
+                1
+              ],
+              "color": "slate",
+              "space": "ub"
+            },
+            {
+              "id": "exp_corr",
+              "size": 1,
+              "shape": [
+                1,
+                1
+              ],
+              "color": "rose",
+              "space": "ub"
+            },
+            {
+              "id": "part",
+              "size": 2,
+              "shape": [
+                1,
+                2
+              ],
+              "color": "gold",
+              "space": "ub"
+            }
+          ]
+        },
+        {
+          "kind": "aiv",
+          "number": 1,
+          "parallel": true,
+          "note": "负责 Q 第 1 行 · q1",
+          "banks": [
+            {
+              "id": "S",
+              "size": 2,
+              "shape": [
+                1,
+                2
+              ],
+              "color": "cyan",
+              "space": "ub"
+            },
+            {
+              "id": "P",
+              "size": 2,
+              "shape": [
+                1,
+                2
+              ],
+              "color": "violet",
+              "space": "ub"
+            },
+            {
+              "id": "peak",
+              "size": 1,
+              "shape": [
+                1,
+                1
+              ],
+              "color": "slate",
+              "space": "ub"
+            },
+            {
+              "id": "m",
+              "size": 1,
+              "shape": [
+                1,
+                1
+              ],
+              "color": "mint",
+              "space": "ub"
+            },
+            {
+              "id": "l",
+              "size": 1,
+              "shape": [
+                1,
+                1
+              ],
+              "color": "mint",
+              "space": "ub"
+            },
+            {
+              "id": "ub_out",
+              "size": 2,
+              "shape": [
+                1,
+                2
+              ],
+              "color": "gold",
+              "space": "ub"
+            },
+            {
+              "id": "old",
+              "size": 1,
+              "shape": [
+                1,
+                1
+              ],
+              "color": "slate",
+              "space": "ub"
+            },
+            {
+              "id": "exp_corr",
+              "size": 1,
+              "shape": [
+                1,
+                1
+              ],
+              "color": "rose",
+              "space": "ub"
+            },
+            {
+              "id": "part",
+              "size": 2,
+              "shape": [
+                1,
+                2
+              ],
+              "color": "gold",
+              "space": "ub"
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "name": "Host 选路",
+          "code": "arch22 · S1S2",
+          "note": "缩小回放。两个 AIV 各发起本行的 Matmul，合并展示在同一 AIC 上。同步条表示数据就绪，省略预取交叠。",
+          "ms": 3200,
+          "events": []
+        },
+        {
+          "name": "块0 ① Cube1",
+          "code": "IterateBmm1 · Q Kᵀ",
+          "note": "Keys 0–1。每个 Q 与每个 K 做点积，原始分数经 FixPipe 交给两个 AIV。",
+          "ms": 5600,
+          "events": [
+            {
+              "core": 0,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "l1"
+              ],
+              "tag": "qkIn",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "Q:0"
+                  ],
+                  "to": "A1:0"
+                },
+                {
+                  "read": [
+                    "Q:1"
+                  ],
+                  "to": "A1:1"
+                },
+                {
+                  "read": [
+                    "Q:2"
+                  ],
+                  "to": "A1:2"
+                },
+                {
+                  "read": [
+                    "Q:3"
+                  ],
+                  "to": "A1:3"
+                }
+              ],
+              "time": [
+                0,
+                14
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l1",
+                "mte1",
+                "l0a"
+              ],
+              "tag": "qkLoad",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "A1:0"
+                  ],
+                  "to": "A2:0"
+                },
+                {
+                  "read": [
+                    "A1:1"
+                  ],
+                  "to": "A2:1"
+                },
+                {
+                  "read": [
+                    "A1:2"
+                  ],
+                  "to": "A2:2"
+                },
+                {
+                  "read": [
+                    "A1:3"
+                  ],
+                  "to": "A2:3"
+                }
+              ],
+              "time": [
+                28,
+                38
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "l1"
+              ],
+              "tag": "qkIn",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "K:0"
+                  ],
+                  "to": "B1:0"
+                },
+                {
+                  "read": [
+                    "K:1"
+                  ],
+                  "to": "B1:1"
+                },
+                {
+                  "read": [
+                    "K:2"
+                  ],
+                  "to": "B1:2"
+                },
+                {
+                  "read": [
+                    "K:3"
+                  ],
+                  "to": "B1:3"
+                }
+              ],
+              "time": [
+                14,
+                28
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l1",
+                "mte1",
+                "l0b"
+              ],
+              "tag": "qkLoad",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "B1:0"
+                  ],
+                  "to": "B2:0"
+                },
+                {
+                  "read": [
+                    "B1:1"
+                  ],
+                  "to": "B2:1"
+                },
+                {
+                  "read": [
+                    "B1:2"
+                  ],
+                  "to": "B2:2"
+                },
+                {
+                  "read": [
+                    "B1:3"
+                  ],
+                  "to": "B2:3"
+                }
+              ],
+              "time": [
+                38,
+                48
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l0a",
+                "l0b",
+                "cube",
+                "l0c"
+              ],
+              "tag": "qk",
+              "op": "mmad",
+              "rows": [
+                {
+                  "read": [
+                    "A2:0",
+                    "B2:0",
+                    "A2:1",
+                    "B2:1"
+                  ],
+                  "to": "C1:0",
+                  "value": 0
+                },
+                {
+                  "read": [
+                    "A2:0",
+                    "B2:2",
+                    "A2:1",
+                    "B2:3"
+                  ],
+                  "to": "C1:1",
+                  "value": 0
+                },
+                {
+                  "read": [
+                    "A2:2",
+                    "B2:0",
+                    "A2:3",
+                    "B2:1"
+                  ],
+                  "to": "C1:2",
+                  "value": 0
+                },
+                {
+                  "read": [
+                    "A2:2",
+                    "B2:2",
+                    "A2:3",
+                    "B2:3"
+                  ],
+                  "to": "C1:3",
+                  "value": 0
+                }
+              ],
+              "time": [
+                48,
+                74
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l0c",
+                "fix",
+                "l2",
+                "gm"
+              ],
+              "tag": "qkWs",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "C1:0"
+                  ],
+                  "to": "S_ws:0"
+                },
+                {
+                  "read": [
+                    "C1:1"
+                  ],
+                  "to": "S_ws:1"
+                },
+                {
+                  "read": [
+                    "C1:2"
+                  ],
+                  "to": "S_ws:4"
+                },
+                {
+                  "read": [
+                    "C1:3"
+                  ],
+                  "to": "S_ws:5"
+                }
+              ],
+              "time": [
+                74,
+                94
+              ]
+            }
+          ],
+          "barrier": "CrossCoreSync (C→V)"
+        },
+        {
+          "name": "块0 ② Vector1",
+          "code": "ProcessVec1 · scale → FlashSoftmax",
+          "note": "分数乘 0.5，减去本行最大值后取指数。P 先不除分母，写入 P_ws 供 Cube2 使用。",
+          "ms": 7000,
+          "events": [
+            {
+              "core": 1,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "tag": "readS",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "S_ws:0"
+                  ],
+                  "to": "S:0"
+                },
+                {
+                  "read": [
+                    "S_ws:1"
+                  ],
+                  "to": "S:1"
+                }
+              ],
+              "time": [
+                0,
+                11
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "scale",
+              "op": "scale",
+              "rows": [
+                {
+                  "read": [
+                    "S:0"
+                  ],
+                  "to": "S:0",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "S:1"
+                  ],
+                  "to": "S:1",
+                  "value": 0.0
+                }
+              ],
+              "time": [
+                11,
+                22
+              ],
+              "scalar": 0.5
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "peak",
+              "op": "max",
+              "rows": [
+                {
+                  "read": [
+                    "S:0",
+                    "S:1"
+                  ],
+                  "to": "peak:0",
+                  "value": 0.0
+                }
+              ],
+              "time": [
+                22,
+                32
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "max",
+              "op": "max",
+              "rows": [
+                {
+                  "read": [
+                    "peak:0"
+                  ],
+                  "to": "m:0",
+                  "value": 0.0
+                }
+              ],
+              "time": [
+                32,
+                40
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "keep",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "m:0"
+                  ],
+                  "to": "old:0"
+                }
+              ],
+              "time": [
+                40,
+                50
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "p",
+              "op": "expDiff",
+              "rows": [
+                {
+                  "read": [
+                    "S:0",
+                    "m:0"
+                  ],
+                  "to": "P:0",
+                  "value": 1.0
+                },
+                {
+                  "read": [
+                    "S:1",
+                    "m:0"
+                  ],
+                  "to": "P:1",
+                  "value": 1.0
+                }
+              ],
+              "time": [
+                50,
+                72
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "sum",
+              "op": "+",
+              "rows": [
+                {
+                  "read": [
+                    "P:0",
+                    "P:1"
+                  ],
+                  "to": "l:0",
+                  "value": 2.0
+                }
+              ],
+              "time": [
+                72,
+                83
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "tag": "writeP",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "P:0"
+                  ],
+                  "to": "P_ws:0"
+                },
+                {
+                  "read": [
+                    "P:1"
+                  ],
+                  "to": "P_ws:1"
+                }
+              ],
+              "time": [
+                83,
+                95
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "tag": "readS",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "S_ws:4"
+                  ],
+                  "to": "S:0"
+                },
+                {
+                  "read": [
+                    "S_ws:5"
+                  ],
+                  "to": "S:1"
+                }
+              ],
+              "time": [
+                0,
+                11
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "scale",
+              "op": "scale",
+              "rows": [
+                {
+                  "read": [
+                    "S:0"
+                  ],
+                  "to": "S:0",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "S:1"
+                  ],
+                  "to": "S:1",
+                  "value": 0.0
+                }
+              ],
+              "time": [
+                11,
+                22
+              ],
+              "scalar": 0.5
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "peak",
+              "op": "max",
+              "rows": [
+                {
+                  "read": [
+                    "S:0",
+                    "S:1"
+                  ],
+                  "to": "peak:0",
+                  "value": 0.0
+                }
+              ],
+              "time": [
+                22,
+                32
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "max",
+              "op": "max",
+              "rows": [
+                {
+                  "read": [
+                    "peak:0"
+                  ],
+                  "to": "m:0",
+                  "value": 0.0
+                }
+              ],
+              "time": [
+                32,
+                40
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "keep",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "m:0"
+                  ],
+                  "to": "old:0"
+                }
+              ],
+              "time": [
+                40,
+                50
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "p",
+              "op": "expDiff",
+              "rows": [
+                {
+                  "read": [
+                    "S:0",
+                    "m:0"
+                  ],
+                  "to": "P:0",
+                  "value": 1.0
+                },
+                {
+                  "read": [
+                    "S:1",
+                    "m:0"
+                  ],
+                  "to": "P:1",
+                  "value": 1.0
+                }
+              ],
+              "time": [
+                50,
+                72
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "sum",
+              "op": "+",
+              "rows": [
+                {
+                  "read": [
+                    "P:0",
+                    "P:1"
+                  ],
+                  "to": "l:0",
+                  "value": 2.0
+                }
+              ],
+              "time": [
+                72,
+                83
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "tag": "writeP",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "P:0"
+                  ],
+                  "to": "P_ws:4"
+                },
+                {
+                  "read": [
+                    "P:1"
+                  ],
+                  "to": "P_ws:5"
+                }
+              ],
+              "time": [
+                83,
+                95
+              ]
+            }
+          ],
+          "barrier": "CrossCoreSync (V→C)"
+        },
+        {
+          "name": "块0 ③ Cube2",
+          "code": "IterateBmm2 · P V",
+          "note": "Keys 0–1。复用同一个 Cube。用还没除分母的 P 加权求和，按行交回两个 AIV。",
+          "ms": 5600,
+          "events": [
+            {
+              "core": 0,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "l1"
+              ],
+              "tag": "pvIn",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "P_ws:0"
+                  ],
+                  "to": "A1:0"
+                },
+                {
+                  "read": [
+                    "P_ws:1"
+                  ],
+                  "to": "A1:1"
+                },
+                {
+                  "read": [
+                    "P_ws:4"
+                  ],
+                  "to": "A1:2"
+                },
+                {
+                  "read": [
+                    "P_ws:5"
+                  ],
+                  "to": "A1:3"
+                }
+              ],
+              "time": [
+                0,
+                14
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l1",
+                "mte1",
+                "l0a"
+              ],
+              "tag": "pvLoad",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "A1:0"
+                  ],
+                  "to": "A2:0"
+                },
+                {
+                  "read": [
+                    "A1:1"
+                  ],
+                  "to": "A2:1"
+                },
+                {
+                  "read": [
+                    "A1:2"
+                  ],
+                  "to": "A2:2"
+                },
+                {
+                  "read": [
+                    "A1:3"
+                  ],
+                  "to": "A2:3"
+                }
+              ],
+              "time": [
+                28,
+                38
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "l1"
+              ],
+              "tag": "pvIn",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "V:0"
+                  ],
+                  "to": "B1:0"
+                },
+                {
+                  "read": [
+                    "V:1"
+                  ],
+                  "to": "B1:1"
+                },
+                {
+                  "read": [
+                    "V:2"
+                  ],
+                  "to": "B1:2"
+                },
+                {
+                  "read": [
+                    "V:3"
+                  ],
+                  "to": "B1:3"
+                }
+              ],
+              "time": [
+                14,
+                28
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l1",
+                "mte1",
+                "l0b"
+              ],
+              "tag": "pvLoad",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "B1:0"
+                  ],
+                  "to": "B2:0"
+                },
+                {
+                  "read": [
+                    "B1:1"
+                  ],
+                  "to": "B2:1"
+                },
+                {
+                  "read": [
+                    "B1:2"
+                  ],
+                  "to": "B2:2"
+                },
+                {
+                  "read": [
+                    "B1:3"
+                  ],
+                  "to": "B2:3"
+                }
+              ],
+              "time": [
+                38,
+                48
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l0a",
+                "l0b",
+                "cube",
+                "l0c"
+              ],
+              "tag": "pv",
+              "op": "mmad",
+              "rows": [
+                {
+                  "read": [
+                    "A2:0",
+                    "B2:0",
+                    "A2:1",
+                    "B2:2"
+                  ],
+                  "to": "C1:0",
+                  "value": 2.0
+                },
+                {
+                  "read": [
+                    "A2:0",
+                    "B2:1",
+                    "A2:1",
+                    "B2:3"
+                  ],
+                  "to": "C1:1",
+                  "value": 6.0
+                },
+                {
+                  "read": [
+                    "A2:2",
+                    "B2:0",
+                    "A2:3",
+                    "B2:2"
+                  ],
+                  "to": "C1:2",
+                  "value": 2.0
+                },
+                {
+                  "read": [
+                    "A2:2",
+                    "B2:1",
+                    "A2:3",
+                    "B2:3"
+                  ],
+                  "to": "C1:3",
+                  "value": 6.0
+                }
+              ],
+              "time": [
+                48,
+                74
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l0c",
+                "fix",
+                "l2",
+                "gm"
+              ],
+              "tag": "pvWs",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "C1:0"
+                  ],
+                  "to": "O_ws:0"
+                },
+                {
+                  "read": [
+                    "C1:1"
+                  ],
+                  "to": "O_ws:1"
+                },
+                {
+                  "read": [
+                    "C1:2"
+                  ],
+                  "to": "O_ws:2"
+                },
+                {
+                  "read": [
+                    "C1:3"
+                  ],
+                  "to": "O_ws:3"
+                }
+              ],
+              "time": [
+                74,
+                94
+              ]
+            }
+          ],
+          "barrier": "CrossCoreSync (C→V)"
+        },
+        {
+          "name": "块0 ④ Vector2",
+          "code": "ProcessVec2 · ub_out",
+          "note": "首块先保存在 UB 中。分母还会变，暂时不做除法。",
+          "ms": 3800,
+          "events": [
+            {
+              "core": 1,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "tag": "part",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "O_ws:0"
+                  ],
+                  "to": "ub_out:0"
+                },
+                {
+                  "read": [
+                    "O_ws:1"
+                  ],
+                  "to": "ub_out:1"
+                }
+              ],
+              "time": [
+                0,
+                100
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "tag": "part",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "O_ws:2"
+                  ],
+                  "to": "ub_out:0"
+                },
+                {
+                  "read": [
+                    "O_ws:3"
+                  ],
+                  "to": "ub_out:1"
+                }
+              ],
+              "time": [
+                0,
+                100
+              ]
+            }
+          ]
+        },
+        {
+          "name": "块1 ① Cube1",
+          "code": "IterateBmm1 · Q Kᵀ",
+          "note": "Keys 2–3。每个 Q 与每个 K 做点积，原始分数经 FixPipe 交给两个 AIV。",
+          "ms": 5600,
+          "events": [
+            {
+              "core": 0,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "l1"
+              ],
+              "tag": "qkIn",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "Q:0"
+                  ],
+                  "to": "A1:0"
+                },
+                {
+                  "read": [
+                    "Q:1"
+                  ],
+                  "to": "A1:1"
+                },
+                {
+                  "read": [
+                    "Q:2"
+                  ],
+                  "to": "A1:2"
+                },
+                {
+                  "read": [
+                    "Q:3"
+                  ],
+                  "to": "A1:3"
+                }
+              ],
+              "time": [
+                0,
+                14
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l1",
+                "mte1",
+                "l0a"
+              ],
+              "tag": "qkLoad",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "A1:0"
+                  ],
+                  "to": "A2:0"
+                },
+                {
+                  "read": [
+                    "A1:1"
+                  ],
+                  "to": "A2:1"
+                },
+                {
+                  "read": [
+                    "A1:2"
+                  ],
+                  "to": "A2:2"
+                },
+                {
+                  "read": [
+                    "A1:3"
+                  ],
+                  "to": "A2:3"
+                }
+              ],
+              "time": [
+                28,
+                38
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "l1"
+              ],
+              "tag": "qkIn",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "K:4"
+                  ],
+                  "to": "B1:0"
+                },
+                {
+                  "read": [
+                    "K:5"
+                  ],
+                  "to": "B1:1"
+                },
+                {
+                  "read": [
+                    "K:6"
+                  ],
+                  "to": "B1:2"
+                },
+                {
+                  "read": [
+                    "K:7"
+                  ],
+                  "to": "B1:3"
+                }
+              ],
+              "time": [
+                14,
+                28
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l1",
+                "mte1",
+                "l0b"
+              ],
+              "tag": "qkLoad",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "B1:0"
+                  ],
+                  "to": "B2:0"
+                },
+                {
+                  "read": [
+                    "B1:1"
+                  ],
+                  "to": "B2:1"
+                },
+                {
+                  "read": [
+                    "B1:2"
+                  ],
+                  "to": "B2:2"
+                },
+                {
+                  "read": [
+                    "B1:3"
+                  ],
+                  "to": "B2:3"
+                }
+              ],
+              "time": [
+                38,
+                48
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l0a",
+                "l0b",
+                "cube",
+                "l0c"
+              ],
+              "tag": "qk",
+              "op": "mmad",
+              "rows": [
+                {
+                  "read": [
+                    "A2:0",
+                    "B2:0",
+                    "A2:1",
+                    "B2:1"
+                  ],
+                  "to": "C1:0",
+                  "value": 0
+                },
+                {
+                  "read": [
+                    "A2:0",
+                    "B2:2",
+                    "A2:1",
+                    "B2:3"
+                  ],
+                  "to": "C1:1",
+                  "value": 0
+                },
+                {
+                  "read": [
+                    "A2:2",
+                    "B2:0",
+                    "A2:3",
+                    "B2:1"
+                  ],
+                  "to": "C1:2",
+                  "value": 2
+                },
+                {
+                  "read": [
+                    "A2:2",
+                    "B2:2",
+                    "A2:3",
+                    "B2:3"
+                  ],
+                  "to": "C1:3",
+                  "value": 2
+                }
+              ],
+              "time": [
+                48,
+                74
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l0c",
+                "fix",
+                "l2",
+                "gm"
+              ],
+              "tag": "qkWs",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "C1:0"
+                  ],
+                  "to": "S_ws:2"
+                },
+                {
+                  "read": [
+                    "C1:1"
+                  ],
+                  "to": "S_ws:3"
+                },
+                {
+                  "read": [
+                    "C1:2"
+                  ],
+                  "to": "S_ws:6"
+                },
+                {
+                  "read": [
+                    "C1:3"
+                  ],
+                  "to": "S_ws:7"
+                }
+              ],
+              "time": [
+                74,
+                94
+              ]
+            }
+          ],
+          "barrier": "CrossCoreSync (C→V)"
+        },
+        {
+          "name": "块1 ② Vector1",
+          "code": "ProcessVec1 · scale → FlashSoftmax",
+          "note": "每行取新旧最高分的大者。旧分母乘修正系数，再加新分子之和。注意两行的修正系数不同。",
+          "ms": 7000,
+          "events": [
+            {
+              "core": 1,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "tag": "readS",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "S_ws:2"
+                  ],
+                  "to": "S:0"
+                },
+                {
+                  "read": [
+                    "S_ws:3"
+                  ],
+                  "to": "S:1"
+                }
+              ],
+              "time": [
+                0,
+                11
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "scale",
+              "op": "scale",
+              "rows": [
+                {
+                  "read": [
+                    "S:0"
+                  ],
+                  "to": "S:0",
+                  "value": 0.0
+                },
+                {
+                  "read": [
+                    "S:1"
+                  ],
+                  "to": "S:1",
+                  "value": 0.0
+                }
+              ],
+              "time": [
+                11,
+                22
+              ],
+              "scalar": 0.5
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "peak",
+              "op": "max",
+              "rows": [
+                {
+                  "read": [
+                    "S:0",
+                    "S:1"
+                  ],
+                  "to": "peak:0",
+                  "value": 0.0
+                }
+              ],
+              "time": [
+                22,
+                32
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "max",
+              "op": "max",
+              "rows": [
+                {
+                  "read": [
+                    "m:0",
+                    "peak:0"
+                  ],
+                  "to": "m:0",
+                  "value": 0.0
+                }
+              ],
+              "time": [
+                32,
+                40
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "corr",
+              "op": "expDiff",
+              "rows": [
+                {
+                  "read": [
+                    "old:0",
+                    "m:0"
+                  ],
+                  "to": "exp_corr:0",
+                  "value": 1.0
+                }
+              ],
+              "time": [
+                40,
+                51
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "rescale",
+              "op": "×",
+              "rows": [
+                {
+                  "read": [
+                    "l:0",
+                    "exp_corr:0"
+                  ],
+                  "to": "l:0",
+                  "value": 2.0
+                }
+              ],
+              "time": [
+                51,
+                60
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "p",
+              "op": "expDiff",
+              "rows": [
+                {
+                  "read": [
+                    "S:0",
+                    "m:0"
+                  ],
+                  "to": "P:0",
+                  "value": 1.0
+                },
+                {
+                  "read": [
+                    "S:1",
+                    "m:0"
+                  ],
+                  "to": "P:1",
+                  "value": 1.0
+                }
+              ],
+              "time": [
+                60,
+                72
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "sum",
+              "op": "+",
+              "rows": [
+                {
+                  "read": [
+                    "l:0",
+                    "P:0",
+                    "P:1"
+                  ],
+                  "to": "l:0",
+                  "value": 4.0
+                }
+              ],
+              "time": [
+                72,
+                83
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "tag": "writeP",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "P:0"
+                  ],
+                  "to": "P_ws:2"
+                },
+                {
+                  "read": [
+                    "P:1"
+                  ],
+                  "to": "P_ws:3"
+                }
+              ],
+              "time": [
+                83,
+                95
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "tag": "readS",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "S_ws:6"
+                  ],
+                  "to": "S:0"
+                },
+                {
+                  "read": [
+                    "S_ws:7"
+                  ],
+                  "to": "S:1"
+                }
+              ],
+              "time": [
+                0,
+                11
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "scale",
+              "op": "scale",
+              "rows": [
+                {
+                  "read": [
+                    "S:0"
+                  ],
+                  "to": "S:0",
+                  "value": 1.0
+                },
+                {
+                  "read": [
+                    "S:1"
+                  ],
+                  "to": "S:1",
+                  "value": 1.0
+                }
+              ],
+              "time": [
+                11,
+                22
+              ],
+              "scalar": 0.5
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "peak",
+              "op": "max",
+              "rows": [
+                {
+                  "read": [
+                    "S:0",
+                    "S:1"
+                  ],
+                  "to": "peak:0",
+                  "value": 1.0
+                }
+              ],
+              "time": [
+                22,
+                32
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "max",
+              "op": "max",
+              "rows": [
+                {
+                  "read": [
+                    "m:0",
+                    "peak:0"
+                  ],
+                  "to": "m:0",
+                  "value": 1.0
+                }
+              ],
+              "time": [
+                32,
+                40
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "corr",
+              "op": "expDiff",
+              "rows": [
+                {
+                  "read": [
+                    "old:0",
+                    "m:0"
+                  ],
+                  "to": "exp_corr:0",
+                  "value": 0.36787944117144233
+                }
+              ],
+              "time": [
+                40,
+                51
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "rescale",
+              "op": "×",
+              "rows": [
+                {
+                  "read": [
+                    "l:0",
+                    "exp_corr:0"
+                  ],
+                  "to": "l:0",
+                  "value": 0.7357588823428847
+                }
+              ],
+              "time": [
+                51,
+                60
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "p",
+              "op": "expDiff",
+              "rows": [
+                {
+                  "read": [
+                    "S:0",
+                    "m:0"
+                  ],
+                  "to": "P:0",
+                  "value": 1.0
+                },
+                {
+                  "read": [
+                    "S:1",
+                    "m:0"
+                  ],
+                  "to": "P:1",
+                  "value": 1.0
+                }
+              ],
+              "time": [
+                60,
+                72
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "sum",
+              "op": "+",
+              "rows": [
+                {
+                  "read": [
+                    "l:0",
+                    "P:0",
+                    "P:1"
+                  ],
+                  "to": "l:0",
+                  "value": 2.7357588823428847
+                }
+              ],
+              "time": [
+                72,
+                83
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "tag": "writeP",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "P:0"
+                  ],
+                  "to": "P_ws:6"
+                },
+                {
+                  "read": [
+                    "P:1"
+                  ],
+                  "to": "P_ws:7"
+                }
+              ],
+              "time": [
+                83,
+                95
+              ]
+            }
+          ],
+          "barrier": "CrossCoreSync (V→C)"
+        },
+        {
+          "name": "块1 ③ Cube2",
+          "code": "IterateBmm2 · P V",
+          "note": "Keys 2–3。复用同一个 Cube。用还没除分母的 P 加权求和，按行交回两个 AIV。",
+          "ms": 5600,
+          "events": [
+            {
+              "core": 0,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "l1"
+              ],
+              "tag": "pvIn",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "P_ws:2"
+                  ],
+                  "to": "A1:0"
+                },
+                {
+                  "read": [
+                    "P_ws:3"
+                  ],
+                  "to": "A1:1"
+                },
+                {
+                  "read": [
+                    "P_ws:6"
+                  ],
+                  "to": "A1:2"
+                },
+                {
+                  "read": [
+                    "P_ws:7"
+                  ],
+                  "to": "A1:3"
+                }
+              ],
+              "time": [
+                0,
+                14
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l1",
+                "mte1",
+                "l0a"
+              ],
+              "tag": "pvLoad",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "A1:0"
+                  ],
+                  "to": "A2:0"
+                },
+                {
+                  "read": [
+                    "A1:1"
+                  ],
+                  "to": "A2:1"
+                },
+                {
+                  "read": [
+                    "A1:2"
+                  ],
+                  "to": "A2:2"
+                },
+                {
+                  "read": [
+                    "A1:3"
+                  ],
+                  "to": "A2:3"
+                }
+              ],
+              "time": [
+                28,
+                38
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "l1"
+              ],
+              "tag": "pvIn",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "V:4"
+                  ],
+                  "to": "B1:0"
+                },
+                {
+                  "read": [
+                    "V:5"
+                  ],
+                  "to": "B1:1"
+                },
+                {
+                  "read": [
+                    "V:6"
+                  ],
+                  "to": "B1:2"
+                },
+                {
+                  "read": [
+                    "V:7"
+                  ],
+                  "to": "B1:3"
+                }
+              ],
+              "time": [
+                14,
+                28
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l1",
+                "mte1",
+                "l0b"
+              ],
+              "tag": "pvLoad",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "B1:0"
+                  ],
+                  "to": "B2:0"
+                },
+                {
+                  "read": [
+                    "B1:1"
+                  ],
+                  "to": "B2:1"
+                },
+                {
+                  "read": [
+                    "B1:2"
+                  ],
+                  "to": "B2:2"
+                },
+                {
+                  "read": [
+                    "B1:3"
+                  ],
+                  "to": "B2:3"
+                }
+              ],
+              "time": [
+                38,
+                48
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l0a",
+                "l0b",
+                "cube",
+                "l0c"
+              ],
+              "tag": "pv",
+              "op": "mmad",
+              "rows": [
+                {
+                  "read": [
+                    "A2:0",
+                    "B2:0",
+                    "A2:1",
+                    "B2:2"
+                  ],
+                  "to": "C1:0",
+                  "value": 6.0
+                },
+                {
+                  "read": [
+                    "A2:0",
+                    "B2:1",
+                    "A2:1",
+                    "B2:3"
+                  ],
+                  "to": "C1:1",
+                  "value": 2.0
+                },
+                {
+                  "read": [
+                    "A2:2",
+                    "B2:0",
+                    "A2:3",
+                    "B2:2"
+                  ],
+                  "to": "C1:2",
+                  "value": 6.0
+                },
+                {
+                  "read": [
+                    "A2:2",
+                    "B2:1",
+                    "A2:3",
+                    "B2:3"
+                  ],
+                  "to": "C1:3",
+                  "value": 2.0
+                }
+              ],
+              "time": [
+                48,
+                74
+              ]
+            },
+            {
+              "core": 0,
+              "via": [
+                "l0c",
+                "fix",
+                "l2",
+                "gm"
+              ],
+              "tag": "pvWs",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "C1:0"
+                  ],
+                  "to": "O_ws:0"
+                },
+                {
+                  "read": [
+                    "C1:1"
+                  ],
+                  "to": "O_ws:1"
+                },
+                {
+                  "read": [
+                    "C1:2"
+                  ],
+                  "to": "O_ws:2"
+                },
+                {
+                  "read": [
+                    "C1:3"
+                  ],
+                  "to": "O_ws:3"
+                }
+              ],
+              "time": [
+                74,
+                94
+              ]
+            }
+          ],
+          "barrier": "CrossCoreSync (C→V)"
+        },
+        {
+          "name": "块1 ④ Vector2",
+          "code": "ProcessVec2 · Mul → Add → Div",
+          "note": "旧分子也要乘同一个修正系数，再加本块结果。所有 Key 已处理，按行除以 l。每行的 max 和 sum 各展示一个值，集中展示三个输出。",
+          "ms": 6000,
+          "events": [
+            {
+              "core": 1,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "tag": "part",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "O_ws:0"
+                  ],
+                  "to": "part:0"
+                },
+                {
+                  "read": [
+                    "O_ws:1"
+                  ],
+                  "to": "part:1"
+                }
+              ],
+              "time": [
+                0,
+                16
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "shrink",
+              "op": "×",
+              "rows": [
+                {
+                  "read": [
+                    "ub_out:0",
+                    "exp_corr:0"
+                  ],
+                  "to": "ub_out:0",
+                  "value": 2.0
+                },
+                {
+                  "read": [
+                    "ub_out:1",
+                    "exp_corr:0"
+                  ],
+                  "to": "ub_out:1",
+                  "value": 6.0
+                }
+              ],
+              "time": [
+                16,
+                32
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "refresh",
+              "op": "+",
+              "rows": [
+                {
+                  "read": [
+                    "ub_out:0",
+                    "part:0"
+                  ],
+                  "to": "ub_out:0",
+                  "value": 8.0
+                },
+                {
+                  "read": [
+                    "ub_out:1",
+                    "part:1"
+                  ],
+                  "to": "ub_out:1",
+                  "value": 8.0
+                }
+              ],
+              "time": [
+                32,
+                48
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "div",
+              "op": "÷",
+              "rows": [
+                {
+                  "read": [
+                    "ub_out:0",
+                    "l:0"
+                  ],
+                  "to": "ub_out:0",
+                  "value": 2.0
+                },
+                {
+                  "read": [
+                    "ub_out:1",
+                    "l:0"
+                  ],
+                  "to": "ub_out:1",
+                  "value": 2.0
+                }
+              ],
+              "time": [
+                48,
+                65
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "tag": "out",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "ub_out:0"
+                  ],
+                  "to": "attention_out:0"
+                },
+                {
+                  "read": [
+                    "ub_out:1"
+                  ],
+                  "to": "attention_out:1"
+                }
+              ],
+              "time": [
+                65,
+                80
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "tag": "softmax_max",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "m:0"
+                  ],
+                  "to": "softmax_max:0"
+                }
+              ],
+              "time": [
+                80,
+                90
+              ]
+            },
+            {
+              "core": 1,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "tag": "softmax_sum",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "l:0"
+                  ],
+                  "to": "softmax_sum:0"
+                }
+              ],
+              "time": [
+                90,
+                100
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "gm",
+                "l2",
+                "mte2",
+                "ub"
+              ],
+              "tag": "part",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "O_ws:2"
+                  ],
+                  "to": "part:0"
+                },
+                {
+                  "read": [
+                    "O_ws:3"
+                  ],
+                  "to": "part:1"
+                }
+              ],
+              "time": [
+                0,
+                16
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "shrink",
+              "op": "×",
+              "rows": [
+                {
+                  "read": [
+                    "ub_out:0",
+                    "exp_corr:0"
+                  ],
+                  "to": "ub_out:0",
+                  "value": 0.7357588823428847
+                },
+                {
+                  "read": [
+                    "ub_out:1",
+                    "exp_corr:0"
+                  ],
+                  "to": "ub_out:1",
+                  "value": 2.207276647028654
+                }
+              ],
+              "time": [
+                16,
+                32
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "refresh",
+              "op": "+",
+              "rows": [
+                {
+                  "read": [
+                    "ub_out:0",
+                    "part:0"
+                  ],
+                  "to": "ub_out:0",
+                  "value": 6.735758882342885
+                },
+                {
+                  "read": [
+                    "ub_out:1",
+                    "part:1"
+                  ],
+                  "to": "ub_out:1",
+                  "value": 4.207276647028654
+                }
+              ],
+              "time": [
+                32,
+                48
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "vector",
+                "ub"
+              ],
+              "tag": "div",
+              "op": "÷",
+              "rows": [
+                {
+                  "read": [
+                    "ub_out:0",
+                    "l:0"
+                  ],
+                  "to": "ub_out:0",
+                  "value": 2.4621171572600096
+                },
+                {
+                  "read": [
+                    "ub_out:1",
+                    "l:0"
+                  ],
+                  "to": "ub_out:1",
+                  "value": 1.5378828427399902
+                }
+              ],
+              "time": [
+                48,
+                65
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "tag": "out",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "ub_out:0"
+                  ],
+                  "to": "attention_out:2"
+                },
+                {
+                  "read": [
+                    "ub_out:1"
+                  ],
+                  "to": "attention_out:3"
+                }
+              ],
+              "time": [
+                65,
+                80
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "tag": "softmax_max",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "m:0"
+                  ],
+                  "to": "softmax_max:1"
+                }
+              ],
+              "time": [
+                80,
+                90
+              ]
+            },
+            {
+              "core": 2,
+              "via": [
+                "ub",
+                "mte3",
+                "l2",
+                "gm"
+              ],
+              "tag": "softmax_sum",
+              "op": "copy",
+              "rows": [
+                {
+                  "read": [
+                    "l:0"
+                  ],
+                  "to": "softmax_sum:1"
+                }
+              ],
+              "time": [
+                90,
+                100
+              ]
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "FA_design.md §1、§3、§5.1、§6.1",
+        "arch22/flash_attention_score_s1s2_bn2gs1.h",
+        "arch22/flash_attention_score_tiling_general.cpp"
+      ]
+    }
+  ]
+}
