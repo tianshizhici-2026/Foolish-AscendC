@@ -4,7 +4,7 @@ import { viewMemory } from './view-memory.js'
 import { operatorMenu } from './operator-menu.js'
 
 const limit = 1024 * 1024
-async function read(path) {
+export async function read(path) {
   const response = await fetch(new URL(`../data/${path}`,import.meta.url), {cache:'no-cache'})
   if (!response.ok) throw Error(`${path} 加载失败（${response.status}）`)
   const bytes=await response.blob()

@@ -31,6 +31,7 @@ for f in source.rglob("*"):
         raise SystemExit(f"Oversized asset {rel}")
     items.append(rel)
 required = (
+    "app/source-panel.js", "styles/source-panel.css", "data/source-snippets.json",
     "index.html", "mark.svg", "styles/base.css", "styles/diagram.css",
     "data/catalog.json", "app/main.js", "app/architecture.js", "app/chip.js", "app/diagram.js",
     "app/controls.js", "app/copy.js", "app/library.js", "app/motion.js", "app/provenance.js", "app/svg.js",
@@ -691,6 +692,59 @@ def validate_simt(blocks, roles, record, path):
                 "arch35 amax contract")
 
 
+def validate_snippets(operator, bundle, routes):
+    def require(ok, reason):
+        if not ok:
+            raise SystemExit(f"Invalid source snippets for {operator}: {reason}")
+
+    stages = {
+        "host": {"host"}, "init": {"init", "seed"},
+        "load": {"load", "index", "mte1", "encode"},
+        "cube": {"mmad", "qk", "pv"},
+        "compute": {"compute", "vector", "scalar", "direct", "atomic", "encode", "softmax",
+                    "dequant", "gelu", "pivot", "eliminate", "solve", "check", "multiplier",
+                    "permute", "reverse", "accumulate", "max", "sum", "exp", "cast", "refresh"},
+        "sync": {"barrier", "handoff", "fix"}, "write": {"write", "decode"},
+    }
+    require(isinstance(bundle, dict) and bundle.keys() == {"snippets"} and
+            isinstance(bundle["snippets"], list) and bundle["snippets"], "expected snippets")
+    ids = set()
+    coverage = {route: set() for route in routes}
+    for snippet in bundle["snippets"]:
+        keys = {"id", "file", "title", "startLine", "lines", "marks"}
+        require(isinstance(snippet, dict) and keys <= snippet.keys() <= keys | {"routes"}, "fields")
+        key, file, title = (snippet[k] for k in ("id", "file", "title"))
+        require(isinstance(key, str) and re.fullmatch(r"[a-zA-Z][\w-]{0,47}", key) and key not in ids, "id")
+        ids.add(key)
+        require(isinstance(file, str) and re.fullmatch(r"(?:[\w-]+/)+[\w.-]+\.(?:cpp|h|hpp|cc)", file), key)
+        require(isinstance(title, str) and 1 <= len(title.strip()) <= 24, key)
+        start, lines, marks = (snippet[k] for k in ("startLine", "lines", "marks"))
+        require(type(start) is int and start >= 1 and isinstance(lines, list) and 1 <= len(lines) <= 48
+                and all(isinstance(line, str) and not re.search(r"[\r\n\0]", line) for line in lines)
+                and any(line.strip() for line in lines), f"{key} lines")
+        applicable = snippet.get("routes", list(routes))
+        require(isinstance(applicable, list) and applicable and
+                all(isinstance(r, str) and r in routes for r in applicable) and
+                len(set(applicable)) == len(applicable), f"{key} routes")
+        require(isinstance(marks, list) and marks, f"{key} marks")
+        for mark in marks:
+            fields = {"lines", "stage", "substage"}
+            require(isinstance(mark, dict) and fields <= mark.keys() <= fields | {"match"}, f"{key} mark")
+            offsets, stage, sub = (mark[k] for k in ("lines", "stage", "substage"))
+            require(isinstance(stage, str) and isinstance(sub, str) and sub in stages.get(stage, ()), f"{key} stage")
+            require(isinstance(offsets, list) and offsets and
+                    all(type(i) is int and 0 <= i < len(lines) and lines[i].strip() for i in offsets)
+                    and len(set(offsets)) == len(offsets), f"{key} offsets")
+            match = mark.get("match")
+            if "match" in mark:
+                require(isinstance(match, str) and 0 < len(match) <= 160 and
+                        all(part.strip() for part in match.split("|")), f"{key} match")
+            for route in applicable:
+                coverage[route].add(stage)
+    for route, selected in coverage.items():
+        require({"host", "compute", "write"} <= selected, f"incomplete route {route}")
+
+
 catalog = json.loads((source / "data/catalog.json").read_text())
 repos = catalog.get("repos", [])
 if not isinstance(repos, list):
@@ -707,6 +761,9 @@ if not isinstance(entries, list) or not entries or len(entries) != len({e["file"
     raise SystemExit("Expected a non-empty catalog of distinct files")
 if "default" in catalog and catalog["default"] not in {Path(e["file"]).stem for e in entries}:
     raise SystemExit("Unknown default operator in catalog")
+snippets = json.loads((source / "data/source-snippets.json").read_text())
+if not isinstance(snippets, dict) or set(snippets) != {Path(e["file"]).stem for e in entries}:
+    raise SystemExit("Source coverage must match the operator catalog")
 for entry in entries:
     filename = entry["file"]
     if (not entry.keys() <= {"name", "file", "blocks", "repo", "arch"}
@@ -721,6 +778,8 @@ for entry in entries:
     if (record.get("schema") != "ascendc-flow/1" or not record.get("runs")
             or record.get("name") != entry["name"] or record.get("arch", entry["arch"]) != entry["arch"]):
         raise SystemExit(f"Invalid record {path}")
+    routes = {rule["id"] for rules in record.get("hostPolicies", {}).values() for rule in rules}
+    validate_snippets(path.stem, snippets[path.stem], routes)
     validate_shapes(record, path)
     print("Validated:", record["name"], "runs:", len(record["runs"]))
     if "blocks" in entry:

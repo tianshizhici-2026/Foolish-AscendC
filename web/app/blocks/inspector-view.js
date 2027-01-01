@@ -83,7 +83,7 @@ export function bindInspector(canvas,scene,context,timeline,signal,refresh) {
       if (panel.hidden) panel.dispatchEvent(new Event('legendopen'))
     }
     previous=null
-    panel.scrollTop=0
+    byId('legend-scroll').scrollTop=0
     refresh()
   }
   function draw(frame,ref) {

@@ -1,3 +1,4 @@
+import { sourcePanel } from './source-panel.js'
 import { captureSync } from './timeline-sync.js'
 import { clamp } from './execution.js'
 import { zoomShortcut } from './zoom-bridge.js'
@@ -8,6 +9,7 @@ import { legendLayout } from './blocks/legend-layout.js'
 const el = id => document.getElementById(id)
 const viewport = el('viewport')
 const setLegend=legendLayout()
+const sources=sourcePanel(seekTo)
 const follow = el('follow')
 const rates = [0.25, 0.5, 1, 1.5, 2]
 const elementSpeed = { steps: rates, value: 1 }
@@ -38,6 +40,7 @@ function paint(scroll = 'none', reveal = false) {
   if (!view) return
   if (baseline && (time!==baseline.time || overview!==baseline.overview)) baseline.changed=true
   const y = view.draw(time, overview, playing)
+  if (sources.open) sources.update(time,overview)
   if ((!reveal && !following) || scroll === 'none') return
   const start = y ? el('hardware').offsetTop : 0
   const goal = clamp(start + y * scale - windowHeight * 0.5, 0,
@@ -93,14 +96,14 @@ function restorePanels(saved,host=false) {
   if (saved && !host) view.bar.expand(saved.planExpanded)
   measure()
   viewport.scrollTop=host?0:saved?.scrollTop??0
-  if (saved?.legend) el('block-legend').scrollTop=saved.legend.scrollTop
+  if (saved?.legend) el('legend-scroll').scrollTop=saved.legend.scrollTop
 }
 function restoreProjection(saved) {
   pause()
   paint()
   if (saved) restorePanels(saved,!overview && time<=timeline.commands.at(-1)?.finish)
 }
-function install(next,nextView,{saved,initial,where,landing,changed,panels=saved}) {
+function install(next,nextView,{saved,initial,where,landing,changed,source,panels=saved}) {
   const resume=where==='core' && playing && !scrub && !review && next.program
   pause()
   view?.dispose?.()
@@ -122,6 +125,7 @@ function install(next,nextView,{saved,initial,where,landing,changed,panels=saved
     time = origin()
   }
   baseline={time,overview,changed:!!changed}
+  sources.bind(source,timeline,view,()=>({time,overview}))
   el('toggle').disabled=false
   el('seek').disabled=false
   if (resume) {
@@ -376,6 +380,13 @@ document.addEventListener('keydown', event => {
   if (event.metaKey || (event.ctrlKey && event.shiftKey)) return
   if (event.altKey) return zoomShortcut(event,dir)
   if (event.target.isContentEditable || event.target.matches('select,textarea,input:not([type="range"])')) return
+  if ((event.key==='c' || event.key==='C') && !event.ctrlKey && !event.target.matches('input')) {
+    if (!event.repeat && !el('source-toggle').disabled) {
+      event.preventDefault()
+      el('source-toggle').click()
+    }
+    return
+  }
   if (dir) {
     event.preventDefault()
     if (event.repeat) return

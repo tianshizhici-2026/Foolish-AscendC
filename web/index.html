@@ -23,6 +23,7 @@
   <link rel="stylesheet" href="./styles/operator-menu.css">
   <link rel="stylesheet" href="./styles/simt.css">
   <link rel="stylesheet" href="./styles/zoom-bridge.css">
+  <link rel="stylesheet" href="./styles/source-panel.css">
   <link rel="modulepreload" href="./app/zoom-bridge.js">
   <link rel="modulepreload" href="./app/math-panel.js">
   <script type="module" src="./app/main.js"></script>
@@ -177,56 +178,66 @@
       </div>
     </main>
     <aside id="block-legend" aria-label="图例与组件详情" hidden>
-      <div class="legend-heading">
-        <h2 id="math-heading" hidden>数学公式</h2>
-        <span id="math-help">点击公式项跳回放</span>
-        <div class="reading-switch" role="group" aria-label="侧栏内容">
-          <button id="legend-tab" type="button" aria-pressed="true">图例</button>
-          <button id="detail-tab" type="button" aria-pressed="false">详情</button>
+      <div id="legend-scroll">
+        <div class="legend-heading">
+          <h2 id="math-heading" hidden>数学公式</h2>
+          <span id="math-help">点击公式项跳回放</span>
+          <div class="reading-switch" role="group" aria-label="侧栏内容">
+            <button id="legend-tab" type="button" aria-pressed="true">图例</button>
+            <button id="detail-tab" type="button" aria-pressed="false">详情</button>
+          </div>
+          <button type="button" id="legend-close" title="收起图例" aria-label="收起图例">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 5 5 5-5 5m9-12v14"/></svg>
+          </button>
         </div>
-        <button type="button" id="legend-close" title="收起图例" aria-label="收起图例">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 5 5 5-5 5m9-12v14"/></svg>
-        </button>
+        <section id="math-panel" aria-labelledby="math-heading" hidden></section>
+        <div id="legend-body">
+          <div id="simt-guide"></div>
+          <div id="attention-guide"></div>
+          <div id="la-guide"></div>
+          <div class="legend-hint">
+            <span id="legend-mode">悬停联动 · 点击锁定</span>
+            <button id="legend-unlock" type="button" title="解除锁定 · Esc" hidden>解锁</button>
+          </div>
+          <div class="legend-section legend-ids" role="group" aria-label="当前任务">
+            <div id="legend-rule"></div>
+            <button type="button" class="legend-row legend-ref" data-legend="part">
+              <span class="legend-code legend-p"></span><span class="legend-caption"></span>
+              <span class="legend-range"></span>
+            </button>
+            <button type="button" class="legend-row legend-ref" data-legend="tile">
+              <span class="legend-code legend-t"></span><span class="legend-caption"></span>
+              <span class="legend-range"></span>
+            </button>
+            <button type="button" class="legend-row legend-round" data-legend="round">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8a7 7 0 1 1 .5 5M3 3v5h5"/></svg>
+              <span class="legend-round-number"></span><span>核内轮次</span>
+            </button>
+          </div>
+          <div class="legend-section">
+            <div class="legend-line"><h3>核归属</h3><span id="legend-omitted"></span></div>
+            <div id="legend-cores" role="group" aria-label="图中显示的核心"></div>
+          </div>
+          <div class="legend-section">
+            <div class="legend-line"><h3>GM · <b id="legend-write"></b></h3><span id="legend-units"></span></div>
+            <div id="legend-states" role="group" aria-label="全部核心的输出块"></div>
+          </div>
+        </div>
+        <section id="inspector" aria-label="组件详情" hidden>
+          <div class="inspect-select">
+            <select id="inspect-kind" aria-label="选择查看的组件"></select>
+            <button type="button" id="inspect-clear" title="取消固定并回到图例 · Esc">取消固定</button>
+          </div>
+          <div id="inspect-content"></div>
+        </section>
       </div>
-      <section id="math-panel" aria-labelledby="math-heading" hidden></section>
-      <div id="legend-body">
-        <div id="simt-guide"></div>
-        <div id="attention-guide"></div>
-        <div id="la-guide"></div>
-        <div class="legend-hint">
-          <span id="legend-mode">悬停联动 · 点击锁定</span>
-          <button id="legend-unlock" type="button" title="解除锁定 · Esc" hidden>解锁</button>
+      <section id="source-panel" aria-label="AscendC 源码" hidden>
+        <div class="src-bar">
+          <span id="source-file"></span>
+          <select id="source-snippets" aria-label="源码片段"></select>
+          <button type="button" id="source-close" aria-label="收起源码" title="收起源码 · C">×</button>
         </div>
-        <div class="legend-section legend-ids" role="group" aria-label="当前任务">
-          <div id="legend-rule"></div>
-          <button type="button" class="legend-row legend-ref" data-legend="part">
-            <span class="legend-code legend-p"></span><span class="legend-caption"></span>
-            <span class="legend-range"></span>
-          </button>
-          <button type="button" class="legend-row legend-ref" data-legend="tile">
-            <span class="legend-code legend-t"></span><span class="legend-caption"></span>
-            <span class="legend-range"></span>
-          </button>
-          <button type="button" class="legend-row legend-round" data-legend="round">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8a7 7 0 1 1 .5 5M3 3v5h5"/></svg>
-            <span class="legend-round-number"></span><span>核内轮次</span>
-          </button>
-        </div>
-        <div class="legend-section">
-          <div class="legend-line"><h3>核归属</h3><span id="legend-omitted"></span></div>
-          <div id="legend-cores" role="group" aria-label="图中显示的核心"></div>
-        </div>
-        <div class="legend-section">
-          <div class="legend-line"><h3>GM · <b id="legend-write"></b></h3><span id="legend-units"></span></div>
-          <div id="legend-states" role="group" aria-label="全部核心的输出块"></div>
-        </div>
-      </div>
-      <section id="inspector" aria-label="组件详情" hidden>
-        <div class="inspect-select">
-          <select id="inspect-kind" aria-label="选择查看的组件"></select>
-          <button type="button" id="inspect-clear" title="取消固定并回到图例 · Esc">取消固定</button>
-        </div>
-        <div id="inspect-content"></div>
+        <div id="source-code" tabindex="0" role="region" aria-label="源码行"></div>
       </section>
     </aside>
     <svg id="math-tether" aria-hidden="true"></svg>
@@ -322,6 +333,11 @@
         </div>
       </div>
       <div class="preferences">
+        <button id="source-toggle" type="button" aria-pressed="false" aria-controls="source-panel"
+                aria-keyshortcuts="C" title="展开或收起对应 AscendC 源码 · C" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 7-5 5 5 5M18 7l5 5-5 5M14 4l-4 16"/></svg>
+          源码
+        </button>
         <button id="debug-toggle" type="button" aria-expanded="false" aria-controls="debug-panel">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/><circle cx="12" cy="12" r="8"/></svg>
           进阶定位 / 调试

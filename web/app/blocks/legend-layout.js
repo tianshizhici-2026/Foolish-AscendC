@@ -15,11 +15,12 @@ export function legendLayout() {
     if (closing && !math) panel.dispatchEvent(new Event('legendclose'))
   }
   function change(open) {
+    if (!open) panel.dispatchEvent(new Event('legendcollapse'))
     if (math) mathPreference.open=open
     display(open)
   }
   toggle.onclick=()=>change(panel.hidden)
-  panel.addEventListener('legendopen',()=>{if (!math) display(true)})
+  panel.addEventListener('legendopen',()=>display(true))
   function close() {
     change(false)
     toggle.focus({preventScroll:true})
@@ -45,7 +46,7 @@ export function legendLayout() {
     const button=byId('legend-close')
     button.title='收起'+title
     button.setAttribute('aria-label',button.title)
-    panel.scrollTop=0
+    byId('legend-scroll').scrollTop=0
     display(math?mathPreference.open:open)
   }
 }

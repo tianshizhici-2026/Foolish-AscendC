@@ -161,7 +161,7 @@ export function simtView(timeline,context,handlers,initial) {
     }
     return frame.command?0:300
   }
-  const legend={snapshot:()=>({open:!panel.hidden,scrollTop:panel.scrollTop}),restore:s=>{panel.scrollTop=s.scrollTop}}
+  const legend={snapshot:()=>({open:!panel.hidden,scrollTop:byId('legend-scroll').scrollTop}),restore:s=>{byId('legend-scroll').scrollTop=s.scrollTop}}
   return {...scene,draw,legend,lane:()=>live.point.core,
     dispose(){if (strip.onclick===details) strip.onclick=byId('inspect-step').onclick=null},
     jump(w,where,instant){anchor=w.point;last=null;handlers.chooseStep(instant??timeline.seekPoint(anchor,where),'none')},

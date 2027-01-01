@@ -192,7 +192,7 @@ export function bindLegend(canvas,scene,context,timeline) {
   function snapshot() {
     const locked=pin?.task ? {kind:pin.kind,first:pin.first,end:pin.end,final:pin.final,
       core:pin.task.core,round:pin.task.round} : pin
-    return {open:!panel.hidden,locked,subject:inspector.subject,scrollTop:panel.scrollTop}
+    return {open:!panel.hidden,locked,subject:inspector.subject,scrollTop:byId('legend-scroll').scrollTop}
   }
   function restore({locked,subject}) {
     if (locked?.kind==='part') pin=partitionRef(plan,locked.first,locked.end)

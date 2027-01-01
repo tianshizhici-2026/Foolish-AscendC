@@ -416,5 +416,9 @@ export function createView(plan, chooseStep, initialLane, selectRun, replayOne, 
     const core=scene.cores[current?.core.id]
     return core ? core.y+core.h/2 : (scene.gm.y+scene.gm.h/2)
   }
-  return {draw,bar,dispose:math.dispose,lane:()=>lane,shift:delta=>select(lane+delta),height:scene.height,activeBottom:scene.activeBottom}
+  function pinSource(event) {
+    pin=event?.updates.find(u=>trace.revisions.has(u))??event?.updates[0]
+    previous=''
+  }
+  return {draw,pinSource,bar,current:()=>operations?.current?.u.event,dispose:math.dispose,lane:()=>lane,shift:delta=>select(lane+delta),height:scene.height,activeBottom:scene.activeBottom}
 }

@@ -342,7 +342,9 @@ export function explorer({install,clock,snapshot,restoreProjection,pause,chooseS
     clearTimeout(linkTimer)
     // Carry edits through detail ↔ examples without counting the automatic seek.
     const changed=mode!=='blocks' && current?.mode!=='blocks' && options.sync?.changed
-    install(next,view,{...options,saved,initial,landing,changed})
+    const route=mode==='examples'?next.dispatch.choices[next.dispatch.selected].id:context.plan.choice.id
+    install(next,view,{...options,saved,initial,landing,changed,
+      source:{id:s.id,route,point:()=>s.context?.selection.point}})
     zoom.transition(current,s)
     current=s
     publish(s)

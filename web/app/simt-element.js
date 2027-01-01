@@ -140,6 +140,7 @@ export function simtElementView(plan,chooseStep,initialLane,selectRun,replayOne,
   }
   canvas.onclick=pick
   canvas.onkeydown=e=>{if (['Enter',' '].includes(e.key)) pick(e)}
+  let currentEvent
   function draw(time,overview,playing) {
     latest=[time,overview,playing]
     const frame=plan.at(overview?plan.duration:time)
@@ -224,6 +225,7 @@ export function simtElementView(plan,chooseStep,initialLane,selectRun,replayOne,
       })
       // The overview pairs a representative wave with the final GM snapshot.
       frame.step=step
+      currentEvent=current?.event
       frame.operations={current:{u:current}}
       math.update(frame)
       simtStatus(address(trace.cell),overview?'全程总览':step.name,overview?intro:step.code,
@@ -238,5 +240,9 @@ export function simtElementView(plan,chooseStep,initialLane,selectRun,replayOne,
     }
     return step.phase==='host'?0:height/2
   }
-  return {...scene,draw,dispose:math.dispose,lane:()=>lane,shift:d=>select(lane+d)}
+  function pinSource(event) {
+    pin=event?.updates.find(u=>trace.revisions.has(u))??event?.updates[0]
+    last=null
+  }
+  return {...scene,draw,pinSource,current:()=>currentEvent,dispose:math.dispose,lane:()=>lane,shift:d=>select(lane+d)}
 }

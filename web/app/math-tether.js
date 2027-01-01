@@ -13,7 +13,7 @@ function curve(from,to,secondary) {
 
 export function bindTether(scene) {
   const board=byId('workbench'),svg=byId('math-tether'),hardware=byId('hardware')
-  const viewport=byId('viewport'),legend=byId('block-legend')
+  const viewport=byId('viewport'),legend=byId('block-legend'),reader=byId('legend-scroll')
   const narrow=window.matchMedia('(max-width:740px)')
   const controller=new AbortController()
   const tiles=new Map()
@@ -87,7 +87,7 @@ export function bindTether(scene) {
     const bar=byId('zoom-bridge')
     const clip=bar.hidden?bounds:{left:bounds.left,right:bounds.right,bottom:bounds.bottom,
       top:Math.max(bounds.top,bar.getBoundingClientRect().bottom)}
-    const side=legend.getBoundingClientRect()
+    const side=reader.getBoundingClientRect()
     const top=legend.querySelector('.legend-heading').getBoundingClientRect().bottom
     const starts=[],ends=[]
     for (const {el} of matches) {
@@ -136,11 +136,11 @@ export function bindTether(scene) {
     schedule()
   })
   listen(board,'focusout',()=>{focus=null; schedule()})
-  for (const el of [viewport,legend]) listen(el,'scroll',schedule)
+  for (const el of [viewport,reader]) listen(el,'scroll',schedule)
   listen(window,'resize',schedule)
   listen(byId('scene'),'zoomsettled',schedule)
   const resize=new ResizeObserver(schedule)
-  for (const el of [board,hardware,legend,byId('math-panel'),byId('plan-panel')]) resize.observe(el)
+  for (const el of [board,hardware,legend,reader,byId('math-panel'),byId('plan-panel')]) resize.observe(el)
   function dispose() {
     controller.abort()
     resize.disconnect()

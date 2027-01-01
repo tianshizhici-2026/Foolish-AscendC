@@ -86,7 +86,7 @@ export function attentionView(timeline,context,handlers,scene) {
   const compare=bindComparison(timeline,context,handlers.compare,handlers.remembered)
   let frame,last,anchor=selection.point,live=selection
   const inspector=bindInspector(canvas,scene,context,timeline,controller.signal,()=>{if(frame) inspector.draw(frame)})
-  const legend={snapshot:()=>({open:!panel.hidden,subject:inspector.subject,scrollTop:panel.scrollTop}),
+  const legend={snapshot:()=>({open:!panel.hidden,subject:inspector.subject,scrollTop:byId('legend-scroll').scrollTop}),
     restore:s=>inspector.show(s.subject)}
   const groups=[...drawing.querySelectorAll('[data-group]')]
   const set=(cls,v,node=drawing)=>setText(node.querySelector('.la-'+cls),v)

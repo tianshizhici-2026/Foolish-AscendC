@@ -72,7 +72,7 @@ function semantic(s,e) {
 }
 
 export function blockSpan(op,begin,duration=op.duration,extra={}) {
-  return {...semantic(op),begin,end:begin+duration,...extra}
+  return {...semantic(op),op,begin,end:begin+duration,...extra}
 }
 const hostEnd=t=>t.launched??t.commands?.at(-1)?.finish??t.steps.findLast(s=>s.host || s.phase==='host')?.finish??0
 
@@ -120,6 +120,12 @@ function elementSpans(t,lane,core) {
   return spans
 }
 
+// Source links address one instruction in the selected tile or element trace.
+// Repeated block spans remain compressed, including loops with billions of edges.
+export function syncAnchors(timeline,{lane,point=timeline.point}) {
+  return timeline.syncSpans?timeline.syncSpans(point):elementSpans(timeline,lane,point?.core)
+}
+
 const weight=s=>Number(s.end-s.begin)*(s.count??1)
 const total=spans=>spans.reduce((v,s)=>v+weight(s),0)
 function progress(spans,span,local) {
@@ -147,7 +153,7 @@ export function captureSync(timeline,state,baseline) {
   const base={overview:!!overview,changed:!!changed,overallFraction}
   if (overview || time<=host && host)
     return {...base,stage:'host',substage:'host',fraction:overview?0:Number(time)/Number(host)}
-  const {event,step}=timeline.at(time)
+  const {event,step}=state.frame??timeline.at(time)
   let spans,span
   if (timeline.syncSpans) {
     const point={core:event.id,round:event.task.round,tile:event.tile,out:state.point?.out}
@@ -159,7 +165,7 @@ export function captureSync(timeline,state,baseline) {
       spans=[span]
     }
   } else {
-    spans=elementSpans(timeline,lane,state.core)
+    spans=state.anchors??elementSpans(timeline,lane,state.core)
     const candidates=spans.filter(s=>s.step===step)
     const current=candidates.filter(s=>active(s,time))
     // A commit wins over concurrent transfers, just as in operationState.
@@ -168,7 +174,8 @@ export function captureSync(timeline,state,baseline) {
       return s.events.reduce((best,{event,score})=>event.begin<time && time<=event.end?
         Math.max(best,score+(event.end===time?16:0)):best,0)
     }
-    span=current.reduce((best,s)=>!best || rank(s)>rank(best)?s:best,null)??
+    if (state.event) span=current.find(s=>s.events?.some(e=>e.event===state.event))
+    span??=current.reduce((best,s)=>!best || rank(s)>rank(best)?s:best,null)??
       candidates.findLast(s=>time>s.begin)??candidates[0]
     if (span?.wait && time===step.finish) span=candidates.at(-2)
   }
@@ -245,7 +252,7 @@ function elementTime(spans,sync,drill) {
   return best.event.end
 }
 
-export function resolveSync(target,sync,{point=target.point,lane,core=point?.core,drill=false,saved}={}) {
+export function resolveSync(target,sync,{point=target.point,lane,core=point?.core,drill=false,saved,anchor}={}) {
   const blocks=!!target.syncSpans
   if (blocks && !sync.changed && saved?.time!=null) return {time:saved.time,overview:saved.overview}
   if (sync.overview && (!drill || blocks)) return {time:blocks?0n:0,overview:true}
@@ -253,6 +260,8 @@ export function resolveSync(target,sync,{point=target.point,lane,core=point?.cor
   if (!blocks && !sync.overview && sync.stage==='host' && host)
     return {time:host*clamp(sync.fraction),overview:false}
   const request=sync.overview?{stage:'compute',fraction:.5}:sync
+  // A line may distinguish otherwise identical stages (e.g. the three SIMT barriers).
+  if (anchor) return {time:blocks?blockTime([anchor],request):elementTime([anchor],request,false),overview:false}
   const time=blocks?target.seekPoint(point,request):
     elementTime(elementSpans(target,lane,core),request,sync.overview && drill)
   return {time,overview:false}

@@ -103,7 +103,7 @@ export function linalgView(timeline,context,handlers,scene) {
   const controller=new AbortController()
   let frame,last,anchor=selection.point,live=selection
   const inspector=bindInspector(canvas,scene,context,timeline,controller.signal,()=>{if(frame) inspector.draw(frame)})
-  const legend={snapshot:()=>({open:!panel.hidden,subject:inspector.subject,scrollTop:panel.scrollTop}),
+  const legend={snapshot:()=>({open:!panel.hidden,subject:inspector.subject,scrollTop:byId('legend-scroll').scrollTop}),
     restore:s=>inspector.show(s.subject)}
   const nodes=Array.from(drawing.querySelectorAll('.la-core'))
   const find=cls=>drawing.querySelector('.la-'+cls)
